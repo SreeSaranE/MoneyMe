@@ -1,0 +1,85 @@
+import type { SqliteExecutor } from "./types";
+
+export interface Migration {
+  version: number;
+  name: string;
+  up(db: SqliteExecutor): void;
+}
+
+export const MIGRATIONS: readonly Migration[] = [
+  {
+    version: 1,
+    name: "initial_schema",
+    up(db) {
+      db.execSync(`
+        CREATE TABLE IF NOT EXISTS categories (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL UNIQUE,
+          color TEXT,
+          icon TEXT,
+          is_default INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS recipients (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          normalized_name TEXT NOT NULL UNIQUE,
+          display_name TEXT NOT NULL,
+          category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+          last_seen_at INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS transactions (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+          currency TEXT NOT NULL DEFAULT 'INR',
+          direction TEXT NOT NULL DEFAULT 'debit' CHECK (direction IN ('debit', 'credit')),
+          recipient_id INTEGER NOT NULL REFERENCES recipients(id),
+          category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+          occurred_at INTEGER NOT NULL,
+          fingerprint TEXT NOT NULL UNIQUE,
+          raw_share_title TEXT,
+          source TEXT NOT NULL DEFAULT 'gpay_share' CHECK (source IN ('gpay_share', 'manual')),
+          created_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_occurred_at
+          ON transactions (occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_recipient_id
+          ON transactions (recipient_id);
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_category_id
+          ON transactions (category_id);
+
+        CREATE INDEX IF NOT EXISTS idx_recipients_category_id
+          ON recipients (category_id);
+      `);
+    },
+  },
+];
+
+export function getSchemaVersion(db: SqliteExecutor): number {
+  const row = db.getFirstSync<{ user_version: number }>("PRAGMA user_version");
+  return row?.user_version ?? 0;
+}
+
+export function runMigrations(db: SqliteExecutor): number {
+  db.execSync("PRAGMA foreign_keys = ON;");
+  let currentVersion = getSchemaVersion(db);
+
+  for (const migration of MIGRATIONS) {
+    if (migration.version <= currentVersion) {
+      continue;
+    }
+
+    db.withTransactionSync(() => {
+      migration.up(db);
+      db.execSync(`PRAGMA user_version = ${migration.version};`);
+    });
+
+    currentVersion = migration.version;
+  }
+
+  return currentVersion;
+}

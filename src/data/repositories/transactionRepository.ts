@@ -1,0 +1,315 @@
+import type {
+  RecipientRecord,
+  SqliteBindValue,
+  SqliteExecutor,
+  TransactionRecord,
+  TransactionSource,
+  TransactionWithDetails,
+} from "@/data/db/types";
+import { upsertRecipient } from "@/data/repositories/recipientRepository";
+import {
+  buildTransactionFingerprint,
+  normalizeRecipientName,
+} from "@/features/parser/normalizer";
+import type { TransactionDirection } from "@/features/parser/types";
+
+interface TransactionRow {
+  id: number;
+  amount_minor: number;
+  currency: string;
+  direction: TransactionDirection;
+  recipient_id: number;
+  category_id: number | null;
+  occurred_at: number;
+  fingerprint: string;
+  raw_share_title: string | null;
+  source: TransactionSource;
+  created_at: number;
+}
+
+interface TransactionDetailRow extends TransactionRow {
+  recipient_display_name: string;
+  recipient_normalized_name: string;
+  category_name: string | null;
+  category_color: string | null;
+  category_icon: string | null;
+}
+
+export interface RecordTransactionInput {
+  amountMinor: number;
+  currency?: string;
+  direction: TransactionDirection;
+  recipientDisplayName: string;
+  occurredAt: number;
+  fingerprint?: string;
+  rawShareTitle?: string | null;
+  source?: TransactionSource;
+  categoryIdOverride?: number | null;
+  createdAt?: number;
+}
+
+export type RecordTransactionResult =
+  | {
+      status: "created";
+      transaction: TransactionWithDetails;
+      recipient: RecipientRecord;
+      needsCategorization: boolean;
+    }
+  | {
+      status: "duplicate";
+      transaction: TransactionWithDetails;
+    };
+
+function mapTransactionRow(row: TransactionRow): TransactionRecord {
+  return {
+    id: row.id,
+    amountMinor: row.amount_minor,
+    currency: row.currency,
+    direction: row.direction,
+    recipientId: row.recipient_id,
+    categoryId: row.category_id,
+    occurredAt: row.occurred_at,
+    fingerprint: row.fingerprint,
+    rawShareTitle: row.raw_share_title,
+    source: row.source,
+    createdAt: row.created_at,
+  };
+}
+
+function mapTransactionDetailRow(
+  row: TransactionDetailRow
+): TransactionWithDetails {
+  return {
+    ...mapTransactionRow(row),
+    recipientDisplayName: row.recipient_display_name,
+    recipientNormalizedName: row.recipient_normalized_name,
+    categoryName: row.category_name,
+    categoryColor: row.category_color,
+    categoryIcon: row.category_icon,
+  };
+}
+
+const TRANSACTION_DETAILS_SELECT = `
+  SELECT
+    t.id,
+    t.amount_minor,
+    t.currency,
+    t.direction,
+    t.recipient_id,
+    t.category_id,
+    t.occurred_at,
+    t.fingerprint,
+    t.raw_share_title,
+    t.source,
+    t.created_at,
+    r.display_name AS recipient_display_name,
+    r.normalized_name AS recipient_normalized_name,
+    c.name AS category_name,
+    c.color AS category_color,
+    c.icon AS category_icon
+  FROM transactions t
+  INNER JOIN recipients r ON r.id = t.recipient_id
+  LEFT JOIN categories c ON c.id = t.category_id
+`;
+
+export function getTransactionById(
+  db: SqliteExecutor,
+  id: number
+): TransactionWithDetails | null {
+  const row = db.getFirstSync<TransactionDetailRow>(
+    `${TRANSACTION_DETAILS_SELECT} WHERE t.id = ?`,
+    [id]
+  );
+  return row ? mapTransactionDetailRow(row) : null;
+}
+
+export function findTransactionByFingerprint(
+  db: SqliteExecutor,
+  fingerprint: string
+): TransactionWithDetails | null {
+  const row = db.getFirstSync<TransactionDetailRow>(
+    `${TRANSACTION_DETAILS_SELECT} WHERE t.fingerprint = ?`,
+    [fingerprint]
+  );
+  return row ? mapTransactionDetailRow(row) : null;
+}
+
+/**
+ * Atomically deduplicates, upserts the recipient, applies any learned category,
+ * and persists the transaction.
+ */
+export function recordTransaction(
+  db: SqliteExecutor,
+  input: RecordTransactionInput
+): RecordTransactionResult {
+  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
+    throw new Error("Transaction amountMinor must be a positive integer");
+  }
+
+  const normalizedRecipient = normalizeRecipientName(input.recipientDisplayName);
+  if (!normalizedRecipient) {
+    throw new Error("Recipient name cannot be empty");
+  }
+
+  const fingerprint =
+    input.fingerprint ??
+    buildTransactionFingerprint({
+      occurredAtMs: input.occurredAt,
+      amountMinor: input.amountMinor,
+      direction: input.direction,
+      normalizedRecipient,
+    });
+
+  return db.withTransactionSync(() => {
+    const existing = findTransactionByFingerprint(db, fingerprint);
+    if (existing) {
+      return {
+        status: "duplicate",
+        transaction: existing,
+      };
+    }
+
+    const recipient = upsertRecipient(db, {
+      displayName: input.recipientDisplayName,
+      seenAtMs: input.occurredAt,
+    });
+
+    const effectiveCategoryId =
+      input.categoryIdOverride !== undefined
+        ? input.categoryIdOverride
+        : recipient.categoryId;
+
+    const createdAt = input.createdAt ?? Date.now();
+    const insertResult = db.runSync(
+      `INSERT INTO transactions (
+         amount_minor,
+         currency,
+         direction,
+         recipient_id,
+         category_id,
+         occurred_at,
+         fingerprint,
+         raw_share_title,
+         source,
+         created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        input.amountMinor,
+        input.currency ?? "INR",
+        input.direction,
+        recipient.id,
+        effectiveCategoryId,
+        input.occurredAt,
+        fingerprint,
+        input.rawShareTitle ?? null,
+        input.source ?? "gpay_share",
+        createdAt,
+      ]
+    );
+
+    const created = getTransactionById(db, insertResult.lastInsertRowId);
+    if (!created) {
+      throw new Error("Failed to read inserted transaction");
+    }
+
+    return {
+      status: "created",
+      transaction: created,
+      recipient,
+      needsCategorization: effectiveCategoryId === null,
+    };
+  });
+}
+
+export function listTransactions(
+  db: SqliteExecutor,
+  options?: {
+    limit?: number;
+    offset?: number;
+    categoryId?: number;
+    uncategorizedOnly?: boolean;
+  }
+): TransactionWithDetails[] {
+  const conditions: string[] = [];
+  const params: SqliteBindValue[] = [];
+
+  if (options?.uncategorizedOnly) {
+    conditions.push("t.category_id IS NULL");
+  } else if (options?.categoryId !== undefined) {
+    conditions.push("t.category_id = ?");
+    params.push(options.categoryId);
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  let limitClause = "";
+  if (options?.limit !== undefined) {
+    limitClause = "LIMIT ?";
+    params.push(options.limit);
+    if (options.offset !== undefined) {
+      limitClause += " OFFSET ?";
+      params.push(options.offset);
+    }
+  }
+
+  const rows = db.getAllSync<TransactionDetailRow>(
+    `${TRANSACTION_DETAILS_SELECT}
+     ${whereClause}
+     ORDER BY t.occurred_at DESC, t.id DESC
+     ${limitClause}`,
+    params
+  );
+
+  return rows.map(mapTransactionDetailRow);
+}
+
+export function updateTransaction(
+  db: SqliteExecutor,
+  id: number,
+  patch: {
+    amountMinor?: number;
+    direction?: TransactionDirection;
+    occurredAt?: number;
+    categoryId?: number | null;
+  }
+): TransactionWithDetails | null {
+  const existing = getTransactionById(db, id);
+  if (!existing) {
+    return null;
+  }
+
+  const nextAmount =
+    patch.amountMinor !== undefined ? patch.amountMinor : existing.amountMinor;
+  if (!Number.isSafeInteger(nextAmount) || nextAmount <= 0) {
+    throw new Error("Transaction amountMinor must be a positive integer");
+  }
+
+  const nextDirection =
+    patch.direction !== undefined ? patch.direction : existing.direction;
+  const nextOccurredAt =
+    patch.occurredAt !== undefined ? patch.occurredAt : existing.occurredAt;
+  const nextCategoryId =
+    patch.categoryId !== undefined ? patch.categoryId : existing.categoryId;
+
+  db.runSync(
+    `UPDATE transactions
+     SET amount_minor = ?, direction = ?, occurred_at = ?, category_id = ?
+     WHERE id = ?`,
+    [nextAmount, nextDirection, nextOccurredAt, nextCategoryId, id]
+  );
+
+  return getTransactionById(db, id);
+}
+
+export function deleteTransaction(db: SqliteExecutor, id: number): boolean {
+  const result = db.runSync("DELETE FROM transactions WHERE id = ?", [id]);
+  return result.changes > 0;
+}
+
+export function countUncategorizedTransactions(db: SqliteExecutor): number {
+  const row = db.getFirstSync<{ count: number }>(
+    "SELECT COUNT(*) AS count FROM transactions WHERE category_id IS NULL"
+  );
+  return row?.count ?? 0;
+}

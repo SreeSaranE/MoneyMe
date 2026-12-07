@@ -1,0 +1,192 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+
+import {
+  createCategory,
+  getCategoryByName,
+  listCategories,
+} from "@/data/repositories/categoryRepository";
+import {
+  listLearnedRecipients,
+} from "@/data/repositories/recipientRepository";
+import {
+  listTransactions,
+  recordTransaction,
+} from "@/data/repositories/transactionRepository";
+import {
+  buildBackupFileName,
+  parseAndValidateBackup,
+  restoreBackupSnapshot,
+  serializeBackup,
+} from "@/features/backup/backupService";
+import { learnRecipientCategory } from "@/features/categorization/categorizationService";
+import { createTestDatabase } from "./sqliteTestHelper";
+
+describe("offline JSON backup and restore", () => {
+  it("builds a date-stamped backup filename", () => {
+    const ts = new Date(2026, 11, 7, 10, 0, 0).getTime();
+    assert.equal(buildBackupFileName(ts), "moneyme-backup-v1-2026-12-07.json");
+  });
+
+  it("exports, validates, and restores in merge mode without duplicating transactions", () => {
+    const source = createTestDatabase();
+    const target = createTestDatabase();
+
+    try {
+      const coffee = createCategory(source.db, {
+        name: "Coffee",
+        color: "#7C2D12",
+      });
+      const tx1 = recordTransaction(source.db, {
+        amountMinor: 15000,
+        direction: "debit",
+        recipientDisplayName: "Blue Tokai",
+        occurredAt: 1796369482000,
+      });
+      assert.equal(tx1.status, "created");
+      if (tx1.status !== "created") return;
+
+      learnRecipientCategory(source.db, {
+        recipientId: tx1.recipient.id,
+        categoryId: coffee.id,
+      });
+
+      const tx2 = recordTransaction(source.db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796373082000,
+      });
+      assert.equal(tx2.status, "created");
+
+      const rawJson = serializeBackup(source.db, 1796374000000);
+      const parsed = parseAndValidateBackup(rawJson);
+
+      assert.equal(parsed.app, "MoneyMe");
+      assert.equal(parsed.schemaVersion, 1);
+      assert.equal(parsed.data.transactions.length, 2);
+
+      // Seed target with one overlapping transaction + one unique local transaction.
+      recordTransaction(target.db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796373082000,
+      });
+      recordTransaction(target.db, {
+        amountMinor: 9900,
+        direction: "debit",
+        recipientDisplayName: "Local Only Shop",
+        occurredAt: 1796380000000,
+      });
+
+      const mergeResult = restoreBackupSnapshot(target.db, parsed, {
+        mode: "merge",
+      });
+
+      assert.equal(mergeResult.categoriesAdded, 1); // Coffee
+      assert.equal(mergeResult.transactionsImported, 1); // Blue Tokai
+      assert.equal(mergeResult.transactionsSkipped, 1); // K M STORES duplicate
+
+      assert.equal(listTransactions(target.db).length, 3);
+      assert.ok(getCategoryByName(target.db, "Coffee"));
+      const learned = listLearnedRecipients(target.db);
+      assert.equal(learned.length, 1);
+      assert.equal(learned[0].displayName, "Blue Tokai");
+      assert.equal(learned[0].categoryName, "Coffee");
+    } finally {
+      source.close();
+      target.close();
+    }
+  });
+
+  it("replaces all local data cleanly in replace mode", () => {
+    const source = createTestDatabase();
+    const target = createTestDatabase();
+
+    try {
+      const groceries = getCategoryByName(source.db, "Groceries");
+      assert.ok(groceries);
+
+      const tx = recordTransaction(source.db, {
+        amountMinor: 2500,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796369482000,
+        categoryIdOverride: groceries.id,
+      });
+      assert.equal(tx.status, "created");
+
+      const backup = parseAndValidateBackup(serializeBackup(source.db));
+
+      // Add extra local data on target that must be removed by replace mode.
+      createCategory(target.db, { name: "Temporary Category" });
+      recordTransaction(target.db, {
+        amountMinor: 50000,
+        direction: "debit",
+        recipientDisplayName: "Should Be Replaced",
+        occurredAt: 1796390000000,
+      });
+
+      const result = restoreBackupSnapshot(target.db, backup, {
+        mode: "replace",
+      });
+
+      assert.equal(result.transactionsImported, 1);
+      assert.equal(result.transactionsSkipped, 0);
+      assert.equal(getCategoryByName(target.db, "Temporary Category"), null);
+      assert.equal(
+        listCategories(target.db).length,
+        listCategories(source.db).length
+      );
+      const restoredTxs = listTransactions(target.db);
+      assert.equal(restoredTxs.length, 1);
+      assert.equal(restoredTxs[0].recipientDisplayName, "K M STORES");
+      assert.equal(restoredTxs[0].categoryName, "Groceries");
+    } finally {
+      source.close();
+      target.close();
+    }
+  });
+
+  it("rejects malformed or non-MoneyMe backup files", () => {
+    assert.throws(
+      () => parseAndValidateBackup("not json"),
+      /not valid JSON/
+    );
+    assert.throws(
+      () => parseAndValidateBackup(JSON.stringify({ app: "OtherApp" })),
+      /not a MoneyMe backup/
+    );
+    assert.throws(
+      () =>
+        parseAndValidateBackup(
+          JSON.stringify({ app: "MoneyMe", schemaVersion: 99, data: {} })
+        ),
+      /Unsupported backup schema version/
+    );
+    assert.throws(
+      () =>
+        parseAndValidateBackup(
+          JSON.stringify({
+            app: "MoneyMe",
+            schemaVersion: 1,
+            data: {
+              categories: [],
+              recipients: [],
+              transactions: [
+                {
+                  amountMinor: -50,
+                  direction: "debit",
+                  recipientDisplayName: "Bad",
+                  occurredAt: 1796369482000,
+                  fingerprint: "fp1",
+                },
+              ],
+            },
+          })
+        ),
+      /Invalid transaction amountMinor/
+    );
+  });
+});

@@ -1,0 +1,1679 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MoneyMe · UI Redesign Preview (Scandinavian Minimal)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      /* Exact tokens from FeedMe & Noun-API */
+      --bg: #FFFFFF;
+      --surface: #F4F4F5;
+      --card: #FFFFFF;
+      --text: #111113;
+      --text-secondary: #6B6B73;
+      --text-tertiary: #9A9AA2;
+      --separator: #E4E4E7;
+      --accent: #2563EB;
+      --on-accent: #FFFFFF;
+      --danger: #DC2626;
+      --on-danger: #FFFFFF;
+      --success: #059669;
+      --warning: #D97706;
+      --pill: #EFEFF1;
+
+      /* Review workspace shell */
+      --stage-bg: #ECECEE;
+      --stage-bar: rgba(255, 255, 255, 0.88);
+      --frame-border: #D4D4D8;
+      --frame-shadow: 0 20px 50px rgba(17, 17, 19, 0.08);
+    }
+
+    [data-theme="dark"] {
+      --bg: #0B0C10;
+      --surface: #18181B;
+      --card: #18181B;
+      --text: #F4F4F5;
+      --text-secondary: #A1A1AA;
+      --text-tertiary: #71717A;
+      --separator: #27272A;
+      --accent: #60A5FA;
+      --on-accent: #0B0C10;
+      --danger: #F87171;
+      --on-danger: #0B0C10;
+      --success: #34D399;
+      --warning: #FBBF24;
+      --pill: #222227;
+
+      --stage-bg: #050507;
+      --stage-bar: rgba(11, 12, 16, 0.9);
+      --frame-border: #27272A;
+      --frame-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background: var(--stage-bg);
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+      min-height: 100vh;
+    }
+
+    /* ================= Review Toolbar ================= */
+    .review-bar {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(14px);
+      background: var(--stage-bar);
+      border-bottom: 1px solid var(--separator);
+      padding: 12px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .review-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-mark {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: var(--text);
+      color: var(--bg);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: -0.5px;
+    }
+
+    .review-brand h1 {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.3px;
+    }
+
+    .review-brand span {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    .review-controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .seg-control {
+      display: inline-flex;
+      background: var(--surface);
+      padding: 3px;
+      border-radius: 12px;
+      gap: 2px;
+    }
+
+    .seg-control.inverted {
+      background: var(--card);
+    }
+
+    .seg-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s;
+    }
+
+    .seg-btn.active {
+      background: var(--card);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .seg-control.inverted .seg-btn.active {
+      background: var(--surface);
+    }
+
+    .jump-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 12px 24px 0;
+      justify-content: center;
+    }
+
+    .jump-pill {
+      border: 1px solid var(--separator);
+      background: var(--card);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 6px 12px;
+      border-radius: 9999px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .jump-pill:hover, .jump-pill.active {
+      color: var(--text);
+      border-color: var(--text);
+    }
+
+    /* ================= Stage Layouts ================= */
+    .stage {
+      padding: 24px;
+      max-width: 1720px;
+      margin: 0 auto;
+    }
+
+    .grid-view {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(390px, 1fr));
+      gap: 36px 28px;
+      justify-items: center;
+    }
+
+    .interactive-view {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+    }
+
+    body.mode-interactive .grid-view { display: none; }
+    body.mode-interactive .interactive-view { display: flex; }
+
+    .screen-column {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .screen-caption {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 390px;
+      padding: 0 4px;
+    }
+
+    .screen-caption strong {
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.2px;
+    }
+
+    .screen-caption span {
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+
+    /* ================= Phone Frame (390x844) ================= */
+    .phone {
+      width: 390px;
+      height: 844px;
+      background: var(--bg);
+      border-radius: 42px;
+      border: 1px solid var(--frame-border);
+      box-shadow: var(--frame-shadow);
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .status-bar {
+      height: 44px;
+      padding: 14px 24px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .status-icons {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    /* Minimal TopBar (Noun-API pattern) */
+    .topbar {
+      height: 52px;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--bg);
+      flex-shrink: 0;
+    }
+
+    .icon-btn {
+      width: 40px;
+      height: 40px;
+      border: none;
+      background: transparent;
+      color: var(--text);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+
+    .icon-btn:hover { background: var(--surface); }
+
+    /* 2-bar minimal menu icon */
+    .menu-bars {
+      width: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .menu-bars span {
+      display: block;
+      height: 1.8px;
+      background: var(--text);
+      border-radius: 2px;
+    }
+    .menu-bars span:last-child { width: 14px; }
+
+    .topbar-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      border: none;
+      background: transparent;
+      cursor: pointer;
+      padding: 6px 8px;
+      border-radius: 9999px;
+    }
+
+    .topbar-action-pill {
+      border: none;
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 7px 14px;
+      border-radius: 9999px;
+      cursor: pointer;
+    }
+
+    .topbar-action-pill.primary {
+      background: var(--text);
+      color: var(--bg);
+    }
+
+    /* Scrollable Screen Body (20px horizontal, 8px top, 64px bottom) */
+    .screen-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px 20px 64px;
+      scrollbar-width: none;
+    }
+    .screen-body::-webkit-scrollbar { display: none; }
+
+    /* ================= Typography ================= */
+    .hero-title {
+      font-size: 30px;
+      font-weight: 600;
+      line-height: 36px;
+      letter-spacing: -0.75px;
+      color: var(--text);
+      margin-bottom: 10px;
+    }
+
+    .hero-greeting {
+      font-size: 26px;
+      font-weight: 600;
+      line-height: 32px;
+      letter-spacing: -0.6px;
+      color: var(--text);
+      margin-bottom: 18px;
+    }
+
+    .hero-kpi-label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-tertiary);
+      margin-bottom: 4px;
+    }
+
+    .hero-kpi {
+      font-size: 52px;
+      font-weight: 300;
+      line-height: 58px;
+      letter-spacing: -2px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .hero-kpi .decimals {
+      font-size: 28px;
+      color: var(--text-secondary);
+      font-weight: 300;
+    }
+
+    .block-label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-tertiary);
+      margin: 20px 0 10px;
+    }
+
+    .metric-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 12px 0 18px;
+    }
+
+    .metric-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--pill);
+      color: var(--text-secondary);
+      font-size: 12px;
+      font-weight: 500;
+      padding: 5px 10px;
+      border-radius: 9999px;
+    }
+
+    .metric-chip strong { color: var(--text); font-weight: 600; }
+
+    /* ================= Cards & Bento ================= */
+    .surface-card {
+      background: var(--surface);
+      border-radius: 18px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+
+    .bordered-card {
+      background: var(--card);
+      border: 1px solid var(--separator);
+      border-radius: 18px;
+      padding: 16px;
+      margin-bottom: 12px;
+    }
+
+    .bordered-card.warning-border {
+      border-color: var(--warning);
+    }
+
+    .bento-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+
+    .bento-tile {
+      background: var(--surface);
+      border-radius: 18px;
+      padding: 16px;
+      min-height: 116px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .bento-title {
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text);
+    }
+
+    .bento-value {
+      font-size: 26px;
+      font-weight: 400;
+      letter-spacing: -0.8px;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .bento-caption {
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 2px;
+    }
+
+    /* ================= Dots, Badges, Pills ================= */
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 9999px;
+      display: inline-block;
+      flex-shrink: 0;
+    }
+    .dot-success { background: var(--success); }
+    .dot-warning { background: var(--warning); }
+    .dot-danger { background: var(--danger); }
+    .dot-accent { background: var(--accent); }
+    .dot-muted { background: var(--text-tertiary); }
+
+    .inline-pill {
+      background: var(--card);
+      color: var(--text);
+      border: none;
+      border-radius: 9999px;
+      padding: 5px 12px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .inline-pill.danger { color: var(--danger); }
+    .inline-pill.active {
+      background: var(--text);
+      color: var(--bg);
+    }
+
+    /* ================= List Rows ================= */
+    .tx-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      cursor: pointer;
+    }
+
+    .tx-row + .tx-row {
+      border-top: 1px solid var(--separator);
+    }
+
+    .tx-row:first-child { padding-top: 2px; }
+    .tx-row:last-child { padding-bottom: 2px; }
+
+    .tx-left { flex: 1; min-width: 0; }
+
+    .tx-title-line {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .tx-name {
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tx-sub {
+      margin-left: 16px;
+      margin-top: 2px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .tx-amount {
+      font-size: 15px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+      white-space: nowrap;
+    }
+
+    .tx-amount.credit { color: var(--success); }
+
+    .kv-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 0;
+      font-size: 14px;
+    }
+    .kv-row + .kv-row { border-top: 1px solid var(--separator); }
+    .kv-row:first-child { padding-top: 0; }
+    .kv-row:last-child { padding-bottom: 0; }
+    .kv-key { color: var(--text-secondary); }
+    .kv-val { font-weight: 500; color: var(--text); }
+
+    /* ================= Search Bar (FeedMe pattern) ================= */
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border-radius: 10px;
+      height: 44px;
+      padding: 0 12px;
+      margin-bottom: 12px;
+    }
+
+    .search-box input {
+      border: none;
+      background: transparent;
+      color: var(--text);
+      font-family: inherit;
+      font-size: 15px;
+      flex: 1;
+      outline: none;
+    }
+
+    .search-box input::placeholder { color: var(--text-tertiary); }
+
+    /* ================= MiniChart (Noun-API SVG bars) ================= */
+    .chart-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 12px;
+    }
+
+    .chart-svg {
+      width: 100%;
+      height: 112px;
+      display: block;
+    }
+
+    /* ================= Sidebar Drawer ================= */
+    .drawer-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.36);
+      display: flex;
+      z-index: 30;
+    }
+
+    .drawer-panel {
+      width: 300px;
+      height: 100%;
+      background: var(--bg);
+      padding: 54px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      border-right: 1px solid var(--separator);
+    }
+
+    .drawer-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 10px 18px;
+    }
+
+    .drawer-brand span {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.4px;
+    }
+
+    .drawer-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.7px;
+      text-transform: uppercase;
+      color: var(--text-tertiary);
+      padding: 14px 10px 6px;
+    }
+
+    .drawer-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+      padding: 0 12px;
+      border-radius: 12px;
+      color: var(--text-secondary);
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      width: 100%;
+      font-family: inherit;
+      text-align: left;
+    }
+
+    .drawer-item.active {
+      background: var(--surface);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .drawer-item-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .active-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--text);
+    }
+
+    .drawer-footer {
+      background: var(--surface);
+      border-radius: 16px;
+      padding: 12px 14px;
+    }
+
+    .drawer-footer-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .drawer-footer-sub {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-top: 3px;
+    }
+
+    /* ================= Bottom Sheet Modal ================= */
+    .sheet-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.36);
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      z-index: 25;
+    }
+
+    .sheet-panel {
+      background: var(--bg);
+      border-top-left-radius: 24px;
+      border-top-right-radius: 24px;
+      padding: 10px 20px 28px;
+      max-height: 88%;
+      overflow-y: auto;
+    }
+
+    .sheet-handle {
+      width: 36px;
+      height: 4px;
+      border-radius: 9999px;
+      background: var(--separator);
+      margin: 0 auto 14px;
+    }
+
+    .field-label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-tertiary);
+      margin: 14px 0 6px;
+      display: block;
+    }
+
+    .text-input {
+      width: 100%;
+      height: 44px;
+      background: var(--surface);
+      border: 1px solid var(--separator);
+      border-radius: 8px;
+      padding: 0 12px;
+      font-family: inherit;
+      font-size: 15px;
+      color: var(--text);
+      outline: none;
+    }
+
+    .chip-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .switch-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 14px;
+      padding: 12px 14px;
+      background: var(--surface);
+      border-radius: 14px;
+    }
+
+    .switch-track {
+      width: 44px;
+      height: 26px;
+      border-radius: 9999px;
+      background: var(--accent);
+      padding: 3px;
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .switch-thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 9999px;
+      background: #FFFFFF;
+    }
+
+    .sheet-footer {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 18px;
+    }
+
+    .btn {
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 10px;
+      border: none;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--accent); color: var(--on-accent); }
+    .btn-secondary { background: var(--surface); color: var(--text); }
+    .btn-danger { background: transparent; color: var(--danger); }
+    .btn-full { width: 100%; height: 44px; }
+
+    /* Progress bar for Category Breakdown */
+    .bar-track {
+      height: 6px;
+      border-radius: 9999px;
+      background: var(--card);
+      overflow: hidden;
+      margin-top: 8px;
+    }
+    .bar-fill {
+      height: 100%;
+      border-radius: 9999px;
+    }
+
+    /* Toast */
+    .phone-toast {
+      position: absolute;
+      left: 16px;
+      right: 16px;
+      bottom: 24px;
+      background: var(--text);
+      color: var(--bg);
+      padding: 11px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      z-index: 40;
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 0.2s, transform 0.2s;
+    }
+    .phone-toast.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <!-- Top Review Bar -->
+  <header class="review-bar">
+    <div class="review-brand">
+      <div class="brand-mark">M</div>
+      <div>
+        <h1>MoneyMe · UI Redesign Preview</h1>
+        <span>Scandinavian minimal monochrome system (FeedMe + Noun-API patterns)</span>
+      </div>
+    </div>
+
+    <div class="review-controls">
+      <div class="seg-control" role="tablist" aria-label="View Mode">
+        <button class="seg-btn active" id="btn-grid" onclick="setMode('grid')">All 8 Screens</button>
+        <button class="seg-btn" id="btn-interactive" onclick="setMode('interactive')">Interactive Phone</button>
+      </div>
+
+      <div class="seg-control" role="tablist" aria-label="Theme">
+        <button class="seg-btn active" id="btn-light" onclick="setTheme('light')">Light</button>
+        <button class="seg-btn" id="btn-dark" onclick="setTheme('dark')">Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <nav class="jump-bar" id="jump-bar">
+    <a class="jump-pill" href="#screen-dashboard">01 Dashboard</a>
+    <a class="jump-pill" href="#screen-drawer">02 Sidebar Drawer</a>
+    <a class="jump-pill" href="#screen-transactions">03 Transactions</a>
+    <a class="jump-pill" href="#screen-categorize">04 Categorize Queue</a>
+    <a class="jump-pill" href="#screen-summary">05 Summary</a>
+    <a class="jump-pill" href="#screen-sheet">06 Add / Fallback Sheet</a>
+    <a class="jump-pill" href="#screen-categories">07 Categories</a>
+    <a class="jump-pill" href="#screen-settings">08 Backup & Settings</a>
+  </nav>
+
+  <main class="stage">
+    <!-- ==================== GRID VIEW (ALL 8 SCREENS) ==================== -->
+    <section class="grid-view" id="grid-view">
+
+      <!-- 01. DASHBOARD -->
+      <div class="screen-column" id="screen-dashboard">
+        <div class="screen-caption">
+          <strong>01 · Dashboard (Home)</strong>
+          <span>Editorial KPI · Bento · MiniChart</span>
+        </div>
+        <div class="phone">
+          <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+          <div class="topbar">
+            <button class="icon-btn" aria-label="Menu"><div class="menu-bars"><span></span><span></span></div></button>
+            <button class="topbar-status"><span class="dot dot-warning"></span>1 pending</button>
+          </div>
+          <div class="screen-body">
+            <div class="hero-greeting">Good morning,<br/>Saran</div>
+
+            <div class="hero-kpi-label">Spent · Dec 2026</div>
+            <div class="hero-kpi">₹4,280<span class="decimals">.50</span></div>
+
+            <div class="metric-chips">
+              <span class="metric-chip"><span class="dot dot-success"></span><strong>₹12,500</strong> received</span>
+              <span class="metric-chip"><strong>18</strong> entries</span>
+              <span class="metric-chip"><span class="dot dot-muted"></span>Offline</span>
+            </div>
+
+            <div class="bento-row">
+              <div class="bento-tile">
+                <div class="bento-title">Net Flow</div>
+                <div>
+                  <div class="bento-value" style="color: var(--success);">+₹8.2K</div>
+                  <div class="bento-caption">This month</div>
+                </div>
+              </div>
+              <div class="bento-tile">
+                <div class="bento-title">Auto-Sorted</div>
+                <div>
+                  <div class="bento-value">94%</div>
+                  <div class="bento-caption">6 learned rules</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bordered high-emphasis callout -->
+            <div class="bordered-card warning-border">
+              <div style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+                <div>
+                  <div class="tx-title-line">
+                    <span class="dot dot-warning"></span>
+                    <span class="tx-name">1 recipient needs category</span>
+                  </div>
+                  <div class="tx-sub">K M STORES · ₹10.00</div>
+                </div>
+                <button class="inline-pill" style="background: var(--surface);">Review</button>
+              </div>
+            </div>
+
+            <!-- MiniChart -->
+            <div class="surface-card">
+              <div class="chart-header">
+                <span class="bento-title">Last 7 Days</span>
+                <span style="font-size:12px; color:var(--text-secondary);">Peak ₹1,250</span>
+              </div>
+              <svg class="chart-svg" viewBox="0 0 320 112" aria-label="7 day spend chart">
+                <line x1="0" y1="22" x2="320" y2="22" stroke="var(--separator)" stroke-dasharray="3 3" />
+                <line x1="0" y1="56" x2="320" y2="56" stroke="var(--separator)" stroke-dasharray="3 3" />
+                <line x1="0" y1="90" x2="320" y2="90" stroke="var(--separator)" />
+                <rect x="14" y="64" width="24" height="26" rx="6" fill="var(--accent)" opacity="0.4" />
+                <rect x="60" y="42" width="24" height="48" rx="6" fill="var(--accent)" opacity="0.65" />
+                <rect x="106" y="72" width="24" height="18" rx="6" fill="var(--accent)" opacity="0.4" />
+                <rect x="152" y="18" width="24" height="72" rx="6" fill="var(--accent)" />
+                <rect x="198" y="54" width="24" height="36" rx="6" fill="var(--accent)" opacity="0.65" />
+                <rect x="244" y="34" width="24" height="56" rx="6" fill="var(--accent)" opacity="0.8" />
+                <rect x="290" y="78" width="24" height="12" rx="6" fill="var(--warning)" />
+                <text x="26" y="106" text-anchor="middle" font-size="10" fill="var(--text-tertiary)">M</text>
+                <text x="72" y="106" text-anchor="middle" font-size="10" fill="var(--text-tertiary)">T</text>
+                <text x="118" y="106" text-anchor="middle" font-size="10" fill="var(--text-tertiary)">W</text>
+                <text x="164" y="106" text-anchor="middle" font-size="10" fill="var(--text-tertiary)">T</text>
+                <text x="210" y="106" text-anchor="middle" font-size="10" fill="var(--text-tertiary)">F</text>
+                <text x="256" y="106" text-anchor="middle" font-size="10" fill="var(--text-tertiary)">S</text>
+                <text x="302" y="106" text-anchor="middle" font-size="10" fill="var(--text)">S</text>
+              </svg>
+            </div>
+
+            <div class="block-label">Recent Activity</div>
+            <div class="surface-card">
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-warning"></span><span class="tx-name">K M STORES</span></div>
+                  <div class="tx-sub">Uncategorized · 4 Dec, 1:01 PM</div>
+                </div>
+                <div class="tx-amount">-₹10.00</div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-accent"></span><span class="tx-name">Zomato</span></div>
+                  <div class="tx-sub">Food & Dining · 3 Dec, 8:14 PM</div>
+                </div>
+                <div class="tx-amount">-₹340.00</div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-success"></span><span class="tx-name">RAHUL SHARMA</span></div>
+                  <div class="tx-sub">Transfers · 2 Dec, 5:20 PM</div>
+                </div>
+                <div class="tx-amount credit">+₹1,250.50</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 02. SIDEBAR DRAWER -->
+      <div class="screen-column" id="screen-drawer">
+        <div class="screen-caption">
+          <strong>02 · Sidebar Drawer</strong>
+          <span>300px · Monochrome active pill</span>
+        </div>
+        <div class="phone">
+          <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+          <div class="drawer-backdrop">
+            <div class="drawer-panel">
+              <div>
+                <div class="drawer-brand">
+                  <div class="brand-mark">M</div>
+                  <span>MoneyMe</span>
+                </div>
+
+                <div class="drawer-group-label">Ledger</div>
+                <button class="drawer-item active">
+                  <span class="drawer-item-left">Dashboard</span>
+                  <span class="active-dot"></span>
+                </button>
+                <button class="drawer-item">
+                  <span class="drawer-item-left">Transactions</span>
+                </button>
+                <button class="drawer-item">
+                  <span class="drawer-item-left">Categorize</span>
+                  <span class="dot dot-warning"></span>
+                </button>
+                <button class="drawer-item">
+                  <span class="drawer-item-left">Monthly Summary</span>
+                </button>
+
+                <div class="drawer-group-label">System</div>
+                <button class="drawer-item">
+                  <span class="drawer-item-left">Categories</span>
+                </button>
+                <button class="drawer-item">
+                  <span class="drawer-item-left">Backup & Settings</span>
+                </button>
+                <button class="drawer-item">
+                  <span class="drawer-item-left">Share Probe</span>
+                </button>
+              </div>
+
+              <div class="drawer-footer">
+                <div class="drawer-footer-title">100% Offline Vault</div>
+                <div class="drawer-footer-sub">
+                  <span class="dot dot-success"></span>
+                  <span>SQLite Local · 18 entries</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 03. TRANSACTIONS LIST -->
+      <div class="screen-column" id="screen-transactions">
+        <div class="screen-caption">
+          <strong>03 · Transactions</strong>
+          <span>FilterBar · Segmented · Flat cards</span>
+        </div>
+        <div class="phone">
+          <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+          <div class="topbar">
+            <button class="icon-btn" aria-label="Menu"><div class="menu-bars"><span></span><span></span></div></button>
+            <button class="topbar-action-pill primary">+ New</button>
+          </div>
+          <div class="screen-body">
+            <div class="hero-title">Transactions</div>
+            <div class="metric-chips">
+              <span class="metric-chip"><strong>18</strong> total</span>
+              <span class="metric-chip"><span class="dot dot-warning"></span><strong>1</strong> uncategorized</span>
+            </div>
+
+            <!-- FeedMe Search Bar -->
+            <div class="search-box">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--text-tertiary)" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <input type="text" placeholder="Search recipient or category" readonly />
+            </div>
+
+            <!-- Noun-API Segmented Control -->
+            <div class="seg-control" style="width:100%; margin-bottom:16px;">
+              <button class="seg-btn active" style="flex:1;">All</button>
+              <button class="seg-btn" style="flex:1;">Paid</button>
+              <button class="seg-btn" style="flex:1;">Received</button>
+            </div>
+
+            <div class="block-label" style="margin-top:4px;">December 2026</div>
+            <div class="surface-card">
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-warning"></span><span class="tx-name">K M STORES</span></div>
+                  <div class="tx-sub">Uncategorized · 4 Dec, 1:01 PM</div>
+                </div>
+                <div class="tx-amount">-₹10.00</div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-accent"></span><span class="tx-name">Zomato</span></div>
+                  <div class="tx-sub">Food & Dining · 3 Dec, 8:14 PM</div>
+                </div>
+                <div class="tx-amount">-₹340.00</div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-success"></span><span class="tx-name">RAHUL SHARMA</span></div>
+                  <div class="tx-sub">Transfers · 2 Dec, 5:20 PM</div>
+                </div>
+                <div class="tx-amount credit">+₹1,250.50</div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-muted"></span><span class="tx-name">Uber India</span></div>
+                  <div class="tx-sub">Transport · 1 Dec, 9:05 AM</div>
+                </div>
+                <div class="tx-amount">-₹185.00</div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-muted"></span><span class="tx-name">BESCOM Electricity</span></div>
+                  <div class="tx-sub">Bills & Utilities · 1 Dec, 8:12 AM</div>
+                </div>
+                <div class="tx-amount">-₹1,420.00</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 04. CATEGORIZE QUEUE -->
+      <div class="screen-column" id="screen-categorize">
+        <div class="screen-caption">
+          <strong>04 · Categorize Queue</strong>
+          <span>1-tap learn · Learned Memory</span>
+        </div>
+        <div class="phone">
+          <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+          <div class="topbar">
+            <button class="icon-btn" aria-label="Menu"><div class="menu-bars"><span></span><span></span></div></button>
+            <span style="font-size:13px; color:var(--text-secondary); font-weight:500;">Auto-Memory</span>
+          </div>
+          <div class="screen-body">
+            <div class="hero-title">Categorize</div>
+            <div class="metric-chips">
+              <span class="metric-chip"><span class="dot dot-warning"></span><strong>1</strong> pending</span>
+              <span class="metric-chip"><strong>6</strong> learned</span>
+            </div>
+
+            <div class="block-label" style="margin-top:4px;">Needs Category</div>
+            <div class="bordered-card warning-border">
+              <div class="tx-title-line">
+                <span class="dot dot-warning"></span>
+                <span class="tx-name" style="font-size:16px;">K M STORES</span>
+              </div>
+              <div class="tx-sub" style="margin-bottom:12px;">2 transactions · ₹55.00 · Last seen 4 Dec</div>
+              <div class="chip-wrap">
+                <button class="inline-pill" style="background:var(--surface);">Groceries</button>
+                <button class="inline-pill" style="background:var(--surface);">Food & Dining</button>
+                <button class="inline-pill" style="background:var(--surface);">Shopping</button>
+                <button class="inline-pill" style="background:var(--surface);">Transport</button>
+                <button class="inline-pill" style="background:var(--surface);">Bills</button>
+                <button class="inline-pill" style="background:var(--surface);">Other</button>
+              </div>
+            </div>
+
+            <div class="block-label">Learned Memory</div>
+            <div class="surface-card">
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-success"></span><span class="tx-name">Zomato</span></div>
+                  <div class="tx-sub">Food & Dining · 8 entries</div>
+                </div>
+                <button class="inline-pill">Edit</button>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-success"></span><span class="tx-name">Uber India</span></div>
+                  <div class="tx-sub">Transport · 5 entries</div>
+                </div>
+                <button class="inline-pill">Edit</button>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-success"></span><span class="tx-name">BESCOM Electricity</span></div>
+                  <div class="tx-sub">Bills & Utilities · 2 entries</div>
+                </div>
+                <button class="inline-pill">Edit</button>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot dot-success"></span><span class="tx-name">Blue Tokai</span></div>
+                  <div class="tx-sub">Food & Dining · 3 entries</div>
+                </div>
+                <button class="inline-pill danger">Forget</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 05. MONTHLY SUMMARY -->
+      <div class="screen-column" id="screen-summary">
+        <div class="screen-caption">
+          <strong>05 · Monthly Summary</strong>
+          <span>Month pills · Bento · Breakdown</span>
+        </div>
+        <div class="phone">
+          <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+          <div class="topbar">
+            <button class="icon-btn" aria-label="Menu"><div class="menu-bars"><span></span><span></span></div></button>
+            <span style="font-size:13px; color:var(--text-secondary);">INR</span>
+          </div>
+          <div class="screen-body">
+            <div class="hero-title">Summary</div>
+
+            <div class="seg-control" style="margin-bottom:16px;">
+              <button class="seg-btn active">Dec 2026</button>
+              <button class="seg-btn">Nov 2026</button>
+              <button class="seg-btn">Oct 2026</button>
+            </div>
+
+            <div class="bento-row">
+              <div class="bento-tile">
+                <div class="bento-title">Spent</div>
+                <div>
+                  <div class="bento-value">₹4,280</div>
+                  <div class="bento-caption">14 debits</div>
+                </div>
+              </div>
+              <div class="bento-tile">
+                <div class="bento-title">Received</div>
+                <div>
+                  <div class="bento-value" style="color:var(--success);">₹12.5K</div>
+                  <div class="bento-caption">4 credits</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="bordered-card">
+              <div class="kv-row">
+                <span class="kv-key">Net Cash Flow</span>
+                <span class="kv-val" style="color:var(--success);">+₹8,219.50</span>
+              </div>
+              <div class="kv-row">
+                <span class="kv-key">Avg. Spend / Entry</span>
+                <span class="kv-val">₹305.75</span>
+              </div>
+            </div>
+
+            <div class="block-label">Spending by Category</div>
+            <div class="surface-card">
+              <div style="padding-bottom:14px;">
+                <div style="display:flex; justify-content:space-between; font-size:14px;">
+                  <span style="font-weight:600;">Bills & Utilities <span style="color:var(--text-tertiary); font-weight:400;">(2)</span></span>
+                  <span style="font-weight:600; font-variant-numeric:tabular-nums;">₹1,920.00 <span style="color:var(--text-secondary); font-weight:400;">45%</span></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:45%; background:var(--text);"></div></div>
+              </div>
+              <div style="padding:14px 0; border-top:1px solid var(--separator);">
+                <div style="display:flex; justify-content:space-between; font-size:14px;">
+                  <span style="font-weight:600;">Food & Dining <span style="color:var(--text-tertiary); font-weight:400;">(6)</span></span>
+                  <span style="font-weight:600; font-variant-numeric:tabular-nums;">₹1,280.00 <span style="color:var(--text-secondary); font-weight:400;">30%</span></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:30%; background:var(--accent);"></div></div>
+              </div>
+              <div style="padding:14px 0; border-top:1px solid var(--separator);">
+                <div style="display:flex; justify-content:space-between; font-size:14px;">
+                  <span style="font-weight:600;">Transport <span style="color:var(--text-tertiary); font-weight:400;">(4)</span></span>
+                  <span style="font-weight:600; font-variant-numeric:tabular-nums;">₹680.50 <span style="color:var(--text-secondary); font-weight:400;">16%</span></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:16%; background:var(--text-secondary);"></div></div>
+              </div>
+              <div style="padding-top:14px; border-top:1px solid var(--separator);">
+                <div style="display:flex; justify-content:space-between; font-size:14px;">
+                  <span style="font-weight:600;">Uncategorized <span style="color:var(--text-tertiary); font-weight:400;">(2)</span></span>
+                  <span style="font-weight:600; font-variant-numeric:tabular-nums;">₹400.00 <span style="color:var(--warning); font-weight:500;">9%</span></span>
+                </div>
+                <div class="bar-track"><div class="bar-fill" style="width:9%; background:var(--warning);"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 06. ADD / EDIT & FALLBACK SHEET -->
+      <div class="screen-column" id="screen-sheet">
+        <div class="screen-caption">
+          <strong>06 · Add / Fallback Sheet</strong>
+          <span>24px bottom sheet · Handle</span>
+        </div>
+        <div class="phone">
+          <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+          <div class="sheet-backdrop">
+            <div class="sheet-panel">
+              <div class="sheet-handle"></div>
+              <div style="font-size:20px; font-weight:600; letter-spacing:-0.4px; margin-bottom:12px;">Complete Shared Receipt</div>
+
+              <div class="bordered-card warning-border" style="padding:12px 14px;">
+                <div class="tx-title-line"><span class="dot dot-warning"></span><span style="font-size:13px; font-weight:600;">Filename format unrecognized</span></div>
+                <div class="tx-sub">Screenshot_20261204_130122.png</div>
+              </div>
+
+              <div class="seg-control" style="width:100%;">
+                <button class="seg-btn active" style="flex:1;">Paid (Debit)</button>
+                <button class="seg-btn" style="flex:1;">Received (Credit)</button>
+              </div>
+
+              <label class="field-label">Recipient</label>
+              <input class="text-input" value="K M STORES" readonly />
+
+              <label class="field-label">Amount (₹)</label>
+              <input class="text-input" value="10.00" readonly />
+
+              <label class="field-label">Category</label>
+              <div class="chip-wrap">
+                <button class="inline-pill active">Groceries</button>
+                <button class="inline-pill" style="background:var(--surface);">Food & Dining</button>
+                <button class="inline-pill" style="background:var(--surface);">Transport</button>
+                <button class="inline-pill" style="background:var(--surface);">Bills</button>
+                <button class="inline-pill" style="background:var(--surface);">Other</button>
+              </div>
+
+              <div class="switch-row">
+                <div>
+                  <div style="font-size:14px; font-weight:600;">Remember for K M STORES</div>
+                  <div style="font-size:12px; color:var(--text-secondary);">Auto-categorize future shares</div>
+                </div>
+                <div class="switch-track"><div class="switch-thumb"></div></div>
+              </div>
+
+              <div class="sheet-footer">
+                <button class="btn btn-secondary">Cancel</button>
+                <button class="btn btn-primary">Save</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 07. CATEGORIES -->
+      <div class="screen-column" id="screen-categories">
+        <div class="screen-caption">
+          <strong>07 · Categories</strong>
+          <span>Manage · Swatches · Inline pills</span>
+        </div>
+        <div class="phone">
+          <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+          <div class="topbar">
+            <button class="icon-btn" aria-label="Menu"><div class="menu-bars"><span></span><span></span></div></button>
+            <button class="topbar-action-pill primary">+ New</button>
+          </div>
+          <div class="screen-body">
+            <div class="hero-title">Categories</div>
+            <div class="metric-chips">
+              <span class="metric-chip"><strong>9</strong> default</span>
+              <span class="metric-chip"><strong>1</strong> custom</span>
+            </div>
+
+            <div class="surface-card">
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot" style="background:#EA580C;"></span><span class="tx-name">Food & Dining</span></div>
+                  <div class="tx-sub">Default</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button class="inline-pill">Edit</button>
+                  <button class="inline-pill danger">Delete</button>
+                </div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot" style="background:#16A34A;"></span><span class="tx-name">Groceries</span></div>
+                  <div class="tx-sub">Default</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button class="inline-pill">Edit</button>
+                  <button class="inline-pill danger">Delete</button>
+                </div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot" style="background:#2563EB;"></span><span class="tx-name">Transport</span></div>
+                  <div class="tx-sub">Default</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button class="inline-pill">Edit</button>
+                  <button class="inline-pill danger">Delete</button>
+                </div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot" style="background:#CA8A04;"></span><span class="tx-name">Bills & Utilities</span></div>
+                  <div class="tx-sub">Default</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button class="inline-pill">Edit</button>
+                  <button class="inline-pill danger">Delete</button>
+                </div>
+              </div>
+              <div class="tx-row">
+                <div class="tx-left">
+                  <div class="tx-title-line"><span class="dot" style="background:#7C2D12;"></span><span class="tx-name">Coffee</span></div>
+                  <div class="tx-sub">Custom</div>
+                </div>
+                <div style="display:flex; gap:6px;">
+                  <button class="inline-pill">Edit</button>
+                  <button class="inline-pill danger">Delete</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 08. BACKUP & SETTINGS -->
+      <div class="screen-column" id="screen-settings">
+        <div class="screen-caption">
+          <strong>08 · Backup & Settings</strong>
+          <span>Theme · Local Vault · SAF JSON</span>
+        </div>
+        <div class="phone">
+          <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+          <div class="topbar">
+            <button class="icon-btn" aria-label="Menu"><div class="menu-bars"><span></span><span></span></div></button>
+            <span style="font-size:13px; color:var(--text-secondary);">v1.0.0</span>
+          </div>
+          <div class="screen-body">
+            <div class="hero-title">Settings</div>
+
+            <div class="block-label" style="margin-top:8px;">Appearance</div>
+            <div class="surface-card" style="padding:12px;">
+              <div class="seg-control inverted" style="width:100%;">
+                <button class="seg-btn active" style="flex:1;">System</button>
+                <button class="seg-btn" style="flex:1;">Light</button>
+                <button class="seg-btn" style="flex:1;">Dark</button>
+              </div>
+            </div>
+
+            <div class="block-label">Local Storage</div>
+            <div class="bordered-card">
+              <div class="kv-row"><span class="kv-key">Engine</span><span class="kv-val">SQLite (WAL) · Offline</span></div>
+              <div class="kv-row"><span class="kv-key">Transactions</span><span class="kv-val">18 entries</span></div>
+              <div class="kv-row"><span class="kv-key">Learned Rules</span><span class="kv-val">6 recipients</span></div>
+              <div class="kv-row"><span class="kv-key">Categories</span><span class="kv-val">10 total</span></div>
+            </div>
+
+            <div class="block-label">Offline Backup</div>
+            <div class="surface-card" style="display:flex; flex-direction:column; gap:10px;">
+              <p style="font-size:13px; color:var(--text-secondary); line-height:19px;">
+                Export a versioned JSON snapshot to device storage or restore with automatic duplicate skipping.
+              </p>
+              <button class="btn btn-primary btn-full">Export JSON Backup</button>
+              <button class="btn btn-secondary btn-full" style="background:var(--card);">Import Backup (.json)</button>
+            </div>
+
+            <div class="block-label">Diagnostics</div>
+            <div class="surface-card" style="padding:14px 16px;">
+              <div style="display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                  <div class="tx-name">GPay Share Payload Probe</div>
+                  <div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">Inspect raw Android Share Intent metadata</div>
+                </div>
+                <span style="color:var(--text-tertiary); font-size:16px;">›</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- ==================== INTERACTIVE SINGLE-PHONE MODE ==================== -->
+    <section class="interactive-view" id="interactive-view">
+      <div style="font-size:13px; color:var(--text-secondary); text-align:center;">
+        Click the <strong>2-bar menu</strong> to open the Sidebar Drawer, tap rows, assign categories, or switch tabs live.
+      </div>
+      <div class="phone" id="live-phone">
+        <div class="status-bar"><span>9:41</span><div class="status-icons"><span>5G</span><span>94%</span></div></div>
+        <div class="topbar">
+          <button class="icon-btn" onclick="toggleDrawer(true)" aria-label="Open menu">
+            <div class="menu-bars"><span></span><span></span></div>
+          </button>
+          <div id="live-topbar-right"></div>
+        </div>
+        <div class="screen-body" id="live-screen-body"></div>
+
+        <!-- Live Drawer -->
+        <div class="drawer-backdrop hidden" id="live-drawer" onclick="if(event.target===this) toggleDrawer(false)">
+          <div class="drawer-panel">
+            <div>
+              <div class="drawer-brand">
+                <div class="brand-mark">M</div>
+                <span>MoneyMe</span>
+              </div>
+              <div class="drawer-group-label">Ledger</div>
+              <button class="drawer-item" data-nav="dashboard" onclick="navigate('dashboard')">
+                <span class="drawer-item-left">Dashboard</span><span class="active-dot hidden"></span>
+              </button>
+              <button class="drawer-item" data-nav="transactions" onclick="navigate('transactions')">
+                <span class="drawer-item-left">Transactions</span><span class="active-dot hidden"></span>
+              </button>
+              <button class="drawer-item" data-nav="categorize" onclick="navigate('categorize')">
+                <span class="drawer-item-left">Categorize</span><span class="dot dot-warning" id="drawer-pending-dot"></span>
+              </button>
+              <button class="drawer-item" data-nav="summary" onclick="navigate('summary')">
+                <span class="drawer-item-left">Monthly Summary</span><span class="active-dot hidden"></span>
+              </button>
+              <div class="drawer-group-label">System</div>
+              <button class="drawer-item" data-nav="categories" onclick="navigate('categories')">
+                <span class="drawer-item-left">Categories</span><span class="active-dot hidden"></span>
+              </button>
+              <button class="drawer-item" data-nav="settings" onclick="navigate('settings')">
+                <span class="drawer-item-left">Backup & Settings</span><span class="active-dot hidden"></span>
+              </button>
+            </div>
+            <div class="drawer-footer">
+              <div class="drawer-footer-title">100% Offline Vault</div>
+              <div class="drawer-footer-sub"><span class="dot dot-success"></span><span>SQLite Local</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Bottom Sheet -->
+        <div class="sheet-backdrop hidden" id="live-sheet" onclick="if(event.target===this) closeSheet()">
+          <div class="sheet-panel">
+            <div class="sheet-handle"></div>
+            <div style="font-size:20px; font-weight:600; letter-spacing:-0.4px; margin-bottom:12px;">Add Transaction</div>
+            <div class="seg-control" style="width:100%;">
+              <button class="seg-btn active" style="flex:1;">Paid (Debit)</button>
+              <button class="seg-btn" style="flex:1;">Received (Credit)</button>
+            </div>
+            <label class="field-label">Recipient</label>
+            <input class="text-input" id="sheet-recipient" placeholder="e.g. K M STORES" />
+            <label class="field-label">Amount (₹)</label>
+            <input class="text-input" id="sheet-amount" placeholder="0.00" />
+            <div class="sheet-footer">
+              <button class="btn btn-secondary" onclick="closeSheet()">Cancel</button>
+              <button class="btn btn-primary" onclick="saveDemoTx()">Save</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="phone-toast" id="live-toast"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      route: 'dashboard',
+      pendingCategorized: false,
+      filter: 'all',
+    };
+
+    function setTheme(theme) {
+      document.documentElement.setAttribute('data-theme', theme);
+      document.getElementById('btn-light').classList.toggle('active', theme === 'light');
+      document.getElementById('btn-dark').classList.toggle('active', theme === 'dark');
+    }
+
+    function setMode(mode) {
+      const isInteractive = mode === 'interactive';
+      document.body.classList.toggle('mode-interactive', isInteractive);
+      document.getElementById('btn-grid').classList.toggle('active', !isInteractive);
+      document.getElementById('btn-interactive').classList.toggle('active', isInteractive);
+      document.getElementById('jump-bar').classList.toggle('hidden', isInteractive);
+      if (isInteractive) renderLive();
+    }
+
+    function toggleDrawer(open) {
+      document.getElementById('live-drawer').classList.toggle('hidden', !open);
+    }
+
+    function openSheet() {
+      document.getElementById('live-sheet').classList.remove('hidden');
+    }
+
+    function closeSheet() {
+      document.getElementById('live-sheet').classList.add('hidden');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('live-toast');
+      el.innerHTML = `<span class="dot dot-success"></span><span>${msg}</span>`;
+      el.classList.add('visible');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('visible'), 2600);
+    }
+
+    function navigate(route) {
+      state.route = route;
+      toggleDrawer(false);
+      renderLive();
+    }
+
+    function learnKmStores(cat) {
+      state.pendingCategorized = true;
+      showToast(`Learned K M STORES → ${cat}`);
+      renderLive();
+    }
+
+    function saveDemoTx() {
+      closeSheet();
+      showToast('Transaction saved to SQLite');
+      renderLive();
+    }
+
+    function renderLive() {
+      document.querySelectorAll('#live-drawer .drawer-item').forEach((btn) => {
+        const active = btn.getAttribute('data-nav') === state.route;
+        btn.classList.toggle('active', active);
+        const dot = btn.querySelector('.active-dot');
+        if (dot) dot.classList.toggle('hidden', !active);
+      });
+      document.getElementById('drawer-pending-dot').classList.toggle('hidden', state.pendingCategorized);
+
+      const topRight = document.getElementById('live-topbar-right');
+      const body = document.getElementById('live-screen-body');
+
+      if (state.route === 'dashboard') {
+        topRight.innerHTML = state.pendingCategorized
+          ? `<button class="topbar-status" onclick="showToast('All data synced locally')"><span class="dot dot-success"></span>Offline</button>`
+          : `<button class="topbar-status" onclick="navigate('categorize')"><span class="dot dot-warning"></span>1 pending</button>`;
+        body.innerHTML = document.querySelector('#screen-dashboard .screen-body').innerHTML;
+        const reviewBtn = body.querySelector('.bordered-card.warning-border');
+        if (reviewBtn) {
+          if (state.pendingCategorized) {
+            reviewBtn.remove();
+          } else {
+            reviewBtn.style.cursor = 'pointer';
+            reviewBtn.onclick = () => navigate('categorize');
+          }
+        }
+      } else if (state.route === 'transactions') {
+        topRight.innerHTML = `<button class="topbar-action-pill primary" onclick="openSheet()">+ New</button>`;
+        body.innerHTML = document.querySelector('#screen-transactions .screen-body').innerHTML;
+      } else if (state.route === 'categorize') {
+        topRight.innerHTML = `<span style="font-size:13px; color:var(--text-secondary); font-weight:500;">Auto-Memory</span>`;
+        body.innerHTML = document.querySelector('#screen-categorize .screen-body').innerHTML;
+        if (state.pendingCategorized) {
+          const card = body.querySelector('.bordered-card.warning-border');
+          if (card) {
+            card.classList.remove('warning-border');
+            card.innerHTML = `<div style="font-size:15px; font-weight:600;">All caught up</div><div style="font-size:13px; color:var(--text-secondary); margin-top:4px;">K M STORES will auto-categorize on future GPay shares.</div>`;
+          }
+        } else {
+          body.querySelectorAll('.bordered-card.warning-border .inline-pill').forEach((pill) => {
+            pill.onclick = () => learnKmStores(pill.textContent);
+          });
+        }
+      } else if (state.route === 'summary') {
+        topRight.innerHTML = `<span style="font-size:13px; color:var(--text-secondary);">INR</span>`;
+        body.innerHTML = document.querySelector('#screen-summary .screen-body').innerHTML;
+      } else if (state.route === 'categories') {
+        topRight.innerHTML = `<button class="topbar-action-pill primary" onclick="showToast('Create Category sheet')">+ New</button>`;
+        body.innerHTML = document.querySelector('#screen-categories .screen-body').innerHTML;
+      } else if (state.route === 'settings') {
+        topRight.innerHTML = `<span style="font-size:13px; color:var(--text-secondary);">v1.0.0</span>`;
+        body.innerHTML = document.querySelector('#screen-settings .screen-body').innerHTML;
+      }
+    }
+  </script>
+</body>
+</html>
