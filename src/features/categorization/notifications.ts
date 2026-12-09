@@ -98,7 +98,7 @@ export async function notifyUncategorizedRecipients(
           pendingRecipientCount,
           latestRecipientName
         ),
-        data: { route: "/categorize" },
+        data: { route: "/categories?tab=rules" },
       },
       trigger: Platform.OS === "android" ? { channelId: CHANNEL_ID } : null,
     });

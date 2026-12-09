@@ -30,8 +30,8 @@ export function ShareIntentListener() {
     const sub = Notifications.addNotificationResponseReceivedListener(
       (response) => {
         const route = response.notification.request.content.data?.route;
-        if (route === "/categorize") {
-          router.push("/categorize");
+        if (route === "/categories?tab=rules" || route === "/categorize") {
+          router.push({ pathname: "/categories", params: { tab: "rules" } });
         }
       }
     );

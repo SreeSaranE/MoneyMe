@@ -1,0 +1,353 @@
+import { useMemo, useState } from "react";
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import {
+  BorderedCard,
+  KeyValueRow,
+  SectionLabel,
+  SegmentedControl,
+  SurfaceCard,
+  TopBar,
+} from "@/components/ui";
+import {
+  computeMonthlySummary,
+  getAvailableMonths,
+} from "@/features/analytics/summaryService";
+import { useTransactionStore } from "@/store/useTransactionStore";
+import { useTheme } from "@/theme";
+import { formatCompactInr, formatMinorCurrency } from "@/utils/formatters";
+
+export default function SummaryScreen() {
+  const { colors, isDark, radii, spacing, typography } = useTheme();
+  const transactions = useTransactionStore((s) => s.transactions);
+  const refresh = useTransactionStore((s) => s.refresh);
+
+  const months = useMemo(
+    () => getAvailableMonths(transactions),
+    [transactions]
+  );
+
+  const [selectedKey, setSelectedKey] = useState<string>(
+    () => months[0]?.key ?? ""
+  );
+
+  const activeMonth = useMemo(
+    () => months.find((m) => m.key === selectedKey) ?? months[0],
+    [months, selectedKey]
+  );
+
+  const summary = useMemo(
+    () => computeMonthlySummary(transactions, activeMonth),
+    [transactions, activeMonth]
+  );
+
+  return (
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.bg }]}
+      edges={["top"]}
+    >
+      <TopBar
+        variant="brand"
+        right={
+          <Text style={[styles.currencyLabel, { color: colors.textSecondary }]}>
+            INR
+          </Text>
+        }
+      />
+
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          {
+            paddingHorizontal: spacing.screenX,
+            paddingBottom: spacing.screenBottom,
+          },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={false}
+            onRefresh={refresh}
+            tintColor={colors.textSecondary}
+          />
+        }
+      >
+        <Text
+          style={[
+            typography.heroTitle,
+            styles.heroTitle,
+            { color: colors.text },
+          ]}
+        >
+          Summary
+        </Text>
+
+        <SegmentedControl
+          options={months.map((m) => ({ value: m.key, label: m.label }))}
+          value={activeMonth.key}
+          onChange={setSelectedKey}
+          scrollable={months.length > 3}
+          style={styles.monthSegment}
+        />
+
+        <View style={styles.bentoRow}>
+          <View
+            style={[
+              styles.bentoTile,
+              {
+                backgroundColor: colors.surface,
+                borderRadius: radii.card,
+              },
+            ]}
+          >
+            <Text style={[typography.bentoTitle, { color: colors.text }]}>
+              Spent
+            </Text>
+            <View>
+              <Text style={[typography.bentoValue, { color: colors.text }]}>
+                {formatCompactInr(summary.totalDebitMinor)}
+              </Text>
+              <Text
+                style={[
+                  typography.bentoCaption,
+                  styles.bentoCaption,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                {summary.debitCount}{" "}
+                {summary.debitCount === 1 ? "debit" : "debits"}
+              </Text>
+            </View>
+          </View>
+
+          <View
+            style={[
+              styles.bentoTile,
+              {
+                backgroundColor: colors.surface,
+                borderRadius: radii.card,
+              },
+            ]}
+          >
+            <Text style={[typography.bentoTitle, { color: colors.text }]}>
+              Received
+            </Text>
+            <View>
+              <Text style={[typography.bentoValue, { color: colors.success }]}>
+                {formatCompactInr(summary.totalCreditMinor)}
+              </Text>
+              <Text
+                style={[
+                  typography.bentoCaption,
+                  styles.bentoCaption,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                {summary.creditCount}{" "}
+                {summary.creditCount === 1 ? "credit" : "credits"}
+              </Text>
+            </View>
+          </View>
+        </View>
+
+        <BorderedCard>
+          <KeyValueRow
+            label="Net Cash Flow"
+            value={`${summary.netMinor >= 0 ? "+" : ""}${formatMinorCurrency(
+              summary.netMinor
+            )}`}
+            valueColor={
+              summary.netMinor >= 0 ? colors.success : colors.text
+            }
+            isFirst
+          />
+          <KeyValueRow
+            label="Avg. Spend / Entry"
+            value={formatMinorCurrency(summary.avgDebitMinor)}
+            showTopDivider
+            isLast
+          />
+        </BorderedCard>
+
+        <SectionLabel>Spending by Category</SectionLabel>
+
+        {summary.categoryBreakdown.length === 0 ? (
+          <SurfaceCard style={styles.emptyCard}>
+            <Text style={[typography.rowTitle, { color: colors.text }]}>
+              No spending recorded
+            </Text>
+            <Text
+              style={[
+                typography.body,
+                styles.emptyBody,
+                { color: colors.textSecondary },
+              ]}
+            >
+              No outgoing transactions found for {summary.month.label}.
+            </Text>
+          </SurfaceCard>
+        ) : (
+          <SurfaceCard>
+            {summary.categoryBreakdown.map((item, idx) => {
+              const isUncat = item.categoryId === null;
+              const barColor = isUncat ? colors.warning : item.categoryColor;
+              const isFirst = idx === 0;
+              const isLast = idx === summary.categoryBreakdown.length - 1;
+
+              return (
+                <View
+                  key={item.categoryId ?? "uncategorized"}
+                  style={[
+                    styles.breakdownRow,
+                    idx > 0 && {
+                      borderTopWidth: 1,
+                      borderTopColor: colors.separator,
+                    },
+                    isFirst && styles.firstBreakdownRow,
+                    isLast && styles.lastBreakdownRow,
+                  ]}
+                >
+                  <View style={styles.breakdownHeader}>
+                    <Text
+                      style={[
+                        styles.categoryTitle,
+                        { color: colors.text },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {item.categoryName}{" "}
+                      <Text
+                        style={[
+                          styles.categoryCount,
+                          { color: colors.textTertiary },
+                        ]}
+                      >
+                        ({item.transactionCount})
+                      </Text>
+                    </Text>
+
+                    <Text
+                      style={[
+                        styles.categoryAmount,
+                        { color: colors.text },
+                      ]}
+                    >
+                      {formatMinorCurrency(item.amountMinor)}{" "}
+                      <Text
+                        style={{
+                          color: isUncat
+                            ? colors.warning
+                            : colors.textSecondary,
+                          fontWeight: isUncat ? "500" : "400",
+                        }}
+                      >
+                        {Math.round(item.percentage)}%
+                      </Text>
+                    </Text>
+                  </View>
+
+                  <View
+                    style={[
+                      styles.barTrack,
+                      {
+                        backgroundColor: isDark ? colors.pill : colors.card,
+                        borderRadius: radii.pill,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.barFill,
+                        {
+                          width: `${Math.min(100, Math.max(2, item.percentage))}%`,
+                          backgroundColor: barColor,
+                          borderRadius: radii.pill,
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
+              );
+            })}
+          </SurfaceCard>
+        )}
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  currencyLabel: {
+    fontSize: 13,
+  },
+  content: {
+    paddingTop: 8,
+  },
+  heroTitle: {
+    marginBottom: 14,
+  },
+  monthSegment: {
+    marginBottom: 16,
+  },
+  bentoRow: {
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 12,
+  },
+  bentoTile: {
+    flex: 1,
+    padding: 16,
+    minHeight: 116,
+    justifyContent: "space-between",
+  },
+  bentoCaption: {
+    marginTop: 2,
+  },
+  emptyCard: {
+    alignItems: "center",
+    paddingVertical: 22,
+    gap: 6,
+  },
+  emptyBody: {
+    textAlign: "center",
+  },
+  breakdownRow: {
+    paddingVertical: 14,
+  },
+  firstBreakdownRow: {
+    paddingTop: 0,
+  },
+  lastBreakdownRow: {
+    paddingBottom: 0,
+  },
+  breakdownHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "baseline",
+    gap: 8,
+  },
+  categoryTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  categoryCount: {
+    fontWeight: "400",
+  },
+  categoryAmount: {
+    fontSize: 14,
+    fontWeight: "600",
+    fontVariant: ["tabular-nums"],
+  },
+  barTrack: {
+    height: 6,
+    overflow: "hidden",
+    marginTop: 8,
+  },
+  barFill: {
+    height: "100%",
+  },
+});
