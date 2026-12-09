@@ -1,61 +1,79 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { StatusDot } from "@/components/ui/StatusDot";
 import type { TransactionWithDetails } from "@/data/db/types";
+import { useTheme } from "@/theme";
 import {
+  formatShortTransactionDate,
   formatSignedAmount,
-  formatTransactionDate,
 } from "@/utils/formatters";
 
 interface TransactionRowProps {
   transaction: TransactionWithDetails;
   onPress: (transaction: TransactionWithDetails) => void;
+  showTopDivider?: boolean;
+  isFirst?: boolean;
+  isLast?: boolean;
 }
 
-export function TransactionRow({ transaction, onPress }: TransactionRowProps) {
+export function TransactionRow({
+  transaction,
+  onPress,
+  showTopDivider = false,
+  isFirst = false,
+  isLast = false,
+}: TransactionRowProps) {
+  const { colors, typography } = useTheme();
   const isCredit = transaction.direction === "credit";
   const isUncategorized = transaction.categoryId === null;
+
+  const dotColor = isUncategorized
+    ? colors.warning
+    : (transaction.categoryColor ?? colors.textTertiary);
 
   return (
     <Pressable
       onPress={() => onPress(transaction)}
-      style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
+      style={({ pressed }) => [
+        styles.row,
+        showTopDivider && {
+          borderTopWidth: 1,
+          borderTopColor: colors.separator,
+        },
+        isFirst && styles.firstRow,
+        isLast && styles.lastRow,
+        pressed && { opacity: 0.72 },
+      ]}
     >
       <View style={styles.leftColumn}>
-        <Text style={styles.recipient} numberOfLines={1}>
-          {transaction.recipientDisplayName}
-        </Text>
-        <View style={styles.metaRow}>
-          <Text style={styles.date}>
-            {formatTransactionDate(transaction.occurredAt)}
-          </Text>
-          <View
-            style={[
-              styles.categoryPill,
-              isUncategorized && styles.uncategorizedPill,
-            ]}
+        <View style={styles.titleLine}>
+          <StatusDot size={8} color={dotColor} />
+          <Text
+            style={[typography.rowTitle, { color: colors.text, flexShrink: 1 }]}
+            numberOfLines={1}
           >
-            {transaction.categoryColor ? (
-              <View
-                style={[
-                  styles.categoryDot,
-                  { backgroundColor: transaction.categoryColor },
-                ]}
-              />
-            ) : null}
-            <Text
-              style={[
-                styles.categoryText,
-                isUncategorized && styles.uncategorizedText,
-              ]}
-              numberOfLines={1}
-            >
-              {transaction.categoryName ?? "Uncategorized"}
-            </Text>
-          </View>
+            {transaction.recipientDisplayName}
+          </Text>
         </View>
+        <Text
+          style={[
+            typography.rowSub,
+            styles.subLine,
+            { color: colors.textSecondary },
+          ]}
+          numberOfLines={1}
+        >
+          {transaction.categoryName ?? "Uncategorized"} ·{" "}
+          {formatShortTransactionDate(transaction.occurredAt)}
+        </Text>
       </View>
 
-      <Text style={[styles.amount, isCredit && styles.creditAmount]}>
+      <Text
+        style={[
+          typography.rowAmount,
+          { color: isCredit ? colors.success : colors.text },
+        ]}
+      >
         {formatSignedAmount(
           transaction.amountMinor,
           transaction.direction,
@@ -71,69 +89,26 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "#FFFFFF",
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
+    paddingVertical: 12,
     gap: 12,
   },
-  rowPressed: {
-    backgroundColor: "#F8FAFC",
+  firstRow: {
+    paddingTop: 2,
+  },
+  lastRow: {
+    paddingBottom: 2,
   },
   leftColumn: {
     flex: 1,
-    gap: 6,
+    minWidth: 0,
   },
-  recipient: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#0F172A",
-  },
-  metaRow: {
+  titleLine: {
     flexDirection: "row",
     alignItems: "center",
-    flexWrap: "wrap",
     gap: 8,
   },
-  date: {
-    fontSize: 12,
-    color: "#64748B",
-  },
-  categoryPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    backgroundColor: "#F1F5F9",
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  uncategorizedPill: {
-    backgroundColor: "#FEF3C7",
-  },
-  categoryDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 999,
-  },
-  categoryText: {
-    fontSize: 11,
-    fontWeight: "600",
-    color: "#334155",
-    maxWidth: 130,
-  },
-  uncategorizedText: {
-    color: "#92400E",
-  },
-  amount: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#0F172A",
-    fontVariant: ["tabular-nums"],
-  },
-  creditAmount: {
-    color: "#15803D",
+  subLine: {
+    marginLeft: 16,
+    marginTop: 2,
   },
 });
