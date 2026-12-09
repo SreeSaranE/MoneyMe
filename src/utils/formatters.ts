@@ -82,3 +82,88 @@ export function formatTransactionDate(epochMs: number): string {
 
   return `${day} ${month} ${year}, ${hours12}:${minutes} ${meridiem}`;
 }
+
+/**
+ * Formats minor units in compact Indian notation (e.g. "₹4,280", "₹12.5K", "₹1.5L").
+ */
+export function formatCompactInr(
+  amountMinor: number,
+  options?: {
+    signed?: boolean;
+    currency?: string;
+    compactThresholdRupees?: number;
+  }
+): string {
+  const signed = options?.signed ?? false;
+  const currency = options?.currency ?? "INR";
+  const threshold = options?.compactThresholdRupees ?? 10000;
+
+  const sign =
+    amountMinor < 0 ? "-" : signed && amountMinor > 0 ? "+" : "";
+  const symbol = currency === "INR" ? "₹" : `${currency} `;
+
+  const absMinor = Math.abs(Math.trunc(amountMinor));
+  const absRupees = absMinor / 100;
+
+  let body: string;
+  if (currency === "INR" && absRupees >= 10_000_000) {
+    body = `${(absRupees / 10_000_000).toFixed(1).replace(/\.0$/, "")}Cr`;
+  } else if (currency === "INR" && absRupees >= 100_000) {
+    body = `${(absRupees / 100_000).toFixed(1).replace(/\.0$/, "")}L`;
+  } else if (absRupees >= threshold) {
+    body = `${(absRupees / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  } else {
+    const whole = Math.floor(absMinor / 100).toString();
+    body =
+      currency === "INR"
+        ? formatIndianInteger(whole)
+        : whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  return `${sign}${symbol}${body}`;
+}
+
+/**
+ * Splits formatted minor currency into whole ("₹4,280") and decimal (".50") parts.
+ */
+export function splitMinorCurrency(
+  amountMinor: number,
+  currency: string = "INR"
+): { wholePart: string; decimalPart: string } {
+  const formatted = formatMinorCurrency(amountMinor, currency);
+  const dotIdx = formatted.lastIndexOf(".");
+  if (dotIdx === -1) {
+    return { wholePart: formatted, decimalPart: "" };
+  }
+  return {
+    wholePart: formatted.slice(0, dotIdx),
+    decimalPart: formatted.slice(dotIdx),
+  };
+}
+
+/**
+ * Formats a Unix millisecond timestamp as "4 Dec, 1:01 PM" in local time.
+ */
+export function formatShortTransactionDate(epochMs: number): string {
+  const date = new Date(epochMs);
+  const day = date.getDate();
+  const month = MONTHS[date.getMonth()];
+
+  const rawHours = date.getHours();
+  const meridiem = rawHours >= 12 ? "PM" : "AM";
+  const hours12 = rawHours % 12 || 12;
+  const minutes = date.getMinutes().toString().padStart(2, "0");
+
+  return `${day} ${month}, ${hours12}:${minutes} ${meridiem}`;
+}
+
+export function getTimeOfDayGreeting(nowMs: number = Date.now()): string {
+  const hour = new Date(nowMs).getHours();
+  if (hour < 12) {
+    return "Good morning";
+  }
+  if (hour < 17) {
+    return "Good afternoon";
+  }
+  return "Good evening";
+}

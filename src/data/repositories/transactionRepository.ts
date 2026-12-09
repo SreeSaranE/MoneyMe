@@ -24,6 +24,8 @@ interface TransactionRow {
   fingerprint: string;
   raw_share_title: string | null;
   source: TransactionSource;
+  account: string;
+  description: string | null;
   created_at: number;
 }
 
@@ -44,6 +46,8 @@ export interface RecordTransactionInput {
   fingerprint?: string;
   rawShareTitle?: string | null;
   source?: TransactionSource;
+  account?: string;
+  description?: string | null;
   categoryIdOverride?: number | null;
   createdAt?: number;
 }
@@ -72,6 +76,8 @@ function mapTransactionRow(row: TransactionRow): TransactionRecord {
     fingerprint: row.fingerprint,
     rawShareTitle: row.raw_share_title,
     source: row.source,
+    account: row.account,
+    description: row.description,
     createdAt: row.created_at,
   };
 }
@@ -101,6 +107,8 @@ const TRANSACTION_DETAILS_SELECT = `
     t.fingerprint,
     t.raw_share_title,
     t.source,
+    t.account,
+    t.description,
     t.created_at,
     r.display_name AS recipient_display_name,
     r.normalized_name AS recipient_normalized_name,
@@ -179,6 +187,11 @@ export function recordTransaction(
         ? input.categoryIdOverride
         : recipient.categoryId;
 
+    const account = input.account?.trim() || "GPay";
+    const description = input.description?.trim()
+      ? input.description.trim()
+      : null;
+
     const createdAt = input.createdAt ?? Date.now();
     const insertResult = db.runSync(
       `INSERT INTO transactions (
@@ -191,8 +204,10 @@ export function recordTransaction(
          fingerprint,
          raw_share_title,
          source,
+         account,
+         description,
          created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.amountMinor,
         input.currency ?? "INR",
@@ -203,6 +218,8 @@ export function recordTransaction(
         fingerprint,
         input.rawShareTitle ?? null,
         input.source ?? "gpay_share",
+        account,
+        description,
         createdAt,
       ]
     );
@@ -272,6 +289,8 @@ export function updateTransaction(
     direction?: TransactionDirection;
     occurredAt?: number;
     categoryId?: number | null;
+    account?: string;
+    description?: string | null;
   }
 ): TransactionWithDetails | null {
   const existing = getTransactionById(db, id);
@@ -291,12 +310,30 @@ export function updateTransaction(
     patch.occurredAt !== undefined ? patch.occurredAt : existing.occurredAt;
   const nextCategoryId =
     patch.categoryId !== undefined ? patch.categoryId : existing.categoryId;
+  const nextAccount =
+    patch.account !== undefined
+      ? patch.account.trim() || "GPay"
+      : existing.account;
+  const nextDescription =
+    patch.description !== undefined
+      ? patch.description?.trim()
+        ? patch.description.trim()
+        : null
+      : existing.description;
 
   db.runSync(
     `UPDATE transactions
-     SET amount_minor = ?, direction = ?, occurred_at = ?, category_id = ?
+     SET amount_minor = ?, direction = ?, occurred_at = ?, category_id = ?, account = ?, description = ?
      WHERE id = ?`,
-    [nextAmount, nextDirection, nextOccurredAt, nextCategoryId, id]
+    [
+      nextAmount,
+      nextDirection,
+      nextOccurredAt,
+      nextCategoryId,
+      nextAccount,
+      nextDescription,
+      id,
+    ]
   );
 
   return getTransactionById(db, id);

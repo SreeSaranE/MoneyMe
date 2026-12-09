@@ -16,6 +16,13 @@ import {
   listUncategorizedRecipients,
 } from "@/data/repositories/recipientRepository";
 import {
+  getAppSettings,
+  getSetting,
+  setDisplayName,
+  setSetting,
+  setThemeMode,
+} from "@/data/repositories/settingsRepository";
+import {
   countUncategorizedTransactions,
   deleteTransaction,
   listTransactions,
@@ -239,6 +246,76 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
 
       assert.equal(deleteTransaction(db, created.transaction.id), true);
       assert.equal(listTransactions(db).length, 0);
+    } finally {
+      close();
+    }
+  });
+
+  it("persists account and description with GPay defaults in migration v2", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      assert.equal(getSchemaVersion(db), 2);
+
+      const first = recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Default Store",
+        occurredAt: 1796369482000,
+      });
+      assert.equal(first.status, "created");
+      if (first.status !== "created") return;
+      assert.equal(first.transaction.account, "GPay");
+      assert.equal(first.transaction.description, null);
+
+      const second = recordTransaction(db, {
+        amountMinor: 12000,
+        direction: "credit",
+        recipientDisplayName: "Freelance Client",
+        occurredAt: 1796373082000,
+        account: "HDFC Bank",
+        description: "  Design milestone  ",
+      });
+      assert.equal(second.status, "created");
+      if (second.status !== "created") return;
+      assert.equal(second.transaction.account, "HDFC Bank");
+      assert.equal(second.transaction.description, "Design milestone");
+
+      const updated = updateTransaction(db, second.transaction.id, {
+        account: "Cash",
+        description: "",
+      });
+      assert.equal(updated?.account, "Cash");
+      assert.equal(updated?.description, null);
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("settings repository", () => {
+  it("reads defaults and persists theme mode and display name idempotently", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      assert.deepEqual(getAppSettings(db), {
+        themeMode: "system",
+        displayName: "",
+      });
+
+      setThemeMode(db, "dark");
+      setDisplayName(db, "  Saran  ");
+      assert.deepEqual(getAppSettings(db), {
+        themeMode: "dark",
+        displayName: "Saran",
+      });
+
+      // Overwrite existing values cleanly
+      setThemeMode(db, "light");
+      assert.equal(getAppSettings(db).themeMode, "light");
+
+      // Invalid theme value falls back to system
+      setSetting(db, "theme_mode", "invalid");
+      assert.equal(getSetting(db, "theme_mode"), "invalid");
+      assert.equal(getAppSettings(db).themeMode, "system");
     } finally {
       close();
     }

@@ -7,8 +7,10 @@ import {
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
 import {
+  computeLast7DaysSpend,
   computeMonthlySummary,
   getAvailableMonths,
+  groupTransactionsByMonth,
 } from "@/features/analytics/summaryService";
 import { createTestDatabase } from "./sqliteTestHelper";
 
@@ -99,6 +101,7 @@ describe("monthly and category spending summaries", () => {
       assert.equal(summary.totalDebitMinor, 10000);
       assert.equal(summary.totalCreditMinor, 25000);
       assert.equal(summary.netMinor, 15000);
+      assert.equal(summary.avgDebitMinor, 3333);
       assert.equal(summary.debitCount, 3);
       assert.equal(summary.creditCount, 1);
       assert.equal(summary.categoryBreakdown.length, 3);
@@ -112,6 +115,76 @@ describe("monthly and category spending summaries", () => {
 
       assert.equal(summary.categoryBreakdown[2].categoryName, "Uncategorized");
       assert.equal(summary.categoryBreakdown[2].percentage, 10);
+    } finally {
+      close();
+    }
+  });
+
+  it("computes last 7 days debit spend and groups transactions by month", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const dec1 = new Date(2026, 11, 1, 9, 0, 0).getTime(); // outside 7d window relative to Dec 9
+      const dec3 = new Date(2026, 11, 3, 10, 0, 0).getTime(); // day 0 of window
+      const dec7 = new Date(2026, 11, 7, 14, 0, 0).getTime();
+      const dec9 = new Date(2026, 11, 9, 18, 0, 0).getTime(); // today
+      const nov20 = new Date(2026, 10, 20, 12, 0, 0).getTime();
+
+      recordTransaction(db, {
+        amountMinor: 50000,
+        direction: "debit",
+        recipientDisplayName: "Old Dec",
+        occurredAt: dec1,
+      });
+      recordTransaction(db, {
+        amountMinor: 25000,
+        direction: "debit",
+        recipientDisplayName: "Day One",
+        occurredAt: dec3,
+      });
+      recordTransaction(db, {
+        amountMinor: 125000,
+        direction: "debit",
+        recipientDisplayName: "Peak Day",
+        occurredAt: dec7,
+      });
+      recordTransaction(db, {
+        amountMinor: 99900,
+        direction: "credit",
+        recipientDisplayName: "Credit Ignored",
+        occurredAt: dec9,
+      });
+      recordTransaction(db, {
+        amountMinor: 10000,
+        direction: "debit",
+        recipientDisplayName: "Today Spend",
+        occurredAt: dec9,
+      });
+      recordTransaction(db, {
+        amountMinor: 40000,
+        direction: "debit",
+        recipientDisplayName: "Nov Spend",
+        occurredAt: nov20,
+      });
+
+      const txs = listTransactions(db);
+      const sevenDay = computeLast7DaysSpend(txs, dec9);
+
+      assert.equal(sevenDay.days.length, 7);
+      assert.equal(sevenDay.days[0].dateKey, "2026-12-03");
+      assert.equal(sevenDay.days[0].amountMinor, 25000);
+      assert.equal(sevenDay.days[6].dateKey, "2026-12-09");
+      assert.equal(sevenDay.days[6].amountMinor, 10000);
+      assert.equal(sevenDay.days[6].isToday, true);
+      assert.equal(sevenDay.peakMinor, 125000);
+      assert.equal(sevenDay.totalMinor, 160000);
+
+      const sections = groupTransactionsByMonth(txs);
+      assert.deepEqual(
+        sections.map((s) => s.title),
+        ["December 2026", "November 2026"]
+      );
+      assert.equal(sections[0].data.length, 5);
+      assert.equal(sections[1].data.length, 1);
     } finally {
       close();
     }

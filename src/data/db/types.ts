@@ -27,6 +27,24 @@ export interface SqliteExecutor {
 
 export type TransactionSource = "gpay_share" | "manual";
 
+export type ThemePreference = "system" | "light" | "dark";
+
+export const TRANSACTION_ACCOUNTS = [
+  "GPay",
+  "UPI Lite",
+  "PhonePe",
+  "Cash",
+  "HDFC Bank",
+  "Card",
+] as const;
+
+export type TransactionAccount = (typeof TRANSACTION_ACCOUNTS)[number];
+
+export interface AppSettings {
+  themeMode: ThemePreference;
+  displayName: string;
+}
+
 export interface CategoryRecord {
   id: number;
   name: string;
@@ -55,6 +73,8 @@ export interface TransactionRecord {
   fingerprint: string;
   rawShareTitle: string | null;
   source: TransactionSource;
+  account: string;
+  description: string | null;
   createdAt: number;
 }
 

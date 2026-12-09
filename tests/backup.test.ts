@@ -10,6 +10,11 @@ import {
   listLearnedRecipients,
 } from "@/data/repositories/recipientRepository";
 import {
+  getAppSettings,
+  setDisplayName,
+  setThemeMode,
+} from "@/data/repositories/settingsRepository";
+import {
   listTransactions,
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
@@ -165,28 +170,96 @@ describe("offline JSON backup and restore", () => {
         ),
       /Unsupported backup schema version/
     );
-    assert.throws(
-      () =>
-        parseAndValidateBackup(
-          JSON.stringify({
-            app: "MoneyMe",
-            schemaVersion: 1,
-            data: {
-              categories: [],
-              recipients: [],
-              transactions: [
-                {
-                  amountMinor: -50,
-                  direction: "debit",
-                  recipientDisplayName: "Bad",
-                  occurredAt: 1796369482000,
-                  fingerprint: "fp1",
-                },
-              ],
+      assert.throws(
+        () =>
+          parseAndValidateBackup(
+            JSON.stringify({
+              app: "MoneyMe",
+              schemaVersion: 1,
+              data: {
+                categories: [],
+                recipients: [],
+                transactions: [
+                  {
+                    amountMinor: -50,
+                    direction: "debit",
+                    recipientDisplayName: "Bad",
+                    occurredAt: 1796369482000,
+                    fingerprint: "fp1",
+                  },
+                ],
+              },
+            })
+          ),
+        /Invalid transaction amountMinor/
+      );
+  });
+
+  it("round-trips account and description, imports legacy v1 without them, and preserves app_settings in replace mode", () => {
+    const source = createTestDatabase();
+    const target = createTestDatabase();
+    try {
+      recordTransaction(source.db, {
+        amountMinor: 4200,
+        direction: "debit",
+        recipientDisplayName: "Metro",
+        occurredAt: 1796369482000,
+        account: "UPI Lite",
+        description: "Morning commute",
+      });
+
+      const roundTripped = parseAndValidateBackup(serializeBackup(source.db));
+      assert.equal(roundTripped.data.transactions[0].account, "UPI Lite");
+      assert.equal(
+        roundTripped.data.transactions[0].description,
+        "Morning commute"
+      );
+
+      // Legacy v1 JSON without account/description
+      const legacyJson = JSON.stringify({
+        app: "MoneyMe",
+        schemaVersion: 1,
+        exportedAt: "2026-12-01T00:00:00.000Z",
+        data: {
+          categories: [],
+          recipients: [],
+          transactions: [
+            {
+              amountMinor: 1000,
+              currency: "INR",
+              direction: "debit",
+              recipientNormalizedName: "legacy shop",
+              recipientDisplayName: "Legacy Shop",
+              categoryName: null,
+              occurredAt: 1796369482000,
+              fingerprint: "v1:1796369482|1000|debit|legacy shop",
+              rawShareTitle: null,
+              source: "manual",
+              createdAt: 1796369482000,
             },
-          })
-        ),
-      /Invalid transaction amountMinor/
-    );
+          ],
+        },
+      });
+      const legacyParsed = parseAndValidateBackup(legacyJson);
+      assert.equal(legacyParsed.data.transactions[0].account, "GPay");
+      assert.equal(legacyParsed.data.transactions[0].description, null);
+
+      setThemeMode(target.db, "dark");
+      setDisplayName(target.db, "Saran");
+
+      restoreBackupSnapshot(target.db, roundTripped, { mode: "replace" });
+      const restoredTxs = listTransactions(target.db);
+      assert.equal(restoredTxs.length, 1);
+      assert.equal(restoredTxs[0].account, "UPI Lite");
+      assert.equal(restoredTxs[0].description, "Morning commute");
+
+      assert.deepEqual(getAppSettings(target.db), {
+        themeMode: "dark",
+        displayName: "Saran",
+      });
+    } finally {
+      source.close();
+      target.close();
+    }
   });
 });

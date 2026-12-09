@@ -2,7 +2,11 @@ import type { ShareIntent } from "expo-share-intent";
 import { create } from "zustand";
 
 import { getDatabase } from "@/data/db/client";
-import type { CategoryRecord, TransactionWithDetails } from "@/data/db/types";
+import type {
+  CategoryRecord,
+  ThemePreference,
+  TransactionWithDetails,
+} from "@/data/db/types";
 import {
   createCategory,
   deleteCategory,
@@ -10,6 +14,11 @@ import {
   listCategories,
   updateCategory,
 } from "@/data/repositories/categoryRepository";
+import {
+  getAppSettings,
+  setDisplayName as persistDisplayName,
+  setThemeMode as persistThemeMode,
+} from "@/data/repositories/settingsRepository";
 import {
   exportBackupToFile,
 } from "@/features/backup/backupFiles";
@@ -67,6 +76,8 @@ export interface ManualTransactionInput {
   categoryId: number | null;
   rememberForRecipient?: boolean;
   rawShareTitle?: string | null;
+  account?: string;
+  description?: string | null;
 }
 
 export interface UpdateTransactionInput {
@@ -75,6 +86,8 @@ export interface UpdateTransactionInput {
   occurredAt?: number;
   categoryId?: number | null;
   rememberForRecipient?: boolean;
+  account?: string;
+  description?: string | null;
 }
 
 interface TransactionStoreState {
@@ -85,6 +98,8 @@ interface TransactionStoreState {
   uncategorizedRecipients: UncategorizedRecipientSummary[];
   learnedRecipients: LearnedRecipientSummary[];
   pendingRecipientCount: number;
+  themeMode: ThemePreference;
+  displayName: string;
   toast: ToastMessage | null;
   lastRawSharePayload: ShareIntent | null;
   pendingFallback: PendingShareFallback | null;
@@ -111,6 +126,8 @@ interface TransactionStoreState {
   showToast: (tone: ToastTone, message: string) => void;
   dismissToast: () => void;
   clearPendingFallback: () => void;
+  setThemeMode: (mode: ThemePreference) => void;
+  setDisplayName: (name: string) => void;
 }
 
 let toastSequence = 1;
@@ -123,6 +140,7 @@ function nextToast(tone: ToastTone, message: string): ToastMessage {
 function readSnapshot() {
   const db = getDatabase();
   const queue = getCategorizationQueue(db);
+  const settings = getAppSettings(db);
 
   return {
     transactions: listTransactions(db),
@@ -131,6 +149,8 @@ function readSnapshot() {
     uncategorizedRecipients: queue.uncategorizedRecipients,
     learnedRecipients: queue.learnedRecipients,
     pendingRecipientCount: queue.pendingRecipientCount,
+    themeMode: settings.themeMode,
+    displayName: settings.displayName,
   };
 }
 
@@ -142,6 +162,8 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
   uncategorizedRecipients: [],
   learnedRecipients: [],
   pendingRecipientCount: 0,
+  themeMode: "system",
+  displayName: "",
   toast: null,
   lastRawSharePayload: null,
   pendingFallback: null,
@@ -272,6 +294,8 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         categoryIdOverride: input.categoryId ?? undefined,
         rawShareTitle: input.rawShareTitle ?? null,
         source: "manual",
+        account: input.account,
+        description: input.description,
       });
 
       if (result.status === "duplicate") {
@@ -317,6 +341,8 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         direction: patch.direction,
         occurredAt: patch.occurredAt,
         categoryId: patch.categoryId,
+        account: patch.account,
+        description: patch.description,
       });
       if (!updated) {
         set({ toast: nextToast("error", "Transaction not found.") });
@@ -575,5 +601,27 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
 
   clearPendingFallback() {
     set({ pendingFallback: null });
+  },
+
+  setThemeMode(mode) {
+    try {
+      const db = getDatabase();
+      const saved = persistThemeMode(db, mode);
+      set({ themeMode: saved });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      set({ toast: nextToast("error", `Failed to save theme: ${message}`) });
+    }
+  },
+
+  setDisplayName(name) {
+    try {
+      const db = getDatabase();
+      const saved = persistDisplayName(db, name);
+      set({ displayName: saved });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      set({ toast: nextToast("error", `Failed to save name: ${message}`) });
+    }
   },
 }));

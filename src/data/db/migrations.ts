@@ -57,6 +57,21 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 2,
+    name: "transaction_details_and_app_settings",
+    up(db) {
+      db.execSync(`
+        ALTER TABLE transactions ADD COLUMN account TEXT NOT NULL DEFAULT 'GPay';
+        ALTER TABLE transactions ADD COLUMN description TEXT;
+
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+      `);
+    },
+  },
 ];
 
 export function getSchemaVersion(db: SqliteExecutor): number {

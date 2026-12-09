@@ -45,6 +45,8 @@ export interface BackupTransactionEntry {
   fingerprint: string;
   rawShareTitle: string | null;
   source: TransactionSource;
+  account?: string;
+  description?: string | null;
   createdAt: number;
 }
 
@@ -121,6 +123,8 @@ export function exportBackupSnapshot(
       fingerprint: tx.fingerprint,
       rawShareTitle: tx.rawShareTitle,
       source: tx.source,
+      account: tx.account,
+      description: tx.description,
       createdAt: tx.createdAt,
     })
   );
@@ -294,6 +298,14 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
         rawShareTitle:
           typeof item.rawShareTitle === "string" ? item.rawShareTitle : null,
         source,
+        account:
+          typeof item.account === "string" && item.account.trim()
+            ? item.account.trim()
+            : "GPay",
+        description:
+          typeof item.description === "string" && item.description.trim()
+            ? item.description.trim()
+            : null,
         createdAt:
           typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
             ? item.createdAt
@@ -433,8 +445,10 @@ export function restoreBackupSnapshot(
            fingerprint,
            raw_share_title,
            source,
+           account,
+           description,
            created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           tx.amountMinor,
           tx.currency,
@@ -445,6 +459,8 @@ export function restoreBackupSnapshot(
           tx.fingerprint,
           tx.rawShareTitle,
           tx.source,
+          tx.account ?? "GPay",
+          tx.description ?? null,
           tx.createdAt,
         ]
       );
