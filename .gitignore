@@ -42,3 +42,5 @@ yarn-error.*
 
 samples/
 .agents
+ideas/
+docs/
