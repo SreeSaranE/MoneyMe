@@ -1,15 +1,22 @@
-import { useMemo, useState } from "react";
+import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import {
   Alert,
   Image,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   View,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
@@ -17,6 +24,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
 import { AmountRuler } from "@/components/AmountRuler";
+import { DateTimePickerModal } from "@/components/DateTimePickerModal";
+import { NoteInputModal } from "@/components/NoteInputModal";
+import {
+  RecipientPickerModal,
+  type RecipientSelection,
+} from "@/components/RecipientPickerModal";
 import {
   BorderedCard,
   ChevronIcon,
@@ -33,7 +46,10 @@ import {
   formatTransactionDate,
 } from "@/utils/formatters";
 
-type OpenDrawer = "account" | "category" | "datetime" | null;
+type OpenDrawer = "account" | "category" | null;
+
+const MAX_AMOUNT_MINOR = 50_000_000;
+const QUICK_ADD_RUPEES = [50, 100, 500] as const;
 
 const ACCOUNT_META: Record<
   string,
@@ -47,21 +63,6 @@ const ACCOUNT_META: Record<
   Card: { badge: "C", isGpayTone: false },
 };
 
-function toDateText(epochMs: number): string {
-  const d = new Date(epochMs);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-function toTimeText(epochMs: number): string {
-  const d = new Date(epochMs);
-  const hh = String(d.getHours()).padStart(2, "0");
-  const mm = String(d.getMinutes()).padStart(2, "0");
-  return `${hh}:${mm}`;
-}
-
 function formatBigAmount(
   amountMinor: number,
   direction: TransactionDirection
@@ -71,36 +72,34 @@ function formatBigAmount(
   return direction === "credit" ? `+${clean}` : clean;
 }
 
-function parseDateTimeInputs(
-  dateStr: string,
-  timeStr: string
-): { ok: true; epochMs: number } | { ok: false; error: string } {
-  const dMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim());
-  const tMatch = /^(\d{2}):(\d{2})$/.exec(timeStr.trim());
-  if (!dMatch || !tMatch) {
-    return { ok: false, error: "Use YYYY-MM-DD and HH:MM (24h)." };
-  }
-
-  const year = Number(dMatch[1]);
-  const month = Number(dMatch[2]) - 1;
-  const day = Number(dMatch[3]);
-  const hours = Number(tMatch[1]);
-  const minutes = Number(tMatch[2]);
-
-  const parsed = new Date(year, month, day, hours, minutes, 0, 0);
-  if (
-    Number.isNaN(parsed.getTime()) ||
-    parsed.getFullYear() !== year ||
-    parsed.getMonth() !== month ||
-    parsed.getDate() !== day ||
-    hours > 23 ||
-    minutes > 59
-  ) {
-    return { ok: false, error: "Invalid calendar date or time." };
-  }
-
-  return { ok: true, epochMs: parsed.getTime() };
+interface AmountDisplayHandle {
+  setLiveMinor: (minor: number) => void;
 }
+
+const AmountDisplay = memo(
+  forwardRef<
+    AmountDisplayHandle,
+    {
+      amountMinor: number;
+      direction: TransactionDirection;
+      color: string;
+    }
+  >(function AmountDisplay({ amountMinor, direction, color }, ref) {
+    const [displayMinor, setDisplayMinor] = useState(amountMinor);
+
+    useEffect(() => {
+      setDisplayMinor(amountMinor);
+    }, [amountMinor]);
+
+    useImperativeHandle(ref, () => ({ setLiveMinor: setDisplayMinor }), []);
+
+    return (
+      <Text style={[styles.amountText, { color }]}>
+        {formatBigAmount(displayMinor, direction)}
+      </Text>
+    );
+  })
+);
 
 export default function TransactionFormScreen() {
   const params = useLocalSearchParams<{ id?: string; mode?: string }>();
@@ -112,6 +111,7 @@ export default function TransactionFormScreen() {
 
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
+  const recipients = useTransactionStore((s) => s.recipients);
   const pendingFallback = useTransactionStore((s) => s.pendingFallback);
   const addManualTransaction = useTransactionStore(
     (s) => s.addManualTransaction
@@ -144,6 +144,8 @@ export default function TransactionFormScreen() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     existingTx?.categoryId ?? null
   );
+  const [categoryAutoApplied, setCategoryAutoApplied] =
+    useState<boolean>(false);
   const [rememberForRecipient, setRememberForRecipient] = useState<boolean>(
     !isEditMode || existingTx?.categoryId === null
   );
@@ -155,14 +157,19 @@ export default function TransactionFormScreen() {
   );
   const [openDrawer, setOpenDrawer] = useState<OpenDrawer>(null);
   const [numpadOpen, setNumpadOpen] = useState<boolean>(false);
-  const [dateText, setDateText] = useState<string>(() =>
-    toDateText(existingTx?.occurredAt ?? Date.now())
-  );
-  const [timeText, setTimeText] = useState<string>(() =>
-    toTimeText(existingTx?.occurredAt ?? Date.now())
-  );
-  const [dtHint, setDtHint] = useState<string | null>(null);
+  const [recipientModalOpen, setRecipientModalOpen] = useState<boolean>(false);
+  const [dtModalOpen, setDtModalOpen] = useState<boolean>(false);
+  const [noteModalOpen, setNoteModalOpen] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const amountDisplayRef = useRef<AmountDisplayHandle>(null);
+  const liveAmountRef = useRef<number>(amountMinor);
+  liveAmountRef.current = amountMinor;
+
+  const handleRulerDragStateChange = useCallback((dragging: boolean) => {
+    scrollViewRef.current?.setNativeProps({ scrollEnabled: !dragging });
+  }, []);
 
   const selectedCategory = useMemo(
     () => categories.find((c) => c.id === selectedCategoryId) ?? null,
@@ -176,22 +183,35 @@ export default function TransactionFormScreen() {
   const monogram = (counterparty.trim()[0] || "?").toUpperCase();
   const isCredit = direction === "credit";
 
-  const applyTimestamp = (epochMs: number) => {
-    setOccurredAt(epochMs);
-    setDateText(toDateText(epochMs));
-    setTimeText(toTimeText(epochMs));
-    setDtHint(null);
+  const handleLiveAmountChange = useCallback((nextMinor: number) => {
+    liveAmountRef.current = nextMinor;
+    amountDisplayRef.current?.setLiveMinor(nextMinor);
+  }, []);
+
+  const handleCommitAmount = useCallback((nextMinor: number) => {
+    liveAmountRef.current = nextMinor;
+    setAmountMinor(nextMinor);
+  }, []);
+
+  const handleQuickAdd = (rupees: number) => {
+    const nextMinor = Math.min(
+      MAX_AMOUNT_MINOR,
+      liveAmountRef.current + rupees * 100
+    );
+    liveAmountRef.current = nextMinor;
+    setAmountMinor(nextMinor);
   };
 
-  const handleApplyDateTimeInputs = () => {
-    const parsed = parseDateTimeInputs(dateText, timeText);
-    if (!parsed.ok) {
-      setDtHint(parsed.error);
-      return;
+  const handleSelectRecipient = (selection: RecipientSelection) => {
+    setCounterparty(selection.displayName);
+    if (selection.isExisting && selection.categoryId !== null) {
+      setSelectedCategoryId(selection.categoryId);
+      setCategoryAutoApplied(true);
+    } else if (!selection.isExisting) {
+      setCategoryAutoApplied(false);
     }
-
-    applyTimestamp(parsed.epochMs);
-    setOpenDrawer(null);
+    setRecipientModalOpen(false);
+    setValidationError(null);
   };
 
   const handleCancel = () => {
@@ -203,35 +223,23 @@ export default function TransactionFormScreen() {
 
   const handleSave = () => {
     setValidationError(null);
+    const effectiveAmountMinor = liveAmountRef.current;
 
-    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
+    if (
+      !Number.isSafeInteger(effectiveAmountMinor) ||
+      effectiveAmountMinor <= 0
+    ) {
       setValidationError("Enter a positive amount.");
       return;
-    }
-
-    let effectiveOccurredAt = occurredAt;
-    if (
-      dateText.trim() !== toDateText(occurredAt) ||
-      timeText.trim() !== toTimeText(occurredAt)
-    ) {
-      const parsed = parseDateTimeInputs(dateText, timeText);
-      if (!parsed.ok) {
-        setDtHint(parsed.error);
-        setValidationError(parsed.error);
-        setOpenDrawer("datetime");
-        return;
-      }
-      effectiveOccurredAt = parsed.epochMs;
-      applyTimestamp(parsed.epochMs);
     }
 
     const cleanDescription = description.trim() || null;
 
     if (isEditMode && existingTx) {
       const ok = editTransaction(existingTx.id, {
-        amountMinor,
+        amountMinor: effectiveAmountMinor,
         direction,
-        occurredAt: effectiveOccurredAt,
+        occurredAt,
         categoryId: selectedCategoryId,
         rememberForRecipient:
           selectedCategoryId !== null ? rememberForRecipient : false,
@@ -254,9 +262,9 @@ export default function TransactionFormScreen() {
 
     const ok = addManualTransaction({
       recipientDisplayName: trimmedParty,
-      amountMinor,
+      amountMinor: effectiveAmountMinor,
       direction,
-      occurredAt: effectiveOccurredAt,
+      occurredAt,
       categoryId: selectedCategoryId,
       rememberForRecipient:
         selectedCategoryId !== null ? rememberForRecipient : false,
@@ -307,7 +315,7 @@ export default function TransactionFormScreen() {
           style={({ pressed }) => [
             styles.partyTrigger,
             {
-              borderRadius: radii.md,
+              borderRadius: radii.sm,
               backgroundColor: pressed ? colors.surface : "transparent",
             },
           ]}
@@ -389,55 +397,88 @@ export default function TransactionFormScreen() {
       <Text style={[styles.transferLabel, { color: colors.textSecondary }]}>
         {label}
       </Text>
-      <View style={styles.partyInputWrap}>
-        <View
-          style={[
-            styles.partyAvatar,
-            {
-              borderRadius: radii.pill,
-              backgroundColor: colors.surface,
-              borderWidth: 1,
-              borderColor: colors.separator,
-            },
-          ]}
-        >
-          <Text style={[styles.partyAvatarText, { color: colors.text }]}>
-            {monogram}
-          </Text>
-        </View>
-        {isEditMode ? (
+      {isEditMode ? (
+        <View style={styles.partyReadonlyWrap}>
+          <View
+            style={[
+              styles.partyAvatar,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.separator,
+              },
+            ]}
+          >
+            <Text style={[styles.partyAvatarText, { color: colors.text }]}>
+              {monogram}
+            </Text>
+          </View>
           <Text
             style={[styles.readonlyParty, { color: colors.text }]}
             numberOfLines={1}
           >
             {counterparty}
           </Text>
-        ) : (
-          <TextInput
-            value={counterparty}
-            onChangeText={setCounterparty}
-            placeholder={placeholder}
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="words"
-            returnKeyType="next"
-            style={[styles.inlineTextInput, { color: colors.text }]}
+        </View>
+      ) : (
+        <Pressable
+          onPress={() => setRecipientModalOpen(true)}
+          accessibilityLabel={`Select ${label}`}
+          style={({ pressed }) => [
+            styles.partyTrigger,
+            {
+              borderRadius: radii.sm,
+              backgroundColor: pressed ? colors.surface : "transparent",
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.partyAvatar,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.separator,
+              },
+            ]}
+          >
+            <Text style={[styles.partyAvatarText, { color: colors.text }]}>
+              {monogram}
+            </Text>
+          </View>
+          <Text
+            style={[
+              styles.partyName,
+              !counterparty.trim() && styles.partyPlaceholder,
+              {
+                color: counterparty.trim() ? colors.text : colors.textTertiary,
+              },
+            ]}
+            numberOfLines={1}
+          >
+            {counterparty.trim() || placeholder}
+          </Text>
+          <ChevronIcon
+            size={12}
+            color={colors.textTertiary}
+            direction="right"
           />
-        )}
-      </View>
+        </Pressable>
+      )}
     </View>
   );
 
   return (
-    <Pressable
-      style={[styles.backdrop, { backgroundColor: colors.backdrop }]}
-      onPress={handleCancel}
-    >
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.kav}
-      >
-        <Pressable
-          onPress={(e) => e.stopPropagation()}
+    <View style={styles.backdrop}>
+      <Pressable
+        style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
+        onPress={handleCancel}
+        accessibilityLabel="Dismiss sheet"
+      />
+      <View style={styles.sheetWrapper}>
+        <View
           style={[
             styles.sheetPanel,
             {
@@ -534,8 +575,10 @@ export default function TransactionFormScreen() {
           </View>
 
           <ScrollView
+            ref={scrollViewRef}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
+            contentContainerStyle={styles.scrollContent}
           >
             {isFallback && pendingFallback ? (
               <BorderedCard warning style={styles.fallbackCard}>
@@ -570,38 +613,71 @@ export default function TransactionFormScreen() {
               </BorderedCard>
             ) : null}
 
-            {/* Draggable Tick Ruler + Tappable Amount */}
+            {/* Draggable Tick Ruler + Tappable Amount + Quick Add */}
             <View style={styles.rulerSection}>
               <AmountRuler
                 amountMinor={amountMinor}
-                onChangeMinor={setAmountMinor}
+                onLiveChange={handleLiveAmountChange}
+                onCommitMinor={handleCommitAmount}
+                onDragStateChange={handleRulerDragStateChange}
               />
               <Pressable
-                onPress={() => setNumpadOpen(true)}
+                onPress={() => {
+                  setAmountMinor(liveAmountRef.current);
+                  setNumpadOpen(true);
+                }}
                 accessibilityLabel="Enter amount manually"
                 style={({ pressed }) => [
                   styles.amountTrigger,
                   {
-                    borderRadius: radii.xl,
+                    borderRadius: radii.md,
                     backgroundColor: pressed ? colors.surface : "transparent",
                   },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.amountText,
-                    { color: isCredit ? colors.success : colors.text },
-                  ]}
-                >
-                  {formatBigAmount(amountMinor, direction)}
-                </Text>
+                <AmountDisplay
+                  ref={amountDisplayRef}
+                  amountMinor={amountMinor}
+                  direction={direction}
+                  color={isCredit ? colors.success : colors.text}
+                />
               </Pressable>
               <Text style={[styles.amountHint, { color: colors.textTertiary }]}>
                 Drag ruler or tap amount
               </Text>
+
+              <View style={styles.quickAmountsRow}>
+                {QUICK_ADD_RUPEES.map((rupees) => (
+                  <Pressable
+                    key={rupees}
+                    onPress={() => handleQuickAdd(rupees)}
+                    style={({ pressed }) => [
+                      styles.quickAddPill,
+                      {
+                        borderColor: pressed
+                          ? colors.borderStrong
+                          : colors.separator,
+                        backgroundColor: pressed
+                          ? colors.surface
+                          : "transparent",
+                        borderRadius: radii.pill,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.quickAddText,
+                        { color: colors.textSecondary },
+                      ]}
+                    >
+                      +{rupees}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
             </View>
 
-            {/* Dashed From / To Card */}
+            {/* Taller Dashed From / To Card */}
             <View
               style={[
                 styles.transferCard,
@@ -614,7 +690,7 @@ export default function TransactionFormScreen() {
             >
               {isCredit ? (
                 <>
-                  {renderCounterpartyRow("From", "Sender name")}
+                  {renderCounterpartyRow("From", "Select sender")}
                   <View
                     style={[
                       styles.transferDivider,
@@ -632,12 +708,12 @@ export default function TransactionFormScreen() {
                       { backgroundColor: colors.separator },
                     ]}
                   />
-                  {renderCounterpartyRow("To", "Recipient or merchant")}
+                  {renderCounterpartyRow("To", "Select recipient")}
                 </>
               )}
             </View>
 
-            {/* Detail Rows: Category, Date & Time, Description */}
+            {/* Detail Rows: Category, Date & Time, Note */}
             <View style={styles.detailList}>
               <View style={styles.detailRow}>
                 <Text
@@ -654,13 +730,13 @@ export default function TransactionFormScreen() {
                   style={({ pressed }) => [
                     styles.detailValBtn,
                     {
-                      borderRadius: radii.md,
+                      borderRadius: radii.sm,
                       backgroundColor: pressed ? colors.surface : "transparent",
                     },
                   ]}
                 >
                   <StatusDot
-                    size={8}
+                    size={7}
                     color={
                       selectedCategory?.color ??
                       (selectedCategoryId === null
@@ -668,9 +744,29 @@ export default function TransactionFormScreen() {
                         : colors.textTertiary)
                     }
                   />
-                  <Text style={[styles.detailValText, { color: colors.text }]}>
+                  <Text
+                    style={[styles.detailValText, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
                     {selectedCategory?.name ?? "Uncategorized"}
                   </Text>
+                  {categoryAutoApplied && selectedCategory ? (
+                    <View
+                      style={[
+                        styles.autoBadge,
+                        {
+                          backgroundColor: colors.successSoft,
+                          borderRadius: radii.pill,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.autoBadgeText, { color: colors.success }]}
+                      >
+                        Auto
+                      </Text>
+                    </View>
+                  ) : null}
                   <ChevronIcon
                     size={12}
                     color={colors.textTertiary}
@@ -710,6 +806,7 @@ export default function TransactionFormScreen() {
                       }
                       onPress={() => {
                         setSelectedCategoryId(null);
+                        setCategoryAutoApplied(false);
                         setOpenDrawer(null);
                       }}
                     />
@@ -735,6 +832,7 @@ export default function TransactionFormScreen() {
                           }
                           onPress={() => {
                             setSelectedCategoryId(cat.id);
+                            setCategoryAutoApplied(false);
                             setOpenDrawer(null);
                           }}
                         />
@@ -786,18 +884,14 @@ export default function TransactionFormScreen() {
                 <Text
                   style={[styles.detailKey, { color: colors.textSecondary }]}
                 >
-                  Date & Time
+                  Date &amp; Time
                 </Text>
                 <Pressable
-                  onPress={() =>
-                    setOpenDrawer((prev) =>
-                      prev === "datetime" ? null : "datetime"
-                    )
-                  }
+                  onPress={() => setDtModalOpen(true)}
                   style={({ pressed }) => [
                     styles.detailValBtn,
                     {
-                      borderRadius: radii.md,
+                      borderRadius: radii.sm,
                       backgroundColor: pressed ? colors.surface : "transparent",
                     },
                   ]}
@@ -819,116 +913,6 @@ export default function TransactionFormScreen() {
                 </Pressable>
               </View>
 
-              {openDrawer === "datetime" ? (
-                <View
-                  style={[
-                    styles.inlineDrawer,
-                    {
-                      backgroundColor: colors.surface,
-                      borderRadius: radii.md,
-                    },
-                  ]}
-                >
-                  <View style={styles.chipWrap}>
-                    <PillButton
-                      label="Now"
-                      variant="card"
-                      size="sm"
-                      style={{
-                        backgroundColor: colors.card,
-                        borderWidth: 1,
-                        borderColor: colors.separator,
-                      }}
-                      onPress={() => applyTimestamp(Date.now())}
-                    />
-                    <PillButton
-                      label="Yesterday"
-                      variant="card"
-                      size="sm"
-                      style={{
-                        backgroundColor: colors.card,
-                        borderWidth: 1,
-                        borderColor: colors.separator,
-                      }}
-                      onPress={() =>
-                        applyTimestamp(Date.now() - 24 * 60 * 60 * 1000)
-                      }
-                    />
-                    <PillButton
-                      label="-1 hr"
-                      variant="card"
-                      size="sm"
-                      style={{
-                        backgroundColor: colors.card,
-                        borderWidth: 1,
-                        borderColor: colors.separator,
-                      }}
-                      onPress={() =>
-                        applyTimestamp(occurredAt - 60 * 60 * 1000)
-                      }
-                    />
-                    <PillButton
-                      label="-1 day"
-                      variant="card"
-                      size="sm"
-                      style={{
-                        backgroundColor: colors.card,
-                        borderWidth: 1,
-                        borderColor: colors.separator,
-                      }}
-                      onPress={() =>
-                        applyTimestamp(occurredAt - 24 * 60 * 60 * 1000)
-                      }
-                    />
-                  </View>
-
-                  <View style={styles.dtInputsRow}>
-                    <TextInput
-                      value={dateText}
-                      onChangeText={setDateText}
-                      placeholder="YYYY-MM-DD"
-                      placeholderTextColor={colors.textTertiary}
-                      style={[
-                        styles.dtInput,
-                        {
-                          backgroundColor: colors.card,
-                          borderColor: colors.separator,
-                          borderRadius: radii.sm,
-                          color: colors.text,
-                        },
-                      ]}
-                    />
-                    <TextInput
-                      value={timeText}
-                      onChangeText={setTimeText}
-                      placeholder="HH:MM"
-                      placeholderTextColor={colors.textTertiary}
-                      style={[
-                        styles.dtInput,
-                        {
-                          backgroundColor: colors.card,
-                          borderColor: colors.separator,
-                          borderRadius: radii.sm,
-                          color: colors.text,
-                        },
-                      ]}
-                    />
-                    <PillButton
-                      label="Apply"
-                      variant="primary"
-                      size="sm"
-                      onPress={handleApplyDateTimeInputs}
-                    />
-                  </View>
-
-                  {dtHint ? (
-                    <Text style={[styles.dtHint, { color: colors.danger }]}>
-                      {dtHint}
-                    </Text>
-                  ) : null}
-                </View>
-              ) : null}
-
               <View
                 style={[
                   styles.detailRow,
@@ -941,58 +925,118 @@ export default function TransactionFormScreen() {
                 <Text
                   style={[styles.detailKey, { color: colors.textSecondary }]}
                 >
-                  Description
+                  Note
                 </Text>
-                <TextInput
-                  value={description}
-                  onChangeText={setDescription}
-                  placeholder="Add a note..."
-                  placeholderTextColor={colors.textTertiary}
-                  returnKeyType="done"
-                  style={[styles.inlineTextInput, { color: colors.text }]}
-                />
+                <Pressable
+                  onPress={() => setNoteModalOpen(true)}
+                  style={({ pressed }) => [
+                    styles.detailValBtn,
+                    {
+                      borderRadius: radii.sm,
+                      backgroundColor: pressed ? colors.surface : "transparent",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.detailValText,
+                      !description.trim() && styles.notePlaceholder,
+                      {
+                        color: description.trim()
+                          ? colors.text
+                          : colors.textTertiary,
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {description.trim() || "Add a note..."}
+                  </Text>
+                  <ChevronIcon
+                    size={12}
+                    color={colors.textTertiary}
+                    direction="right"
+                  />
+                </Pressable>
               </View>
             </View>
 
-            {validationError ? (
-              <Text style={[styles.errorText, { color: colors.danger }]}>
-                {validationError}
-              </Text>
-            ) : null}
+            <View style={styles.bottomActions}>
+              {validationError ? (
+                <Text style={[styles.errorText, { color: colors.danger }]}>
+                  {validationError}
+                </Text>
+              ) : null}
 
-            <PillButton
-              label={isEditMode ? "Save Changes" : "Confirm"}
-              variant="primary"
-              size="lg"
-              fullWidth
-              onPress={handleSave}
-              style={styles.confirmBtn}
-            />
-
-            {isEditMode ? (
               <PillButton
-                label="Delete Transaction"
-                variant="dangerText"
-                size="md"
+                label={isEditMode ? "Save Changes" : "Confirm"}
+                variant="primary"
+                size="lg"
                 fullWidth
-                onPress={handleDelete}
-                style={styles.deleteBtn}
+                onPress={handleSave}
               />
-            ) : null}
-          </ScrollView>
-        </Pressable>
-      </KeyboardAvoidingView>
 
-      <AmountNumpadModal
-        visible={numpadOpen}
-        initialAmountMinor={amountMinor}
-        onApply={(nextMinor) => {
-          setAmountMinor(nextMinor);
-          setNumpadOpen(false);
-        }}
-        onClose={() => setNumpadOpen(false)}
-      />
-    </Pressable>
+              {isEditMode ? (
+                <PillButton
+                  label="Delete Transaction"
+                  variant="dangerText"
+                  size="md"
+                  fullWidth
+                  onPress={handleDelete}
+                  style={styles.deleteBtn}
+                />
+              ) : null}
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+
+      {numpadOpen ? (
+        <AmountNumpadModal
+          visible
+          initialAmountMinor={liveAmountRef.current}
+          onApply={(nextMinor) => {
+            liveAmountRef.current = nextMinor;
+            setAmountMinor(nextMinor);
+            setNumpadOpen(false);
+          }}
+          onClose={() => setNumpadOpen(false)}
+        />
+      ) : null}
+
+      {recipientModalOpen ? (
+        <RecipientPickerModal
+          visible
+          direction={direction}
+          recipients={recipients}
+          onSelect={handleSelectRecipient}
+          onClose={() => setRecipientModalOpen(false)}
+        />
+      ) : null}
+
+      {dtModalOpen ? (
+        <DateTimePickerModal
+          visible
+          initialEpochMs={occurredAt}
+          onApply={(nextMs) => {
+            setOccurredAt(nextMs);
+            setDtModalOpen(false);
+          }}
+          onClose={() => setDtModalOpen(false)}
+        />
+      ) : null}
+
+      {noteModalOpen ? (
+        <NoteInputModal
+          visible
+          initialValue={description}
+          onSave={(nextNote) => {
+            setDescription(nextNote);
+            setNoteModalOpen(false);
+          }}
+          onClose={() => setNoteModalOpen(false)}
+        />
+      ) : null}
+    </View>
   );
 }
 
@@ -1001,11 +1045,13 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: "flex-end",
   },
-  kav: {
+  sheetWrapper: {
     width: "100%",
+    minHeight: "78%",
     maxHeight: "92%",
   },
   sheetPanel: {
+    flex: 1,
     paddingTop: 10,
     paddingHorizontal: 20,
     shadowColor: "#000000",
@@ -1048,6 +1094,9 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12,
   },
+  scrollContent: {
+    flexGrow: 1,
+  },
   fallbackCard: {
     gap: 6,
     marginBottom: 10,
@@ -1067,25 +1116,25 @@ const styles = StyleSheet.create({
   },
   fallbackImage: {
     width: "100%",
-    height: 150,
+    height: 140,
     borderRadius: 10,
     marginTop: 4,
   },
   rulerSection: {
     alignItems: "center",
-    paddingTop: 4,
-    paddingBottom: 12,
+    paddingTop: 8,
+    paddingBottom: 18,
   },
   amountTrigger: {
     paddingVertical: 4,
-    paddingHorizontal: 14,
-    marginTop: 2,
+    paddingHorizontal: 16,
+    marginTop: 4,
   },
   amountText: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 38,
-    letterSpacing: -1.3,
-    lineHeight: 44,
+    fontSize: 42,
+    letterSpacing: -1.4,
+    lineHeight: 48,
     fontVariant: ["tabular-nums"],
   },
   amountHint: {
@@ -1093,39 +1142,62 @@ const styles = StyleSheet.create({
     fontSize: 11,
     marginTop: 2,
   },
+  quickAmountsRow: {
+    flexDirection: "row",
+    gap: 6,
+    marginTop: 10,
+  },
+  quickAddPill: {
+    borderWidth: 1,
+    paddingVertical: 5,
+    paddingHorizontal: 12,
+  },
+  quickAddText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12,
+  },
   transferCard: {
     borderWidth: 1,
     borderStyle: "dashed",
-    paddingVertical: 4,
+    paddingVertical: 6,
     paddingHorizontal: 14,
-    marginBottom: 10,
+    marginBottom: 14,
   },
   transferRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
-    minHeight: 46,
+    minHeight: 54,
   },
   transferDivider: {
     height: 1,
   },
   transferLabel: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 13,
+    fontSize: 13.5,
     flexShrink: 0,
   },
   partyTrigger: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingVertical: 5,
+    paddingVertical: 6,
     paddingHorizontal: 8,
     marginRight: -8,
+    maxWidth: "74%",
+  },
+  partyReadonlyWrap: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    gap: 8,
+    minWidth: 0,
   },
   partyAvatar: {
-    width: 24,
-    height: 24,
+    width: 26,
+    height: 26,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -1136,14 +1208,10 @@ const styles = StyleSheet.create({
   partyName: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14,
+    flexShrink: 1,
   },
-  partyInputWrap: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-    minWidth: 0,
+  partyPlaceholder: {
+    fontFamily: FONT_FAMILY.medium,
   },
   readonlyParty: {
     fontFamily: FONT_FAMILY.semiBold,
@@ -1151,42 +1219,47 @@ const styles = StyleSheet.create({
     textAlign: "right",
     flexShrink: 1,
   },
-  inlineTextInput: {
-    flex: 1,
-    minWidth: 0,
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
-    textAlign: "right",
-    paddingVertical: 6,
-  },
   detailList: {
     paddingHorizontal: 4,
-    paddingBottom: 10,
+    paddingBottom: 12,
   },
   detailRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
-    minHeight: 44,
+    minHeight: 48,
     paddingVertical: 4,
   },
   detailKey: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 13,
+    fontSize: 13.5,
     flexShrink: 0,
   },
   detailValBtn: {
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    paddingVertical: 5,
+    paddingVertical: 6,
     paddingHorizontal: 8,
     marginRight: -8,
+    maxWidth: "68%",
   },
   detailValText: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14,
+    flexShrink: 1,
+  },
+  notePlaceholder: {
+    fontFamily: FONT_FAMILY.medium,
+  },
+  autoBadge: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  autoBadgeText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 10,
   },
   tabular: {
     fontVariant: ["tabular-nums"],
@@ -1216,32 +1289,14 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
   },
-  dtInputsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginTop: 8,
-  },
-  dtInput: {
-    flex: 1,
-    height: 36,
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
-  },
-  dtHint: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 11,
-    marginTop: 6,
+  bottomActions: {
+    marginTop: "auto",
+    paddingTop: 8,
   },
   errorText: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 13,
-    marginBottom: 4,
-  },
-  confirmBtn: {
-    marginTop: 8,
+    marginBottom: 8,
   },
   deleteBtn: {
     marginTop: 6,
