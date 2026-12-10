@@ -22,9 +22,10 @@ export function BorderedCard({
         {
           backgroundColor: colors.card,
           borderWidth: 1,
-          borderColor: warning ? colors.warning : colors.separator,
+          borderColor: warning ? colors.warningBorder : colors.separator,
           borderRadius: radii.card,
-          padding: spacing.lg,
+          paddingVertical: 14,
+          paddingHorizontal: spacing.lg,
           marginBottom: spacing.md,
         },
         style,

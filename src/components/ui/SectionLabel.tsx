@@ -4,10 +4,15 @@ import { useTheme } from "@/theme";
 
 export interface SectionLabelProps {
   children: string;
+  tight?: boolean;
   style?: StyleProp<TextStyle>;
 }
 
-export function SectionLabel({ children, style }: SectionLabelProps) {
+export function SectionLabel({
+  children,
+  tight = false,
+  style,
+}: SectionLabelProps) {
   const { colors, typography } = useTheme();
 
   return (
@@ -16,8 +21,8 @@ export function SectionLabel({ children, style }: SectionLabelProps) {
         typography.blockLabel,
         {
           color: colors.textTertiary,
-          marginTop: 20,
-          marginBottom: 10,
+          marginTop: tight ? 4 : 18,
+          marginBottom: 8,
         },
         style,
       ]}

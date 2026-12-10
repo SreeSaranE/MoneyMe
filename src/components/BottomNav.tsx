@@ -85,18 +85,18 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
       style={[
         styles.container,
         {
-          backgroundColor: colors.bg,
+          backgroundColor: colors.navGlass,
           borderTopColor: colors.separator,
           paddingBottom: Math.max(insets.bottom, 10),
-          minHeight: 68 + extraBottom,
+          minHeight: 66 + extraBottom,
         },
       ]}
     >
       {renderTab("index", "Dashboard", (color) => (
-        <DashboardIcon size={21} color={color} />
+        <DashboardIcon size={20} color={color} />
       ))}
       {renderTab("transactions", "Transactions", (color) => (
-        <TransactionsIcon size={21} color={color} />
+        <TransactionsIcon size={20} color={color} />
       ))}
 
       <View style={styles.addSlot}>
@@ -106,6 +106,7 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
           accessibilityLabel="Add Transaction"
           style={({ pressed }) => [
             styles.addButton,
+            styles.addButtonShadow,
             {
               backgroundColor: colors.text,
               borderRadius: radii.pill,
@@ -113,15 +114,15 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
             },
           ]}
         >
-          <PlusIcon size={20} color={colors.bg} />
+          <PlusIcon size={19} color={colors.bg} />
         </Pressable>
       </View>
 
       {renderTab("summary", "Summary", (color) => (
-        <SummaryIcon size={21} color={color} />
+        <SummaryIcon size={20} color={color} />
       ))}
       {renderTab("settings", "Settings", (color) => (
-        <SettingsIcon size={21} color={color} />
+        <SettingsIcon size={20} color={color} />
       ))}
     </View>
   );
@@ -156,5 +157,12 @@ const styles = StyleSheet.create({
     height: 42,
     alignItems: "center",
     justifyContent: "center",
+  },
+  addButtonShadow: {
+    shadowColor: "#111113",
+    shadowOpacity: 0.16,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 4,
   },
 });

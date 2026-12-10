@@ -8,7 +8,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 
 import { StatusDot, type StatusDotTone } from "./StatusDot";
 
@@ -31,22 +31,11 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
-  inverted = false,
+  inverted: _inverted = false,
   scrollable = false,
   style,
 }: SegmentedControlProps<T>) {
-  const { colors, isDark, radii } = useTheme();
-
-  const trackBg = inverted
-    ? isDark
-      ? colors.bg
-      : colors.card
-    : colors.surface;
-  const activeBg = isDark
-    ? colors.pill
-    : inverted
-      ? colors.surface
-      : colors.card;
+  const { colors, isDark } = useTheme();
 
   const buttons = options.map((opt) => {
     const active = opt.value === value;
@@ -58,11 +47,12 @@ export function SegmentedControl<T extends string>({
           styles.button,
           !scrollable && styles.buttonFlex,
           {
-            borderRadius: radii.md - 1,
-            backgroundColor: active ? activeBg : "transparent",
+            borderRadius: 9,
+            backgroundColor: active ? colors.card : "transparent",
             borderWidth: active && isDark ? 1 : 0,
             borderColor: active && isDark ? colors.separator : "transparent",
           },
+          active && !isDark && styles.activeShadow,
         ]}
       >
         {opt.dotTone ? <StatusDot size={6} tone={opt.dotTone} /> : null}
@@ -71,7 +61,7 @@ export function SegmentedControl<T extends string>({
             styles.label,
             {
               color: active ? colors.text : colors.textSecondary,
-              fontWeight: active ? "600" : "500",
+              fontFamily: active ? FONT_FAMILY.semiBold : FONT_FAMILY.medium,
             },
           ]}
           numberOfLines={1}
@@ -88,8 +78,8 @@ export function SegmentedControl<T extends string>({
         style={[
           styles.track,
           {
-            backgroundColor: trackBg,
-            borderRadius: radii.lg,
+            backgroundColor: colors.surface,
+            borderRadius: 12,
           },
           style,
         ]}
@@ -110,8 +100,8 @@ export function SegmentedControl<T extends string>({
       style={[
         styles.track,
         {
-          backgroundColor: trackBg,
-          borderRadius: radii.lg,
+          backgroundColor: colors.surface,
+          borderRadius: 12,
         },
         style,
       ]}
@@ -136,11 +126,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 6,
+    paddingVertical: 7,
     paddingHorizontal: 12,
   },
   buttonFlex: {
     flex: 1,
+  },
+  activeShadow: {
+    shadowColor: "#000000",
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 1,
   },
   label: {
     fontSize: 12,

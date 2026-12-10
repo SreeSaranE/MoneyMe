@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 
 export interface KeyValueRowProps {
   label: string;
@@ -51,21 +51,22 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 10,
+    paddingVertical: 11,
     gap: 12,
   },
   firstRow: {
-    paddingTop: 0,
+    paddingTop: 2,
   },
   lastRow: {
-    paddingBottom: 0,
+    paddingBottom: 2,
   },
   key: {
-    fontSize: 14,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
   },
   val: {
-    fontSize: 14,
-    fontWeight: "500",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
     fontVariant: ["tabular-nums"],
   },
 });

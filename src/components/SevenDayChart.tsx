@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from "react-native";
 
 import { SurfaceCard } from "@/components/ui";
 import type { Last7DaysSummary } from "@/features/analytics/summaryService";
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatCompactInr } from "@/utils/formatters";
 
 export interface SevenDayChartProps {
@@ -10,7 +10,7 @@ export interface SevenDayChartProps {
 }
 
 export function SevenDayChart({ summary }: SevenDayChartProps) {
-  const { colors, typography } = useTheme();
+  const { colors } = useTheme();
 
   const peakLabel =
     summary.peakMinor > 0
@@ -22,7 +22,7 @@ export function SevenDayChart({ summary }: SevenDayChartProps) {
   return (
     <SurfaceCard>
       <View style={styles.header}>
-        <Text style={[typography.bentoTitle, { color: colors.text }]}>
+        <Text style={[styles.chartTitle, { color: colors.text }]}>
           Last 7 Days
         </Text>
         <Text style={[styles.peakText, { color: colors.textSecondary }]}>
@@ -59,21 +59,11 @@ export function SevenDayChart({ summary }: SevenDayChartProps) {
               )
             : 4;
 
-          const backgroundColor = hasSpend
-            ? day.isToday
-              ? colors.warning
-              : colors.accent
-            : day.isToday
-              ? colors.warning
-              : colors.separator;
+          const backgroundColor = hasSpend ? colors.accent : colors.separator;
 
           const opacity = hasSpend
-            ? day.isToday
-              ? 1
-              : 0.4 + 0.6 * (day.amountMinor / summary.peakMinor)
-            : day.isToday
-              ? 0.5
-              : 0.6;
+            ? 0.4 + 0.6 * (day.amountMinor / summary.peakMinor)
+            : 0.55;
 
           return (
             <View key={day.dateKey} style={styles.barCol}>
@@ -100,7 +90,9 @@ export function SevenDayChart({ summary }: SevenDayChartProps) {
               styles.dayLabel,
               {
                 color: day.isToday ? colors.text : colors.textTertiary,
-                fontWeight: day.isToday ? "600" : "400",
+                fontFamily: day.isToday
+                  ? FONT_FAMILY.medium
+                  : FONT_FAMILY.regular,
               },
             ]}
           >
@@ -117,9 +109,14 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "baseline",
-    marginBottom: 12,
+    marginBottom: 10,
+  },
+  chartTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
   },
   peakText: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
     fontVariant: ["tabular-nums"],
   },

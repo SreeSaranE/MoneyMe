@@ -6,5 +6,6 @@ export * from "./PillButton";
 export * from "./SectionLabel";
 export * from "./SegmentedControl";
 export * from "./StatusDot";
+export * from "./StatusPill";
 export * from "./SurfaceCard";
 export * from "./TopBar";

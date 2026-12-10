@@ -11,6 +11,7 @@ import {
 interface TransactionRowProps {
   transaction: TransactionWithDetails;
   onPress: (transaction: TransactionWithDetails) => void;
+  debitRed?: boolean;
   showTopDivider?: boolean;
   isFirst?: boolean;
   isLast?: boolean;
@@ -19,6 +20,7 @@ interface TransactionRowProps {
 export function TransactionRow({
   transaction,
   onPress,
+  debitRed = false,
   showTopDivider = false,
   isFirst = false,
   isLast = false,
@@ -31,6 +33,12 @@ export function TransactionRow({
     ? colors.warning
     : (transaction.categoryColor ?? colors.textTertiary);
 
+  const amountColor = isCredit
+    ? colors.success
+    : debitRed
+      ? colors.danger
+      : colors.text;
+
   return (
     <Pressable
       onPress={() => onPress(transaction)}
@@ -42,38 +50,33 @@ export function TransactionRow({
         },
         isFirst && styles.firstRow,
         isLast && styles.lastRow,
-        pressed && { opacity: 0.72 },
+        pressed && { opacity: 0.75 },
       ]}
     >
-      <View style={styles.leftColumn}>
-        <View style={styles.titleLine}>
-          <StatusDot size={8} color={dotColor} />
+      <View style={styles.rowMain}>
+        <StatusDot size={7} color={dotColor} />
+        <View style={styles.textCol}>
           <Text
-            style={[typography.rowTitle, { color: colors.text, flexShrink: 1 }]}
+            style={[typography.rowTitle, { color: colors.text }]}
             numberOfLines={1}
           >
             {transaction.recipientDisplayName}
           </Text>
+          <Text
+            style={[
+              typography.rowSub,
+              styles.subLine,
+              { color: colors.textSecondary },
+            ]}
+            numberOfLines={1}
+          >
+            {transaction.categoryName ?? "Uncategorized"} ·{" "}
+            {formatShortTransactionDate(transaction.occurredAt)}
+          </Text>
         </View>
-        <Text
-          style={[
-            typography.rowSub,
-            styles.subLine,
-            { color: colors.textSecondary },
-          ]}
-          numberOfLines={1}
-        >
-          {transaction.categoryName ?? "Uncategorized"} ·{" "}
-          {formatShortTransactionDate(transaction.occurredAt)}
-        </Text>
       </View>
 
-      <Text
-        style={[
-          typography.rowAmount,
-          { color: isCredit ? colors.success : colors.text },
-        ]}
-      >
+      <Text style={[typography.rowAmount, { color: amountColor }]}>
         {formatSignedAmount(
           transaction.amountMinor,
           transaction.direction,
@@ -89,7 +92,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 12,
+    paddingVertical: 11,
     gap: 12,
   },
   firstRow: {
@@ -98,17 +101,18 @@ const styles = StyleSheet.create({
   lastRow: {
     paddingBottom: 2,
   },
-  leftColumn: {
+  rowMain: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
     flex: 1,
     minWidth: 0,
   },
-  titleLine: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
+  textCol: {
+    flex: 1,
+    minWidth: 0,
   },
   subLine: {
-    marginLeft: 16,
     marginTop: 2,
   },
 });

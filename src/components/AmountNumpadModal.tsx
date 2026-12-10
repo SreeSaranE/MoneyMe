@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PillButton } from "@/components/ui";
 import { parseAmountToMinorUnits } from "@/features/parser/normalizer";
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 import { minorUnitsToEditableString } from "@/utils/formatters";
 
 const MAX_MINOR = 50_000_000;
@@ -55,7 +55,7 @@ export function AmountNumpadModal({
   onApply,
   onClose,
 }: AmountNumpadModalProps) {
-  const { colors, isDark, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const insets = useSafeAreaInsets();
   const [buf, setBuf] = useState<string>(() =>
     minorToBuffer(initialAmountMinor)
@@ -107,8 +107,8 @@ export function AmountNumpadModal({
     }
   };
 
-  const keyBg = isDark ? colors.pill : colors.surface;
-  const keyPressedBg = isDark ? colors.separator : colors.pill;
+  const keyBg = colors.surface;
+  const keyPressedBg = colors.borderStrong;
 
   return (
     <Modal
@@ -136,7 +136,7 @@ export function AmountNumpadModal({
             style={[
               styles.handle,
               {
-                backgroundColor: colors.separator,
+                backgroundColor: colors.borderStrong,
                 borderRadius: radii.pill,
               },
             ]}
@@ -200,7 +200,7 @@ export function AmountNumpadModal({
                   styles.key,
                   {
                     backgroundColor: pressed ? keyPressedBg : keyBg,
-                    borderRadius: radii.lg,
+                    borderRadius: 12,
                   },
                 ]}
               >
@@ -214,8 +214,8 @@ export function AmountNumpadModal({
           <View style={styles.actions}>
             <PillButton
               label="Cancel"
-              variant="secondary"
-              size="lg"
+              variant="outline"
+              size="md"
               onPress={onClose}
               style={styles.cancelBtn}
             />
@@ -258,14 +258,14 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   headerLabel: {
-    fontSize: 12,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },
   display: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 30,
-    fontWeight: "600",
     letterSpacing: -1,
     fontVariant: ["tabular-nums"],
   },
@@ -282,8 +282,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   presetText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12,
-    fontWeight: "600",
   },
   grid: {
     flexDirection: "row",
@@ -299,8 +299,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   keyText: {
+    fontFamily: FONT_FAMILY.medium,
     fontSize: 19,
-    fontWeight: "500",
     fontVariant: ["tabular-nums"],
   },
   actions: {

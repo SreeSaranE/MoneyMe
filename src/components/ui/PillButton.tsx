@@ -6,7 +6,7 @@ import {
   type ViewStyle,
 } from "react-native";
 
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 
 import { StatusDot } from "./StatusDot";
 
@@ -15,7 +15,9 @@ export type PillButtonVariant =
   | "accent"
   | "secondary"
   | "card"
+  | "outline"
   | "danger"
+  | "dangerText"
   | "ghost";
 
 export type PillButtonSize = "sm" | "md" | "lg";
@@ -41,14 +43,16 @@ export function PillButton({
   leadingDotColor,
   style,
 }: PillButtonProps) {
-  const { colors, isDark, radii } = useTheme();
+  const { colors, radii } = useTheme();
 
   const bgMap: Record<PillButtonVariant, string> = {
     primary: colors.text,
     accent: colors.accent,
-    secondary: isDark ? colors.pill : colors.surface,
-    card: isDark ? colors.pill : colors.card,
-    danger: "transparent",
+    secondary: colors.surface,
+    card: colors.surface,
+    outline: "transparent",
+    danger: colors.dangerSoft,
+    dangerText: "transparent",
     ghost: "transparent",
   };
 
@@ -57,7 +61,9 @@ export function PillButton({
     accent: colors.onAccent,
     secondary: colors.text,
     card: colors.text,
+    outline: colors.text,
     danger: colors.danger,
+    dangerText: colors.danger,
     ghost: colors.textSecondary,
   };
 
@@ -66,11 +72,25 @@ export function PillButton({
       ? styles.sizeSm
       : size === "lg"
         ? styles.sizeLg
-        : styles.sizeMd;
+        : variant === "dangerText"
+          ? styles.sizeDangerText
+          : variant === "outline"
+            ? styles.sizeOutlineMd
+            : styles.sizeMd;
 
-  const textSize = size === "sm" ? 12 : size === "lg" ? 15 : 14;
+  const textSize =
+    size === "sm"
+      ? 12
+      : size === "lg"
+        ? 14.5
+        : variant === "dangerText"
+          ? 13.5
+          : 14;
 
-  const radius = size === "lg" || size === "sm" ? radii.pill : radii.md;
+  const radius =
+    size === "lg" || size === "sm" || variant === "outline"
+      ? radii.pill
+      : radii.sm;
 
   return (
     <Pressable
@@ -81,6 +101,9 @@ export function PillButton({
         sizeStyle,
         {
           backgroundColor: bgMap[variant],
+          borderColor:
+            variant === "outline" ? colors.borderStrong : "transparent",
+          borderWidth: variant === "outline" ? 1 : 0,
           borderRadius: radius,
           opacity: disabled ? 0.5 : pressed ? 0.86 : 1,
         },
@@ -116,11 +139,19 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   sizeSm: {
-    paddingVertical: 5,
+    paddingVertical: 6,
     paddingHorizontal: 12,
   },
   sizeMd: {
     height: 38,
+    paddingHorizontal: 16,
+  },
+  sizeOutlineMd: {
+    height: 44,
+    paddingHorizontal: 18,
+  },
+  sizeDangerText: {
+    height: 40,
     paddingHorizontal: 16,
   },
   sizeLg: {
@@ -128,6 +159,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   label: {
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
   },
 });
