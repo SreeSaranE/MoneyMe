@@ -7,6 +7,7 @@ import { useTransactionStore } from "@/store/useTransactionStore";
 
 import {
   DARK_COLORS,
+  FONT_FAMILY,
   LIGHT_COLORS,
   RADII,
   SPACING,
@@ -22,6 +23,7 @@ export interface ThemeContextValue {
   spacing: typeof SPACING;
   radii: typeof RADII;
   typography: typeof TYPOGRAPHY;
+  fonts: typeof FONT_FAMILY;
 }
 
 const DEFAULT_THEME_VALUE: ThemeContextValue = {
@@ -32,6 +34,7 @@ const DEFAULT_THEME_VALUE: ThemeContextValue = {
   spacing: SPACING,
   radii: RADII,
   typography: TYPOGRAPHY,
+  fonts: FONT_FAMILY,
 };
 
 const ThemeContext = createContext<ThemeContextValue>(DEFAULT_THEME_VALUE);
@@ -54,6 +57,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       spacing: SPACING,
       radii: RADII,
       typography: TYPOGRAPHY,
+      fonts: FONT_FAMILY,
     }),
     [isDark, themeMode, setThemeMode]
   );

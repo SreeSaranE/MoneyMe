@@ -8,55 +8,76 @@ export interface ThemeColors {
   textSecondary: string;
   textTertiary: string;
   separator: string;
+  borderStrong: string;
   accent: string;
+  accentSoft: string;
   onAccent: string;
   danger: string;
+  dangerSoft: string;
   onDanger: string;
   success: string;
+  successSoft: string;
   warning: string;
+  warningSoft: string;
+  warningBorder: string;
   pill: string;
   backdrop: string;
+  navGlass: string;
   gpayBg: string;
   gpayText: string;
 }
 
 export const LIGHT_COLORS: ThemeColors = {
-  bg: "#FFFFFF",
-  surface: "#F4F4F5",
+  bg: "#FAFAFA",
+  surface: "#F2F2F4",
   card: "#FFFFFF",
   text: "#111113",
-  textSecondary: "#6B6B73",
-  textTertiary: "#9A9AA2",
-  separator: "#E4E4E7",
+  textSecondary: "#63636B",
+  textTertiary: "#9696A0",
+  separator: "rgba(17, 17, 19, 0.08)",
+  borderStrong: "rgba(17, 17, 19, 0.14)",
   accent: "#2563EB",
+  accentSoft: "rgba(37, 99, 235, 0.10)",
   onAccent: "#FFFFFF",
   danger: "#DC2626",
+  dangerSoft: "rgba(220, 38, 38, 0.10)",
   onDanger: "#FFFFFF",
   success: "#059669",
+  successSoft: "rgba(5, 150, 105, 0.11)",
   warning: "#D97706",
-  pill: "#EFEFF1",
-  backdrop: "rgba(17, 17, 19, 0.36)",
-  gpayBg: "#E8F0FE",
-  gpayText: "#1A73E8",
+  warningSoft: "rgba(217, 119, 6, 0.12)",
+  warningBorder: "rgba(217, 119, 6, 0.35)",
+  pill: "#F2F2F4",
+  backdrop: "rgba(17, 17, 19, 0.28)",
+  navGlass: "rgba(250, 250, 250, 0.92)",
+  gpayBg: "rgba(37, 99, 235, 0.10)",
+  gpayText: "#2563EB",
 };
 
 export const DARK_COLORS: ThemeColors = {
-  bg: "#0B0C10",
-  surface: "#18181B",
-  card: "#18181B",
-  text: "#F4F4F5",
-  textSecondary: "#A1A1AA",
-  textTertiary: "#71717A",
-  separator: "#27272A",
+  bg: "#0A0A0D",
+  surface: "#16161A",
+  card: "#1C1C21",
+  text: "#F5F5F7",
+  textSecondary: "#9E9EA8",
+  textTertiary: "#686873",
+  separator: "rgba(255, 255, 255, 0.08)",
+  borderStrong: "rgba(255, 255, 255, 0.16)",
   accent: "#60A5FA",
-  onAccent: "#0B0C10",
+  accentSoft: "rgba(96, 165, 250, 0.14)",
+  onAccent: "#0A0A0D",
   danger: "#F87171",
-  onDanger: "#0B0C10",
+  dangerSoft: "rgba(248, 113, 113, 0.14)",
+  onDanger: "#0A0A0D",
   success: "#34D399",
+  successSoft: "rgba(52, 211, 153, 0.14)",
   warning: "#FBBF24",
-  pill: "#222227",
-  backdrop: "rgba(0, 0, 0, 0.56)",
-  gpayBg: "rgba(96, 165, 250, 0.18)",
+  warningSoft: "rgba(251, 191, 36, 0.14)",
+  warningBorder: "rgba(251, 191, 36, 0.35)",
+  pill: "#16161A",
+  backdrop: "rgba(0, 0, 0, 0.62)",
+  navGlass: "rgba(10, 10, 13, 0.92)",
+  gpayBg: "rgba(96, 165, 250, 0.14)",
   gpayText: "#60A5FA",
 };
 
@@ -72,15 +93,33 @@ export const SPACING = {
 
 export const RADII = {
   xs: 6,
-  sm: 8,
-  md: 10,
-  lg: 12,
-  xl: 14,
-  card: 18,
-  sheet: 24,
+  sm: 10,
+  md: 14,
+  lg: 14,
+  xl: 16,
+  card: 20,
+  sheet: 28,
   sheetLg: 28,
   pill: 9999,
 } as const;
+
+export const INTER_FONT_FAMILY = {
+  light: "Inter_300Light",
+  regular: "Inter_400Regular",
+  medium: "Inter_500Medium",
+  semiBold: "Inter_600SemiBold",
+  bold: "Inter_700Bold",
+} as const;
+
+export const POPPINS_FONT_FAMILY = {
+  light: "Poppins_300Light",
+  regular: "Poppins_400Regular",
+  medium: "Poppins_500Medium",
+  semiBold: "Poppins_600SemiBold",
+  bold: "Poppins_700Bold",
+} as const;
+
+export const FONT_FAMILY = INTER_FONT_FAMILY;
 
 export const TYPOGRAPHY: Record<
   | "heroKpi"
@@ -99,69 +138,69 @@ export const TYPOGRAPHY: Record<
   TextStyle
 > = {
   heroKpi: {
-    fontSize: 52,
-    fontWeight: "300",
-    lineHeight: 58,
+    fontFamily: FONT_FAMILY.light,
+    fontSize: 48,
+    lineHeight: 54,
     letterSpacing: -2,
     fontVariant: ["tabular-nums"],
   },
   heroKpiDecimals: {
-    fontSize: 28,
-    fontWeight: "300",
+    fontFamily: FONT_FAMILY.light,
+    fontSize: 26,
     fontVariant: ["tabular-nums"],
   },
   heroTitle: {
-    fontSize: 30,
-    fontWeight: "600",
-    lineHeight: 36,
-    letterSpacing: -0.75,
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.7,
   },
   heroGreeting: {
-    fontSize: 26,
-    fontWeight: "600",
-    lineHeight: 32,
-    letterSpacing: -0.6,
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.55,
   },
   bentoValue: {
-    fontSize: 26,
-    fontWeight: "400",
-    letterSpacing: -0.8,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 24,
+    letterSpacing: -0.7,
     fontVariant: ["tabular-nums"],
   },
   bentoTitle: {
-    fontSize: 14,
-    fontWeight: "500",
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
   },
   bentoCaption: {
-    fontSize: 12,
-    fontWeight: "400",
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
   },
   blockLabel: {
-    fontSize: 12,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
     textTransform: "uppercase",
-    letterSpacing: 0.6,
+    letterSpacing: 0.65,
   },
   rowTitle: {
-    fontSize: 15,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14.5,
   },
   rowSub: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
-    fontWeight: "400",
   },
   rowAmount: {
-    fontSize: 15,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14.5,
     fontVariant: ["tabular-nums"],
   },
   body: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 14,
-    fontWeight: "400",
     lineHeight: 20,
   },
   caption: {
+    fontFamily: FONT_FAMILY.medium,
     fontSize: 12,
-    fontWeight: "500",
   },
 };
