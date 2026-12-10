@@ -9,7 +9,6 @@ import {
   KeyValueRow,
   PillButton,
   SectionLabel,
-  SegmentedControl,
   SurfaceCard,
   TopBar,
 } from "@/components/ui";
@@ -27,8 +26,6 @@ export default function SettingsScreen() {
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
   const learnedRecipients = useTransactionStore((s) => s.learnedRecipients);
-  const themeMode = useTransactionStore((s) => s.themeMode);
-  const setThemeMode = useTransactionStore((s) => s.setThemeMode);
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
   const showToast = useTransactionStore((s) => s.showToast);
@@ -117,20 +114,7 @@ export default function SettingsScreen() {
           },
         ]}
       >
-        <SectionLabel tight>Appearance</SectionLabel>
-        <SurfaceCard style={styles.appearanceCard}>
-          <SegmentedControl
-            options={[
-              { value: "system", label: "System" },
-              { value: "light", label: "Light" },
-              { value: "dark", label: "Dark" },
-            ]}
-            value={themeMode}
-            onChange={setThemeMode}
-          />
-        </SurfaceCard>
-
-        <SectionLabel>Local Storage</SectionLabel>
+        <SectionLabel tight>Local Storage</SectionLabel>
         <SurfaceCard>
           <KeyValueRow
             label="Engine"
@@ -262,9 +246,6 @@ const styles = StyleSheet.create({
   },
   content: {
     paddingTop: 4,
-  },
-  appearanceCard: {
-    padding: 10,
   },
   backupCard: {
     gap: 10,
