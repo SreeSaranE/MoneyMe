@@ -24,6 +24,12 @@ export interface LearnedRecipientSummary extends RecipientRecord {
   transactionCount: number;
 }
 
+export interface RecipientSummary extends RecipientRecord {
+  categoryName: string | null;
+  categoryColor: string | null;
+  transactionCount: number;
+}
+
 interface UncategorizedRecipientRow extends RecipientRow {
   transaction_count: number;
   total_amount_minor: number;
@@ -33,6 +39,12 @@ interface LearnedRecipientRow extends RecipientRow {
   category_name: string;
   category_color: string | null;
   category_icon: string | null;
+  transaction_count: number;
+}
+
+interface RecipientSummaryRow extends RecipientRow {
+  category_name: string | null;
+  category_color: string | null;
   transaction_count: number;
 }
 
@@ -169,6 +181,34 @@ export function listLearnedRecipients(
     categoryName: row.category_name,
     categoryColor: row.category_color,
     categoryIcon: row.category_icon,
+    transactionCount: row.transaction_count,
+  }));
+}
+
+export function listRecipientsWithStats(
+  db: SqliteExecutor
+): RecipientSummary[] {
+  const rows = db.getAllSync<RecipientSummaryRow>(
+    `SELECT
+       r.id,
+       r.normalized_name,
+       r.display_name,
+       r.category_id,
+       r.last_seen_at,
+       c.name AS category_name,
+       c.color AS category_color,
+       COUNT(t.id) AS transaction_count
+     FROM recipients r
+     LEFT JOIN categories c ON c.id = r.category_id
+     LEFT JOIN transactions t ON t.recipient_id = r.id
+     GROUP BY r.id
+     ORDER BY r.last_seen_at DESC, transaction_count DESC`
+  );
+
+  return rows.map((row) => ({
+    ...mapRecipientRow(row),
+    categoryName: row.category_name,
+    categoryColor: row.category_color,
     transactionCount: row.transaction_count,
   }));
 }

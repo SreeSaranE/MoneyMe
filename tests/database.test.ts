@@ -13,6 +13,7 @@ import {
 import {
   assignRecipientCategory,
   getRecipientByNormalizedName,
+  listRecipientsWithStats,
   listUncategorizedRecipients,
 } from "@/data/repositories/recipientRepository";
 import {
@@ -316,6 +317,52 @@ describe("settings repository", () => {
       setSetting(db, "theme_mode", "invalid");
       assert.equal(getSetting(db, "theme_mode"), "invalid");
       assert.equal(getAppSettings(db).themeMode, "system");
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("listRecipientsWithStats", () => {
+  it("returns recipients with transaction counts, recency order, and learned category metadata", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Zomato",
+        occurredAt: 1796300000000,
+      });
+      recordTransaction(db, {
+        amountMinor: 8000,
+        direction: "debit",
+        recipientDisplayName: "Zomato",
+        occurredAt: 1796350000000,
+      });
+      const km = recordTransaction(db, {
+        amountMinor: 1500,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796360000000,
+      });
+      assert.equal(km.status, "created");
+
+      const food = getCategoryByName(db, "Food & Dining");
+      assert.ok(food);
+      const before = listRecipientsWithStats(db);
+      assert.equal(before.length, 2);
+      assert.equal(before[0].displayName, "K M STORES");
+      assert.equal(before[0].transactionCount, 1);
+      assert.equal(before[0].categoryName, null);
+      assert.equal(before[1].displayName, "Zomato");
+      assert.equal(before[1].transactionCount, 2);
+
+      assignRecipientCategory(db, before[1].id, food.id);
+      const after = listRecipientsWithStats(db);
+      const zomato = after.find((r) => r.displayName === "Zomato");
+      assert.equal(zomato?.categoryId, food.id);
+      assert.equal(zomato?.categoryName, "Food & Dining");
+      assert.ok(zomato?.categoryColor);
     } finally {
       close();
     }

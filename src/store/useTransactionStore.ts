@@ -28,9 +28,11 @@ import {
   type RestoreBackupResult,
   type RestoreMode,
 } from "@/features/backup/backupService";
-import type {
-  LearnedRecipientSummary,
-  UncategorizedRecipientSummary,
+import {
+  listRecipientsWithStats,
+  type LearnedRecipientSummary,
+  type RecipientSummary,
+  type UncategorizedRecipientSummary,
 } from "@/data/repositories/recipientRepository";
 import {
   deleteTransaction,
@@ -97,6 +99,7 @@ interface TransactionStoreState {
   uncategorizedCount: number;
   uncategorizedRecipients: UncategorizedRecipientSummary[];
   learnedRecipients: LearnedRecipientSummary[];
+  recipients: RecipientSummary[];
   pendingRecipientCount: number;
   themeMode: ThemePreference;
   displayName: string;
@@ -148,6 +151,7 @@ function readSnapshot() {
     uncategorizedCount: queue.pendingTransactionCount,
     uncategorizedRecipients: queue.uncategorizedRecipients,
     learnedRecipients: queue.learnedRecipients,
+    recipients: listRecipientsWithStats(db),
     pendingRecipientCount: queue.pendingRecipientCount,
     themeMode: settings.themeMode,
     displayName: settings.displayName,
@@ -161,6 +165,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
   uncategorizedCount: 0,
   uncategorizedRecipients: [],
   learnedRecipients: [],
+  recipients: [],
   pendingRecipientCount: 0,
   themeMode: "system",
   displayName: "",
