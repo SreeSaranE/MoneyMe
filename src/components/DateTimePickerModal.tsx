@@ -10,40 +10,9 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ChevronIcon, PillButton } from "@/components/ui";
+import { DateTimeScheduler, PillButton } from "@/components/ui";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
-const FULL_MONTHS = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-] as const;
-
-const SHORT_MONTHS = [
-  "Jan",
-  "Feb",
-  "Mar",
-  "Apr",
-  "May",
-  "Jun",
-  "Jul",
-  "Aug",
-  "Sep",
-  "Oct",
-  "Nov",
-  "Dec",
-] as const;
-
-const WEEKDAYS = ["S", "M", "T", "W", "T", "F", "S"] as const;
 const HOUR_VALUES = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
 const MINUTE_VALUES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55] as const;
 
@@ -54,7 +23,6 @@ const KNOB_SIZE = 32;
 const HAND_WRAP_SIZE = (DIAL_RADIUS + KNOB_SIZE / 2) * 2;
 const DEAD_CENTER_RADIUS = 6;
 
-type PickerTab = "date" | "time";
 type ClockMode = "hour" | "minute";
 
 export interface DateTimePickerModalProps {
@@ -62,17 +30,6 @@ export interface DateTimePickerModalProps {
   initialEpochMs: number;
   onApply: (epochMs: number) => void;
   onClose: () => void;
-}
-
-function formatCompactDate(d: Date): string {
-  return `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]} ${d.getFullYear()}`;
-}
-
-function formatCompactTime(d: Date): string {
-  const h = d.getHours();
-  const h12 = h % 12 || 12;
-  const m = String(d.getMinutes()).padStart(2, "0");
-  return `${h12}:${m} ${h >= 12 ? "PM" : "AM"}`;
 }
 
 function getClockwiseDeg(dx: number, dy: number): number {
@@ -86,18 +43,11 @@ export function DateTimePickerModal({
   onApply,
   onClose,
 }: DateTimePickerModalProps) {
-  const { colors, isDark, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const insets = useSafeAreaInsets();
 
   const [draftMs, setDraftMs] = useState(initialEpochMs);
-  const [tab, setTab] = useState<PickerTab>("date");
   const [clockMode, setClockMode] = useState<ClockMode>("hour");
-  const [calYear, setCalYear] = useState(() =>
-    new Date(initialEpochMs).getFullYear()
-  );
-  const [calMonth, setCalMonth] = useState(() =>
-    new Date(initialEpochMs).getMonth()
-  );
 
   const draftMsRef = useRef(draftMs);
   const clockModeRef = useRef(clockMode);
@@ -109,35 +59,16 @@ export function DateTimePickerModal({
 
   useEffect(() => {
     if (visible) {
-      const d = new Date(initialEpochMs);
       setDraftMs(initialEpochMs);
-      setCalYear(d.getFullYear());
-      setCalMonth(d.getMonth());
-      setTab("date");
       setClockMode("hour");
     }
   }, [visible, initialEpochMs]);
 
   const draftDate = useMemo(() => new Date(draftMs), [draftMs]);
-  const selectedYear = draftDate.getFullYear();
-  const selectedMonth = draftDate.getMonth();
-  const selectedDay = draftDate.getDate();
   const hours24 = draftDate.getHours();
   const minutes = draftDate.getMinutes();
   const isPm = hours24 >= 12;
   const hours12 = hours24 % 12 || 12;
-
-  const nowDate = new Date();
-  const todayY = nowDate.getFullYear();
-  const todayM = nowDate.getMonth();
-  const todayD = nowDate.getDate();
-
-  const isViewingToday =
-    calYear === todayY &&
-    calMonth === todayM &&
-    selectedYear === todayY &&
-    selectedMonth === todayM &&
-    selectedDay === todayD;
 
   const targetClockDeg =
     clockMode === "hour" ? (hours12 % 12) * 30 : minutes * 6;
@@ -145,58 +76,6 @@ export function DateTimePickerModal({
   useEffect(() => {
     angleAnim.setValue(targetClockDeg);
   }, [targetClockDeg, angleAnim]);
-
-  const calendarCells = useMemo(() => {
-    const firstDow = new Date(calYear, calMonth, 1).getDay();
-    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
-    const cells: Array<number | null> = [];
-    for (let i = 0; i < firstDow; i++) {
-      cells.push(null);
-    }
-    for (let d = 1; d <= daysInMonth; d++) {
-      cells.push(d);
-    }
-    return cells;
-  }, [calYear, calMonth]);
-
-  const handleShiftMonth = (delta: number) => {
-    let nextMonth = calMonth + delta;
-    let nextYear = calYear;
-    if (nextMonth < 0) {
-      nextMonth = 11;
-      nextYear -= 1;
-    } else if (nextMonth > 11) {
-      nextMonth = 0;
-      nextYear += 1;
-    }
-    setCalMonth(nextMonth);
-    setCalYear(nextYear);
-  };
-
-  const handlePickDay = (day: number) => {
-    const next = new Date(draftMs);
-    next.setFullYear(calYear, calMonth, day);
-    setDraftMs(next.getTime());
-  };
-
-  const handlePreset = (preset: "now" | "today" | "yesterday") => {
-    const now = new Date();
-    if (preset === "now") {
-      setDraftMs(now.getTime());
-      setCalYear(now.getFullYear());
-      setCalMonth(now.getMonth());
-      return;
-    }
-    const target = new Date(now);
-    if (preset === "yesterday") {
-      target.setDate(target.getDate() - 1);
-    }
-    const next = new Date(draftMs);
-    next.setFullYear(target.getFullYear(), target.getMonth(), target.getDate());
-    setDraftMs(next.getTime());
-    setCalYear(target.getFullYear());
-    setCalMonth(target.getMonth());
-  };
 
   const handleToggleAmPm = (nextPm: boolean) => {
     if (nextPm === isPm) {
@@ -320,211 +199,12 @@ export function DateTimePickerModal({
             ]}
           />
 
-          {/* Compact Header: Selected Date/Time Tabs + Quick Now */}
-          <View style={styles.topBar}>
-            <View
-              style={[
-                styles.modeSeg,
-                { backgroundColor: colors.surface, borderRadius: 12 },
-              ]}
-            >
-              <Pressable
-                onPress={() => setTab("date")}
-                style={[
-                  styles.modeBtn,
-                  tab === "date" && {
-                    backgroundColor: colors.card,
-                    borderWidth: isDark ? 1 : 0,
-                    borderColor: colors.separator,
-                  },
-                  tab === "date" && !isDark && styles.activeShadow,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.modeBtnText,
-                    {
-                      color:
-                        tab === "date" ? colors.text : colors.textSecondary,
-                      fontFamily:
-                        tab === "date"
-                          ? FONT_FAMILY.semiBold
-                          : FONT_FAMILY.medium,
-                    },
-                  ]}
-                >
-                  {formatCompactDate(draftDate)}
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => setTab("time")}
-                style={[
-                  styles.modeBtn,
-                  tab === "time" && {
-                    backgroundColor: colors.card,
-                    borderWidth: isDark ? 1 : 0,
-                    borderColor: colors.separator,
-                  },
-                  tab === "time" && !isDark && styles.activeShadow,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.modeBtnText,
-                    {
-                      color:
-                        tab === "time" ? colors.text : colors.textSecondary,
-                      fontFamily:
-                        tab === "time"
-                          ? FONT_FAMILY.semiBold
-                          : FONT_FAMILY.medium,
-                    },
-                  ]}
-                >
-                  {formatCompactTime(draftDate)}
-                </Text>
-              </Pressable>
-            </View>
-
-            <PillButton
-              label="Now"
-              variant="secondary"
-              size="sm"
-              onPress={() => handlePreset("now")}
-            />
-          </View>
-
-          {tab === "date" ? (
-            <View>
-              <View style={styles.calHead}>
-                <Text style={[styles.calMonth, { color: colors.text }]}>
-                  {FULL_MONTHS[calMonth]} {calYear}
-                </Text>
-
-                <View style={styles.calActions}>
-                  {!isViewingToday ? (
-                    <Pressable
-                      onPress={() => handlePreset("today")}
-                      style={[
-                        styles.todayChip,
-                        {
-                          backgroundColor: colors.accentSoft,
-                          borderRadius: radii.pill,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.todayChipText, { color: colors.accent }]}
-                      >
-                        Today
-                      </Text>
-                    </Pressable>
-                  ) : null}
-                  <Pressable
-                    onPress={() => handleShiftMonth(-1)}
-                    accessibilityLabel="Previous month"
-                    style={({ pressed }) => [
-                      styles.calNavBtn,
-                      {
-                        backgroundColor: pressed
-                          ? colors.borderStrong
-                          : colors.surface,
-                        borderRadius: radii.sm,
-                      },
-                    ]}
-                  >
-                    <ChevronIcon
-                      size={12}
-                      color={colors.text}
-                      direction="left"
-                    />
-                  </Pressable>
-                  <Pressable
-                    onPress={() => handleShiftMonth(1)}
-                    accessibilityLabel="Next month"
-                    style={({ pressed }) => [
-                      styles.calNavBtn,
-                      {
-                        backgroundColor: pressed
-                          ? colors.borderStrong
-                          : colors.surface,
-                        borderRadius: radii.sm,
-                      },
-                    ]}
-                  >
-                    <ChevronIcon
-                      size={12}
-                      color={colors.text}
-                      direction="right"
-                    />
-                  </Pressable>
-                </View>
-              </View>
-
-              <View style={styles.calGrid}>
-                {WEEKDAYS.map((dow, i) => (
-                  <View key={`${dow}-${i}`} style={styles.calDowCell}>
-                    <Text
-                      style={[styles.calDow, { color: colors.textTertiary }]}
-                    >
-                      {dow}
-                    </Text>
-                  </View>
-                ))}
-
-                {calendarCells.map((day, idx) => {
-                  if (day === null) {
-                    return <View key={`e-${idx}`} style={styles.calCell} />;
-                  }
-                  const isSelected =
-                    selectedYear === calYear &&
-                    selectedMonth === calMonth &&
-                    selectedDay === day;
-                  const isToday =
-                    todayY === calYear && todayM === calMonth && todayD === day;
-
-                  return (
-                    <View key={`d-${day}`} style={styles.calCell}>
-                      <Pressable
-                        onPress={() => handlePickDay(day)}
-                        style={[
-                          styles.calDayBtn,
-                          {
-                            borderRadius: radii.pill,
-                            backgroundColor: isSelected
-                              ? colors.text
-                              : isToday
-                                ? colors.accentSoft
-                                : "transparent",
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.calDayText,
-                            {
-                              color: isSelected
-                                ? colors.bg
-                                : isToday
-                                  ? colors.accent
-                                  : colors.text,
-                              fontFamily:
-                                isSelected || isToday
-                                  ? FONT_FAMILY.semiBold
-                                  : FONT_FAMILY.medium,
-                            },
-                          ]}
-                        >
-                          {day}
-                        </Text>
-                      </Pressable>
-                    </View>
-                  );
-                })}
-              </View>
-            </View>
-          ) : (
+          <DateTimeScheduler
+            value={draftDate}
+            onChange={(next) => setDraftMs(next.getTime())}
+            onNow={() => setDraftMs(Date.now())}
+            style={styles.schedulerWrap}
+          >
             <View>
               <View style={styles.timeReadout}>
                 <Pressable
@@ -719,12 +399,14 @@ export function DateTimePickerModal({
                 })}
               </View>
             </View>
-          )}
+          </DateTimeScheduler>
 
-          <View style={styles.actions}>
+          <View
+            style={[styles.actions, { borderTopColor: colors.separator }]}
+          >
             <PillButton
               label="Cancel"
-              variant="outline"
+              variant="secondary"
               size="md"
               onPress={onClose}
               style={styles.cancelBtn}
@@ -761,96 +443,8 @@ const styles = StyleSheet.create({
     alignSelf: "center",
     marginBottom: 10,
   },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 12,
-  },
-  modeSeg: {
-    flex: 1,
-    flexDirection: "row",
-    padding: 3,
-    gap: 2,
-  },
-  modeBtn: {
-    flex: 1,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  activeShadow: {
-    shadowColor: "#000000",
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
-  },
-  modeBtnText: {
-    fontSize: 12.5,
-    fontVariant: ["tabular-nums"],
-  },
-  calHead: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 6,
-  },
-  calMonth: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
-  },
-  calActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  todayChip: {
-    paddingVertical: 4,
-    paddingHorizontal: 9,
-  },
-  todayChipText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 11,
-  },
-  calNavBtn: {
-    width: 28,
-    height: 28,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  calGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    marginBottom: 10,
-  },
-  calDowCell: {
-    width: "14.2857%",
-    height: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  calCell: {
-    width: "14.2857%",
-    height: 32,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  calDow: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 11,
-  },
-  calDayBtn: {
-    width: 30,
-    height: 30,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  calDayText: {
-    fontSize: 12.5,
-    fontVariant: ["tabular-nums"],
+  schedulerWrap: {
+    marginBottom: 4,
   },
   timeReadout: {
     flexDirection: "row",
@@ -959,6 +553,8 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: "row",
     gap: 8,
+    borderTopWidth: 1,
+    paddingTop: 12,
   },
   cancelBtn: {
     flex: 1,
