@@ -3,7 +3,6 @@ import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
-  BorderedCard,
   KeyValueRow,
   SectionLabel,
   SegmentedControl,
@@ -15,11 +14,11 @@ import {
   getAvailableMonths,
 } from "@/features/analytics/summaryService";
 import { useTransactionStore } from "@/store/useTransactionStore";
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatCompactInr, formatMinorCurrency } from "@/utils/formatters";
 
 export default function SummaryScreen() {
-  const { colors, isDark, radii, spacing, typography } = useTheme();
+  const { colors, radii, spacing, typography } = useTheme();
   const transactions = useTransactionStore((s) => s.transactions);
   const refresh = useTransactionStore((s) => s.refresh);
 
@@ -48,9 +47,10 @@ export default function SummaryScreen() {
       edges={["top"]}
     >
       <TopBar
-        variant="brand"
+        variant="title"
+        title="Summary"
         right={
-          <Text style={[styles.currencyLabel, { color: colors.textSecondary }]}>
+          <Text style={[styles.currencyLabel, { color: colors.textTertiary }]}>
             INR
           </Text>
         }
@@ -72,16 +72,6 @@ export default function SummaryScreen() {
           />
         }
       >
-        <Text
-          style={[
-            typography.heroTitle,
-            styles.heroTitle,
-            { color: colors.text },
-          ]}
-        >
-          Summary
-        </Text>
-
         <SegmentedControl
           options={months.map((m) => ({ value: m.key, label: m.label }))}
           value={activeMonth.key}
@@ -95,23 +85,28 @@ export default function SummaryScreen() {
             style={[
               styles.bentoTile,
               {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.card,
+                borderColor: colors.separator,
                 borderRadius: radii.card,
               },
             ]}
           >
-            <Text style={[typography.bentoTitle, { color: colors.text }]}>
+            <Text
+              style={[typography.bentoTitle, { color: colors.textSecondary }]}
+            >
               Spent
             </Text>
             <View>
               <Text style={[typography.bentoValue, { color: colors.text }]}>
-                {formatCompactInr(summary.totalDebitMinor)}
+                {formatCompactInr(summary.totalDebitMinor, {
+                  compactThresholdRupees: 100000,
+                })}
               </Text>
               <Text
                 style={[
                   typography.bentoCaption,
                   styles.bentoCaption,
-                  { color: colors.textSecondary },
+                  { color: colors.textTertiary },
                 ]}
               >
                 {summary.debitCount}{" "}
@@ -124,23 +119,28 @@ export default function SummaryScreen() {
             style={[
               styles.bentoTile,
               {
-                backgroundColor: colors.surface,
+                backgroundColor: colors.card,
+                borderColor: colors.separator,
                 borderRadius: radii.card,
               },
             ]}
           >
-            <Text style={[typography.bentoTitle, { color: colors.text }]}>
+            <Text
+              style={[typography.bentoTitle, { color: colors.textSecondary }]}
+            >
               Received
             </Text>
             <View>
               <Text style={[typography.bentoValue, { color: colors.success }]}>
-                {formatCompactInr(summary.totalCreditMinor)}
+                {formatCompactInr(summary.totalCreditMinor, {
+                  compactThresholdRupees: 1000,
+                })}
               </Text>
               <Text
                 style={[
                   typography.bentoCaption,
                   styles.bentoCaption,
-                  { color: colors.textSecondary },
+                  { color: colors.textTertiary },
                 ]}
               >
                 {summary.creditCount}{" "}
@@ -150,7 +150,7 @@ export default function SummaryScreen() {
           </View>
         </View>
 
-        <BorderedCard>
+        <SurfaceCard>
           <KeyValueRow
             label="Net Cash Flow"
             value={`${summary.netMinor >= 0 ? "+" : ""}${formatMinorCurrency(
@@ -167,7 +167,7 @@ export default function SummaryScreen() {
             showTopDivider
             isLast
           />
-        </BorderedCard>
+        </SurfaceCard>
 
         <SectionLabel>Spending by Category</SectionLabel>
 
@@ -234,12 +234,17 @@ export default function SummaryScreen() {
                     >
                       {formatMinorCurrency(item.amountMinor)}{" "}
                       <Text
-                        style={{
-                          color: isUncat
-                            ? colors.warning
-                            : colors.textSecondary,
-                          fontWeight: isUncat ? "500" : "400",
-                        }}
+                        style={[
+                          styles.categoryPct,
+                          {
+                            color: isUncat
+                              ? colors.warning
+                              : colors.textSecondary,
+                            fontFamily: isUncat
+                              ? FONT_FAMILY.medium
+                              : FONT_FAMILY.regular,
+                          },
+                        ]}
                       >
                         {Math.round(item.percentage)}%
                       </Text>
@@ -250,7 +255,7 @@ export default function SummaryScreen() {
                     style={[
                       styles.barTrack,
                       {
-                        backgroundColor: isDark ? colors.pill : colors.card,
+                        backgroundColor: colors.surface,
                         borderRadius: radii.pill,
                       },
                     ]}
@@ -259,7 +264,7 @@ export default function SummaryScreen() {
                       style={[
                         styles.barFill,
                         {
-                          width: `${Math.min(100, Math.max(2, item.percentage))}%`,
+                          width: `${Math.min(100, Math.max(4, item.percentage))}%`,
                           backgroundColor: barColor,
                           borderRadius: radii.pill,
                         },
@@ -281,26 +286,27 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   currencyLabel: {
-    fontSize: 13,
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12,
   },
   content: {
-    paddingTop: 8,
-  },
-  heroTitle: {
-    marginBottom: 14,
+    paddingTop: 4,
   },
   monthSegment: {
-    marginBottom: 16,
+    marginTop: 4,
+    marginBottom: 14,
   },
   bentoRow: {
     flexDirection: "row",
-    gap: 12,
+    gap: 10,
     marginBottom: 12,
   },
   bentoTile: {
     flex: 1,
-    padding: 16,
-    minHeight: 116,
+    borderWidth: 1,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    minHeight: 102,
     justifyContent: "space-between",
   },
   bentoCaption: {
@@ -331,16 +337,19 @@ const styles = StyleSheet.create({
   },
   categoryTitle: {
     flex: 1,
-    fontSize: 14,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
   },
   categoryCount: {
-    fontWeight: "400",
+    fontFamily: FONT_FAMILY.regular,
   },
   categoryAmount: {
-    fontSize: 14,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
     fontVariant: ["tabular-nums"],
+  },
+  categoryPct: {
+    fontSize: 12,
   },
   barTrack: {
     height: 6,

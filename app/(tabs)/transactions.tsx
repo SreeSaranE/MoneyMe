@@ -14,11 +14,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { TransactionRow } from "@/components/TransactionRow";
 import {
   CloseIcon,
-  MetricChip,
   PillButton,
   SearchIcon,
   SectionLabel,
   SegmentedControl,
+  StatusPill,
   SurfaceCard,
   TagIcon,
   TopBar,
@@ -26,7 +26,7 @@ import {
 import type { TransactionWithDetails } from "@/data/db/types";
 import { groupTransactionsByMonth } from "@/features/analytics/summaryService";
 import { useTransactionStore } from "@/store/useTransactionStore";
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 
 type DirectionFilter = "all" | "debit" | "credit";
 
@@ -76,27 +76,6 @@ export default function TransactionsScreen() {
 
   const listHeader = (
     <View>
-      <Text
-        style={[
-          typography.heroTitle,
-          styles.heroTitle,
-          { color: colors.text },
-        ]}
-      >
-        Transactions
-      </Text>
-
-      <View style={styles.chipsRow}>
-        <MetricChip value={transactions.length} label="total" />
-        {uncategorizedCount > 0 ? (
-          <MetricChip
-            dotTone="warning"
-            value={uncategorizedCount}
-            label="uncategorized"
-          />
-        ) : null}
-      </View>
-
       <View
         style={[
           styles.searchBox,
@@ -106,11 +85,11 @@ export default function TransactionsScreen() {
           },
         ]}
       >
-        <SearchIcon size={16} color={colors.textTertiary} />
+        <SearchIcon size={15} color={colors.textTertiary} />
         <TextInput
           value={searchQuery}
           onChangeText={setSearchQuery}
-          placeholder="Search recipient or category"
+          placeholder="Search recipient, category, or note"
           placeholderTextColor={colors.textTertiary}
           returnKeyType="search"
           style={[styles.searchInput, { color: colors.text }]}
@@ -145,26 +124,41 @@ export default function TransactionsScreen() {
       edges={["top"]}
     >
       <TopBar
-        variant="brand"
+        variant="title"
+        title="Transactions"
         right={
-          <Pressable
-            onPress={() =>
-              router.push({
-                pathname: "/categories",
-                params: { tab: "manage" },
-              })
-            }
-            accessibilityLabel="Manage Categories"
-            style={({ pressed }) => [
-              styles.iconBtn,
-              {
-                borderRadius: radii.md,
-                backgroundColor: pressed ? colors.surface : "transparent",
-              },
-            ]}
-          >
-            <TagIcon size={20} color={colors.text} />
-          </Pressable>
+          <>
+            {uncategorizedCount > 0 ? (
+              <StatusPill
+                label={`${uncategorizedCount} uncategorized`}
+                tone="warning"
+                onPress={() =>
+                  router.push({
+                    pathname: "/categories",
+                    params: { tab: "rules" },
+                  })
+                }
+              />
+            ) : null}
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: "/categories",
+                  params: { tab: "rules" },
+                })
+              }
+              accessibilityLabel="Manage Categories"
+              style={({ pressed }) => [
+                styles.iconBtn,
+                {
+                  borderRadius: radii.sm,
+                  backgroundColor: pressed ? colors.surface : "transparent",
+                },
+              ]}
+            >
+              <TagIcon size={19} color={colors.text} />
+            </Pressable>
+          </>
         }
       />
 
@@ -205,7 +199,7 @@ export default function TransactionsScreen() {
               </Text>
               <PillButton
                 label="Open Share Probe"
-                variant="card"
+                variant="secondary"
                 size="md"
                 onPress={() => router.push("/probe")}
               />
@@ -226,7 +220,7 @@ export default function TransactionsScreen() {
               </Text>
               <PillButton
                 label="Clear filters"
-                variant="card"
+                variant="secondary"
                 size="md"
                 onPress={() => {
                   setSearchQuery("");
@@ -236,11 +230,9 @@ export default function TransactionsScreen() {
             </SurfaceCard>
           )
         }
-        renderItem={({ item: section, index }) => (
+        renderItem={({ item: section }) => (
           <View>
-            <SectionLabel style={{ marginTop: index === 0 ? 4 : 12 }}>
-              {section.title}
-            </SectionLabel>
+            <SectionLabel tight>{section.title}</SectionLabel>
             <SurfaceCard>
               {section.data.map((tx, idx) => (
                 <TransactionRow
@@ -265,38 +257,31 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   iconBtn: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     alignItems: "center",
     justifyContent: "center",
   },
   listContent: {
-    paddingTop: 8,
-  },
-  heroTitle: {
-    marginBottom: 10,
-  },
-  chipsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 14,
+    paddingTop: 4,
   },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    height: 44,
+    height: 42,
     paddingHorizontal: 12,
+    marginTop: 4,
     marginBottom: 12,
   },
   searchInput: {
     flex: 1,
-    fontSize: 15,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 14,
     paddingVertical: 0,
   },
   filterSegment: {
-    marginBottom: 16,
+    marginBottom: 14,
   },
   emptyCard: {
     alignItems: "center",

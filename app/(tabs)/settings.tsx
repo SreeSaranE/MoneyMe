@@ -1,19 +1,10 @@
-import { useEffect, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { useState } from "react";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
-  BorderedCard,
   ChevronIcon,
   KeyValueRow,
   PillButton,
@@ -27,19 +18,17 @@ import {
   type PickedBackupFile,
 } from "@/features/backup/backupFiles";
 import { useTransactionStore } from "@/store/useTransactionStore";
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 
 export default function SettingsScreen() {
-  const { colors, isDark, spacing, typography } = useTheme();
+  const { colors, spacing, typography } = useTheme();
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
   const learnedRecipients = useTransactionStore((s) => s.learnedRecipients);
   const themeMode = useTransactionStore((s) => s.themeMode);
-  const displayName = useTransactionStore((s) => s.displayName);
   const setThemeMode = useTransactionStore((s) => s.setThemeMode);
-  const setDisplayName = useTransactionStore((s) => s.setDisplayName);
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
   const showToast = useTransactionStore((s) => s.showToast);
@@ -48,11 +37,6 @@ export default function SettingsScreen() {
   const [pendingRestore, setPendingRestore] = useState<PickedBackupFile | null>(
     null
   );
-  const [nameDraft, setNameDraft] = useState(displayName);
-
-  useEffect(() => {
-    setNameDraft(displayName);
-  }, [displayName]);
 
   const handleExport = async () => {
     setIsExporting(true);
@@ -114,9 +98,10 @@ export default function SettingsScreen() {
       edges={["top"]}
     >
       <TopBar
-        variant="brand"
+        variant="title"
+        title="Settings"
         right={
-          <Text style={[styles.versionText, { color: colors.textSecondary }]}>
+          <Text style={[styles.versionText, { color: colors.textTertiary }]}>
             v{appVersion}
           </Text>
         }
@@ -132,20 +117,9 @@ export default function SettingsScreen() {
           },
         ]}
       >
-        <Text
-          style={[
-            typography.heroTitle,
-            styles.heroTitle,
-            { color: colors.text },
-          ]}
-        >
-          Settings
-        </Text>
-
-        <SectionLabel style={styles.firstSectionLabel}>Appearance</SectionLabel>
+        <SectionLabel tight>Appearance</SectionLabel>
         <SurfaceCard style={styles.appearanceCard}>
           <SegmentedControl
-            inverted
             options={[
               { value: "system", label: "System" },
               { value: "light", label: "Light" },
@@ -154,31 +128,10 @@ export default function SettingsScreen() {
             value={themeMode}
             onChange={setThemeMode}
           />
-
-          <View
-            style={[
-              styles.nameRow,
-              { borderTopColor: colors.separator },
-            ]}
-          >
-            <Text style={[styles.nameLabel, { color: colors.textSecondary }]}>
-              Greeting Name
-            </Text>
-            <TextInput
-              value={nameDraft}
-              onChangeText={setNameDraft}
-              onEndEditing={() => setDisplayName(nameDraft)}
-              onSubmitEditing={() => setDisplayName(nameDraft)}
-              placeholder="Optional"
-              placeholderTextColor={colors.textTertiary}
-              returnKeyType="done"
-              style={[styles.nameInput, { color: colors.text }]}
-            />
-          </View>
         </SurfaceCard>
 
         <SectionLabel>Local Storage</SectionLabel>
-        <BorderedCard>
+        <SurfaceCard>
           <KeyValueRow
             label="Engine"
             value="SQLite (WAL) · Offline"
@@ -204,36 +157,34 @@ export default function SettingsScreen() {
             showTopDivider
             isLast
           />
-        </BorderedCard>
+        </SurfaceCard>
 
         <SectionLabel>Offline Backup</SectionLabel>
         <SurfaceCard style={styles.backupCard}>
           <Text style={[styles.backupDesc, { color: colors.textSecondary }]}>
-            Export a versioned JSON snapshot to device storage or restore with
+            Export a portable JSON snapshot to device storage or restore with
             automatic duplicate skipping.
           </Text>
 
           <PillButton
             label={isExporting ? "Preparing Backup..." : "Export JSON Backup"}
-            variant="accent"
-            size="md"
+            variant="primary"
+            size="lg"
             fullWidth
             disabled={isExporting}
             onPress={handleExport}
-            style={styles.backupBtn}
           />
 
           <PillButton
             label="Import Backup (.json)"
-            variant="card"
+            variant="outline"
             size="md"
             fullWidth
             onPress={handlePickRestoreFile}
-            style={styles.backupBtn}
           />
 
           {pendingRestore ? (
-            <BorderedCard style={styles.previewBox}>
+            <SurfaceCard soft style={styles.previewBox}>
               <Text style={[styles.previewTitle, { color: colors.text }]}>
                 Ready to restore: {pendingRestore.fileName}
               </Text>
@@ -253,7 +204,6 @@ export default function SettingsScreen() {
                 size="md"
                 fullWidth
                 onPress={handleRestoreMerge}
-                style={styles.backupBtn}
               />
 
               <PillButton
@@ -262,10 +212,6 @@ export default function SettingsScreen() {
                 size="md"
                 fullWidth
                 onPress={handleRestoreReplace}
-                style={[
-                  styles.backupBtn,
-                  { backgroundColor: isDark ? colors.pill : colors.surface },
-                ]}
               />
 
               <PillButton
@@ -275,7 +221,7 @@ export default function SettingsScreen() {
                 fullWidth
                 onPress={() => setPendingRestore(null)}
               />
-            </BorderedCard>
+            </SurfaceCard>
           ) : null}
         </SurfaceCard>
 
@@ -311,50 +257,22 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   versionText: {
-    fontSize: 13,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
   },
   content: {
-    paddingTop: 8,
-  },
-  heroTitle: {
-    marginBottom: 4,
-  },
-  firstSectionLabel: {
-    marginTop: 8,
+    paddingTop: 4,
   },
   appearanceCard: {
-    padding: 12,
-  },
-  nameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    marginTop: 10,
-    paddingTop: 10,
-    paddingHorizontal: 4,
-    borderTopWidth: 1,
-  },
-  nameLabel: {
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  nameInput: {
-    flex: 1,
-    fontSize: 14,
-    fontWeight: "600",
-    textAlign: "right",
-    paddingVertical: 2,
+    padding: 10,
   },
   backupCard: {
     gap: 10,
   },
   backupDesc: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 13,
     lineHeight: 19,
-  },
-  backupBtn: {
-    height: 44,
   },
   previewBox: {
     marginTop: 4,
@@ -362,10 +280,11 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   previewTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14,
-    fontWeight: "600",
   },
   previewMeta: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
     lineHeight: 18,
   },
@@ -383,6 +302,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   diagSub: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
     marginTop: 2,
   },

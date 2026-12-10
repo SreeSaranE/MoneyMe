@@ -5,7 +5,6 @@ import { useShareIntentContext, type ShareIntent } from "expo-share-intent";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
-  BorderedCard,
   KeyValueRow,
   PillButton,
   SectionLabel,
@@ -16,7 +15,7 @@ import {
 import { getDatabase } from "@/data/db/client";
 import { buildCapturedShareEvent } from "@/features/share-intake/probeUtils";
 import { useTransactionStore } from "@/store/useTransactionStore";
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 
 function probeSqliteVersion(): string {
   try {
@@ -32,7 +31,7 @@ function probeSqliteVersion(): string {
 }
 
 export default function ShareProbeScreen() {
-  const { colors, isDark, radii, spacing, typography } = useTheme();
+  const { colors, radii, spacing, typography } = useTheme();
   const { isReady, hasShareIntent, error, resetShareIntent } =
     useShareIntentContext();
   const lastRawSharePayload = useTransactionStore(
@@ -105,7 +104,15 @@ export default function ShareProbeScreen() {
       style={[styles.safeArea, { backgroundColor: colors.bg }]}
       edges={["top", "bottom"]}
     >
-      <TopBar variant="back" onBack={() => router.back()} />
+      <TopBar
+        variant="back"
+        onBack={() => router.back()}
+        right={
+          <Text style={[styles.diagRight, { color: colors.textTertiary }]}>
+            Diagnostics
+          </Text>
+        }
+      />
 
       <ScrollView
         contentContainerStyle={[
@@ -127,11 +134,18 @@ export default function ShareProbeScreen() {
           Share Probe
         </Text>
 
-        <SectionLabel style={styles.firstSectionLabel}>
-          Native Health
-        </SectionLabel>
-        <BorderedCard>
-          <KeyValueRow label="Database" value={sqliteStatus} isFirst />
+        <SectionLabel tight>Native Health</SectionLabel>
+        <SurfaceCard>
+          <KeyValueRow
+            label="Database"
+            value={sqliteStatus}
+            valueColor={
+              sqliteStatus.startsWith("SQLite Error")
+                ? colors.danger
+                : colors.success
+            }
+            isFirst
+          />
           <KeyValueRow
             label="Share Module"
             value={`${isReady ? "Ready" : "Initializing..."} · ${
@@ -145,33 +159,30 @@ export default function ShareProbeScreen() {
               Error: {error}
             </Text>
           ) : null}
-        </BorderedCard>
+        </SurfaceCard>
 
-        <SectionLabel>Quick Dev Simulation</SectionLabel>
+        <SectionLabel>Simulate Incoming Share</SectionLabel>
         <SurfaceCard style={styles.simCard}>
           <PillButton
             label="Simulate GPay Share (₹10.00 To K M STORES)"
             variant="primary"
-            size="md"
+            size="lg"
             fullWidth
             onPress={handleSimulateSampleShare}
-            style={styles.simBtn}
           />
           <PillButton
             label="Simulate Unmatched Screenshot Fallback"
-            variant="card"
+            variant="outline"
             size="md"
             fullWidth
             onPress={handleSimulateUnmatchedShare}
-            style={styles.simBtn}
           />
           <PillButton
             label="Reset Native Intent State"
-            variant="card"
+            variant="outline"
             size="md"
             fullWidth
             onPress={() => resetShareIntent()}
-            style={styles.simBtn}
           />
         </SurfaceCard>
 
@@ -188,13 +199,13 @@ export default function ShareProbeScreen() {
                 style={[
                   styles.badge,
                   {
-                    backgroundColor: isDark ? colors.pill : colors.card,
+                    backgroundColor: colors.surface,
                     borderRadius: radii.pill,
                   },
                 ]}
               >
                 <StatusDot
-                  size={8}
+                  size={7}
                   tone={captured.matchesGPayPattern ? "success" : "warning"}
                 />
                 <Text style={[styles.badgeText, { color: colors.text }]}>
@@ -223,7 +234,7 @@ export default function ShareProbeScreen() {
                   source={{ uri: latestFile.path }}
                   style={[
                     styles.previewImage,
-                    { backgroundColor: isDark ? colors.bg : colors.card },
+                    { backgroundColor: colors.surface },
                   ]}
                   resizeMode="contain"
                 />
@@ -233,8 +244,9 @@ export default function ShareProbeScreen() {
                 style={[
                   styles.codeBox,
                   {
-                    backgroundColor: isDark ? colors.bg : colors.card,
+                    backgroundColor: colors.surface,
                     borderColor: colors.separator,
+                    borderRadius: radii.md,
                   },
                 ]}
               >
@@ -258,24 +270,22 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   container: {
-    paddingTop: 8,
+    paddingTop: 4,
+  },
+  diagRight: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
   },
   heroTitle: {
-    marginBottom: 4,
-  },
-  firstSectionLabel: {
-    marginTop: 8,
+    marginBottom: 12,
   },
   errorText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 13,
-    fontWeight: "600",
     marginTop: 8,
   },
   simCard: {
     gap: 8,
-  },
-  simBtn: {
-    height: 44,
   },
   payloadCard: {
     gap: 10,
@@ -289,15 +299,15 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   badgeText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12,
-    fontWeight: "600",
   },
   fieldRow: {
     gap: 2,
   },
   fieldLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 11,
-    fontWeight: "600",
     textTransform: "uppercase",
     letterSpacing: 0.5,
   },
@@ -311,7 +321,6 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   codeBox: {
-    borderRadius: 10,
     borderWidth: 1,
     padding: 12,
   },

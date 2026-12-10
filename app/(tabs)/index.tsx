@@ -1,12 +1,5 @@
 import { useMemo } from "react";
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -16,7 +9,7 @@ import {
   MetricChip,
   PillButton,
   SectionLabel,
-  StatusDot,
+  StatusPill,
   SurfaceCard,
   TopBar,
 } from "@/components/ui";
@@ -27,16 +20,11 @@ import {
 } from "@/features/analytics/summaryService";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
-import {
-  formatCompactInr,
-  getTimeOfDayGreeting,
-  splitMinorCurrency,
-} from "@/utils/formatters";
+import { formatCompactInr, splitMinorCurrency } from "@/utils/formatters";
 
 export default function DashboardScreen() {
-  const { colors, radii, spacing, typography } = useTheme();
+  const { colors, spacing, typography } = useTheme();
   const transactions = useTransactionStore((s) => s.transactions);
-  const displayName = useTransactionStore((s) => s.displayName);
   const pendingRecipientCount = useTransactionStore(
     (s) => s.pendingRecipientCount
   );
@@ -61,12 +49,9 @@ export default function DashboardScreen() {
   );
 
   const recentTransactions = useMemo(
-    () => transactions.slice(0, 3),
+    () => transactions.slice(0, 5),
     [transactions]
   );
-
-  const greeting = getTimeOfDayGreeting();
-  const greetingText = displayName ? `${greeting},\n${displayName}` : greeting;
 
   const handleOpenEdit = (tx: TransactionWithDetails) => {
     router.push({
@@ -84,28 +69,16 @@ export default function DashboardScreen() {
         variant="brand"
         right={
           pendingRecipientCount > 0 ? (
-            <Pressable
+            <StatusPill
+              label={`${pendingRecipientCount} needs category`}
+              tone="warning"
               onPress={() =>
                 router.push({
                   pathname: "/categories",
                   params: { tab: "rules" },
                 })
               }
-              style={({ pressed }) => [
-                styles.statusPill,
-                {
-                  borderRadius: radii.pill,
-                  backgroundColor: pressed ? colors.surface : "transparent",
-                },
-              ]}
-            >
-              <StatusDot size={8} tone="warning" />
-              <Text
-                style={[styles.statusText, { color: colors.textSecondary }]}
-              >
-                {pendingRecipientCount} needs category
-              </Text>
-            </Pressable>
+            />
           ) : null
         }
       />
@@ -126,25 +99,9 @@ export default function DashboardScreen() {
           />
         }
       >
-        <Text
-          style={[
-            typography.heroGreeting,
-            styles.greeting,
-            { color: colors.text },
-          ]}
-        >
-          {greetingText}
-        </Text>
-
-        <Text
-          style={[
-            typography.blockLabel,
-            styles.kpiLabel,
-            { color: colors.textTertiary },
-          ]}
-        >
-          Spent · {monthSummary.month.label}
-        </Text>
+        <SectionLabel tight style={styles.kpiLabel}>
+          {`Spent · ${monthSummary.month.label}`}
+        </SectionLabel>
 
         <Text style={[typography.heroKpi, { color: colors.text }]}>
           {spentParts.wholePart}
@@ -166,38 +123,18 @@ export default function DashboardScreen() {
             })}
             label="received"
           />
-        </View>
-
-        <SurfaceCard style={styles.netFlowCard}>
-          <View>
-            <Text style={[typography.bentoTitle, { color: colors.text }]}>
-              Net Flow
-            </Text>
-            <Text
-              style={[
-                typography.bentoCaption,
-                styles.netCaption,
-                { color: colors.textSecondary },
-              ]}
-            >
-              This month
-            </Text>
-          </View>
-          <Text
-            style={[
-              typography.bentoValue,
-              {
-                color:
-                  monthSummary.netMinor >= 0 ? colors.success : colors.text,
-              },
-            ]}
-          >
-            {formatCompactInr(monthSummary.netMinor, {
+          <MetricChip
+            labelFirst
+            label="Net Flow"
+            value={formatCompactInr(monthSummary.netMinor, {
               signed: true,
               compactThresholdRupees: 1000,
             })}
-          </Text>
-        </SurfaceCard>
+            valueColor={
+              monthSummary.netMinor >= 0 ? colors.success : colors.danger
+            }
+          />
+        </View>
 
         <SevenDayChart summary={last7Days} />
 
@@ -220,7 +157,7 @@ export default function DashboardScreen() {
             </Text>
             <PillButton
               label="Open Share Probe"
-              variant="card"
+              variant="secondary"
               size="md"
               onPress={() => router.push("/probe")}
             />
@@ -232,6 +169,7 @@ export default function DashboardScreen() {
                 key={tx.id}
                 transaction={tx}
                 onPress={handleOpenEdit}
+                debitRed
                 showTopDivider={idx > 0}
                 isFirst={idx === 0}
                 isLast={idx === recentTransactions.length - 1}
@@ -249,39 +187,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingTop: 8,
-  },
-  statusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-  },
-  statusText: {
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  greeting: {
-    marginBottom: 18,
+    paddingTop: 4,
   },
   kpiLabel: {
+    marginTop: 6,
     marginBottom: 4,
   },
   chipsRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 8,
-    marginTop: 12,
-    marginBottom: 18,
-  },
-  netFlowCard: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  netCaption: {
-    marginTop: 2,
+    marginTop: 10,
+    marginBottom: 16,
   },
   emptyCard: {
     alignItems: "center",

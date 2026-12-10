@@ -19,22 +19,19 @@ import {
 } from "react-native-safe-area-context";
 
 import {
-  BorderedCard,
-  MetricChip,
+  CloseIcon,
   PillButton,
   SectionLabel,
   SegmentedControl,
   StatusDot,
+  StatusPill,
   SurfaceCard,
   TopBar,
 } from "@/components/ui";
 import type { CategoryRecord } from "@/data/db/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
-import { useTheme } from "@/theme";
-import {
-  formatMinorCurrency,
-  formatShortTransactionDate,
-} from "@/utils/formatters";
+import { FONT_FAMILY, useTheme } from "@/theme";
+import { formatMinorCurrency } from "@/utils/formatters";
 
 const COLOR_SWATCHES = [
   "#EA580C",
@@ -53,12 +50,10 @@ type CategoriesTab = "rules" | "manage";
 
 export default function CategoriesScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
-  const { colors, isDark, radii, spacing, typography } = useTheme();
+  const { colors, radii, spacing, typography } = useTheme();
   const insets = useSafeAreaInsets();
 
-  const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
-  const uncategorizedCount = useTransactionStore((s) => s.uncategorizedCount);
   const uncategorizedRecipients = useTransactionStore(
     (s) => s.uncategorizedRecipients
   );
@@ -92,14 +87,6 @@ export default function CategoriesScreen() {
       setActiveTab("rules");
     }
   }, [params.tab]);
-
-  const autoPct =
-    transactions.length === 0
-      ? "100%"
-      : `${Math.round(
-          ((transactions.length - uncategorizedCount) / transactions.length) *
-            100
-        )}%`;
 
   const closeSheet = () => {
     setSheetVisible(false);
@@ -171,12 +158,20 @@ export default function CategoriesScreen() {
         variant="back"
         onBack={() => router.back()}
         right={
-          <PillButton
-            label="+ New"
-            variant="primary"
-            size="sm"
-            onPress={handleOpenCreate}
-          />
+          <>
+            {uncategorizedRecipients.length > 0 ? (
+              <StatusPill
+                label={`${uncategorizedRecipients.length} pending`}
+                tone="warning"
+              />
+            ) : null}
+            <PillButton
+              label="+ New"
+              variant="primary"
+              size="sm"
+              onPress={handleOpenCreate}
+            />
+          </>
         }
       />
 
@@ -207,23 +202,6 @@ export default function CategoriesScreen() {
           Categories
         </Text>
 
-        <View style={styles.chipsRow}>
-          <MetricChip
-            dotTone="success"
-            value={autoPct}
-            label={`auto-sorted · ${learnedRecipients.length} ${
-              learnedRecipients.length === 1 ? "rule" : "rules"
-            }`}
-          />
-          {uncategorizedRecipients.length > 0 ? (
-            <MetricChip
-              dotTone="warning"
-              value={uncategorizedRecipients.length}
-              label="pending"
-            />
-          ) : null}
-        </View>
-
         <SegmentedControl
           options={[
             {
@@ -246,13 +224,11 @@ export default function CategoriesScreen() {
           <View>
             {uncategorizedRecipients.length > 0 ? (
               <View>
-                <SectionLabel style={styles.firstSectionLabel}>
-                  Needs Category
-                </SectionLabel>
+                <SectionLabel tight>Needs Category</SectionLabel>
                 {uncategorizedRecipients.map((recipient) => (
-                  <BorderedCard key={recipient.id} warning>
+                  <SurfaceCard key={recipient.id} attention>
                     <View style={styles.titleLine}>
-                      <StatusDot size={8} tone="warning" />
+                      <StatusDot size={7} tone="warning" />
                       <Text
                         style={[
                           styles.pendingTitle,
@@ -273,8 +249,7 @@ export default function CategoriesScreen() {
                       {recipient.transactionCount === 1
                         ? "transaction"
                         : "transactions"}{" "}
-                      · {formatMinorCurrency(recipient.totalAmountMinor)} · Last
-                      seen {formatShortTransactionDate(recipient.lastSeenAt)}
+                      · {formatMinorCurrency(recipient.totalAmountMinor)}
                     </Text>
 
                     <View style={styles.chipWrap}>
@@ -291,19 +266,13 @@ export default function CategoriesScreen() {
                         />
                       ))}
                     </View>
-                  </BorderedCard>
+                  </SurfaceCard>
                 ))}
               </View>
             ) : null}
 
-            <SectionLabel
-              style={
-                uncategorizedRecipients.length === 0
-                  ? styles.firstSectionLabel
-                  : undefined
-              }
-            >
-              Learned Memory
+            <SectionLabel tight={uncategorizedRecipients.length === 0}>
+              Learned Rules
             </SectionLabel>
 
             {learnedRecipients.length === 0 ? (
@@ -311,7 +280,7 @@ export default function CategoriesScreen() {
                 <Text
                   style={[typography.body, { color: colors.textSecondary }]}
                 >
-                  No learned recipients yet. Assign a category above or in a
+                  No learned rules yet. Assign a category above or in a
                   transaction to auto-categorize future payments offline.
                 </Text>
               </SurfaceCard>
@@ -336,42 +305,57 @@ export default function CategoriesScreen() {
                       ]}
                     >
                       <View style={styles.listRow}>
-                        <View style={styles.listRowLeft}>
-                          <View style={styles.titleLine}>
-                            <StatusDot
-                              size={8}
-                              color={rule.categoryColor ?? colors.success}
-                            />
+                        <View style={styles.listRowMain}>
+                          <StatusDot
+                            size={7}
+                            color={rule.categoryColor ?? colors.success}
+                          />
+                          <View style={styles.listRowLeft}>
                             <Text
                               style={[
                                 typography.rowTitle,
-                                { color: colors.text, flexShrink: 1 },
+                                { color: colors.text },
                               ]}
                               numberOfLines={1}
                             >
                               {rule.displayName}
                             </Text>
+                            <Text
+                              style={[
+                                typography.rowSub,
+                                styles.rowSubGap,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
+                              {rule.categoryName} · {rule.transactionCount}{" "}
+                              {rule.transactionCount === 1
+                                ? "entry"
+                                : "entries"}
+                            </Text>
                           </View>
-                          <Text
-                            style={[
-                              typography.rowSub,
-                              styles.indentedSub,
-                              { color: colors.textSecondary },
-                            ]}
-                          >
-                            {rule.categoryName} · {rule.transactionCount}{" "}
-                            {rule.transactionCount === 1 ? "entry" : "entries"}
-                          </Text>
                         </View>
 
-                        <PillButton
-                          label={isExpanded ? "Done" : "Edit"}
-                          variant="card"
-                          size="sm"
-                          onPress={() =>
-                            setEditingRuleId(isExpanded ? null : rule.id)
-                          }
-                        />
+                        <View style={styles.catActions}>
+                          <PillButton
+                            label={isExpanded ? "Done" : "Edit"}
+                            variant="secondary"
+                            size="sm"
+                            onPress={() =>
+                              setEditingRuleId(isExpanded ? null : rule.id)
+                            }
+                          />
+                          <PillButton
+                            label="Delete"
+                            variant="danger"
+                            size="sm"
+                            onPress={() => {
+                              clearLearnedRecipientCategory(rule.id);
+                              if (isExpanded) {
+                                setEditingRuleId(null);
+                              }
+                            }}
+                          />
+                        </View>
                       </View>
 
                       {isExpanded ? (
@@ -388,7 +372,7 @@ export default function CategoriesScreen() {
                                 <PillButton
                                   key={cat.id}
                                   label={cat.name}
-                                  variant={selected ? "primary" : "card"}
+                                  variant={selected ? "primary" : "secondary"}
                                   size="sm"
                                   leadingDotColor={
                                     selected
@@ -402,17 +386,6 @@ export default function CategoriesScreen() {
                                 />
                               );
                             })}
-                          </View>
-                          <View style={styles.forgetWrap}>
-                            <PillButton
-                              label="Forget rule"
-                              variant="danger"
-                              size="sm"
-                              onPress={() => {
-                                clearLearnedRecipientCategory(rule.id);
-                                setEditingRuleId(null);
-                              }}
-                            />
                           </View>
                         </View>
                       ) : null}
@@ -442,37 +415,25 @@ export default function CategoriesScreen() {
                     isLast && styles.lastRow,
                   ]}
                 >
-                  <View style={styles.listRowLeft}>
-                    <View style={styles.titleLine}>
-                      <StatusDot
-                        size={8}
-                        color={cat.color ?? colors.textTertiary}
-                      />
+                  <View style={styles.listRowMain}>
+                    <StatusDot
+                      size={7}
+                      color={cat.color ?? colors.textTertiary}
+                    />
+                    <View style={styles.listRowLeft}>
                       <Text
-                        style={[
-                          typography.rowTitle,
-                          { color: colors.text, flexShrink: 1 },
-                        ]}
+                        style={[typography.rowTitle, { color: colors.text }]}
                         numberOfLines={1}
                       >
                         {cat.name}
                       </Text>
                     </View>
-                    <Text
-                      style={[
-                        typography.rowSub,
-                        styles.indentedSub,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      {cat.isDefault ? "Default" : "Custom"}
-                    </Text>
                   </View>
 
                   <View style={styles.catActions}>
                     <PillButton
                       label="Edit"
-                      variant="card"
+                      variant="secondary"
                       size="sm"
                       onPress={() => handleOpenEdit(cat)}
                     />
@@ -480,9 +441,6 @@ export default function CategoriesScreen() {
                       label="Delete"
                       variant="danger"
                       size="sm"
-                      style={{
-                        backgroundColor: isDark ? colors.pill : colors.card,
-                      }}
                       onPress={() => handleConfirmDelete(cat)}
                     />
                   </View>
@@ -512,36 +470,49 @@ export default function CategoriesScreen() {
               style={[
                 styles.sheetPanel,
                 {
-                  backgroundColor: colors.bg,
+                  backgroundColor: colors.card,
                   borderTopLeftRadius: radii.sheet,
                   borderTopRightRadius: radii.sheet,
-                  paddingBottom: Math.max(insets.bottom, 28),
+                  paddingBottom: Math.max(insets.bottom, 22),
                 },
               ]}
             >
-              <View
-                style={[
-                  styles.sheetHandle,
-                  {
-                    backgroundColor: colors.separator,
-                    borderRadius: radii.pill,
-                  },
-                ]}
-              />
+              <View style={styles.sheetTop}>
+                <View
+                  style={[
+                    styles.sheetHandle,
+                    {
+                      backgroundColor: colors.borderStrong,
+                      borderRadius: radii.pill,
+                    },
+                  ]}
+                />
+                <Pressable
+                  onPress={closeSheet}
+                  accessibilityLabel="Close"
+                  style={({ pressed }) => [
+                    styles.sheetClose,
+                    {
+                      backgroundColor: pressed
+                        ? colors.borderStrong
+                        : colors.surface,
+                      borderColor: colors.separator,
+                      borderRadius: radii.pill,
+                    },
+                  ]}
+                >
+                  <CloseIcon size={12} color={colors.textSecondary} />
+                </Pressable>
+                <Text style={[styles.sheetTitle, { color: colors.text }]}>
+                  {editingCategory ? "Edit Category" : "New Category"}
+                </Text>
+              </View>
 
-              <Text style={[styles.sheetTitle, { color: colors.text }]}>
-                {editingCategory ? "Edit Category" : "New Category"}
-              </Text>
-
-              <Text
-                style={[styles.fieldLabel, { color: colors.textTertiary }]}
-              >
-                Name
-              </Text>
+              <SectionLabel tight>Name</SectionLabel>
               <TextInput
                 value={nameInput}
                 onChangeText={setNameInput}
-                placeholder="e.g. Subscriptions, Fuel, Rent"
+                placeholder="e.g. Subscriptions, Fuel"
                 placeholderTextColor={colors.textTertiary}
                 returnKeyType="done"
                 onSubmitEditing={handleSaveCategory}
@@ -556,11 +527,7 @@ export default function CategoriesScreen() {
                 ]}
               />
 
-              <Text
-                style={[styles.fieldLabel, { color: colors.textTertiary }]}
-              >
-                Color
-              </Text>
+              <SectionLabel>Color</SectionLabel>
               <View style={styles.swatchRow}>
                 {COLOR_SWATCHES.map((hex) => {
                   const selected = hex === selectedColor;
@@ -585,21 +552,14 @@ export default function CategoriesScreen() {
                 })}
               </View>
 
-              <View style={styles.sheetFooter}>
-                <PillButton
-                  label="Cancel"
-                  variant="secondary"
-                  size="md"
-                  onPress={closeSheet}
-                />
-                <PillButton
-                  label={editingCategory ? "Save" : "Create"}
-                  variant="accent"
-                  size="md"
-                  disabled={!nameInput.trim()}
-                  onPress={handleSaveCategory}
-                />
-              </View>
+              <PillButton
+                label={editingCategory ? "Save Changes" : "Create Category"}
+                variant="primary"
+                size="lg"
+                fullWidth
+                disabled={!nameInput.trim()}
+                onPress={handleSaveCategory}
+              />
             </Pressable>
           </KeyboardAvoidingView>
         </Pressable>
@@ -613,23 +573,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    paddingTop: 8,
+    paddingTop: 4,
   },
   heroTitle: {
-    marginBottom: 10,
-  },
-  chipsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginTop: 4,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   tabSegment: {
     marginBottom: 14,
-  },
-  firstSectionLabel: {
-    marginTop: 4,
   },
   titleLine: {
     flexDirection: "row",
@@ -637,23 +587,24 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   pendingTitle: {
-    fontSize: 16,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15.5,
     flexShrink: 1,
   },
   pendingSub: {
-    marginLeft: 16,
+    marginLeft: 15,
     marginTop: 2,
     marginBottom: 12,
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
   },
   chipWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
+    gap: 7,
   },
   listRowWrapper: {
-    paddingVertical: 12,
+    paddingVertical: 11,
   },
   firstRow: {
     paddingTop: 2,
@@ -667,12 +618,18 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
+  listRowMain: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    flex: 1,
+    minWidth: 0,
+  },
   listRowLeft: {
     flex: 1,
     minWidth: 0,
   },
-  indentedSub: {
-    marginLeft: 16,
+  rowSubGap: {
     marginTop: 2,
   },
   ruleDrawer: {
@@ -680,10 +637,6 @@ const styles = StyleSheet.create({
     paddingTop: 12,
     borderTopWidth: 1,
     gap: 10,
-  },
-  forgetWrap: {
-    flexDirection: "row",
-    justifyContent: "flex-start",
   },
   catActions: {
     flexDirection: "row",
@@ -700,44 +653,47 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingHorizontal: 20,
   },
+  sheetTop: {
+    position: "relative",
+    alignItems: "center",
+    marginBottom: 10,
+  },
   sheetHandle: {
     width: 36,
     height: 4,
-    alignSelf: "center",
-    marginBottom: 14,
+    marginBottom: 10,
+  },
+  sheetClose: {
+    position: "absolute",
+    right: 0,
+    top: 2,
+    width: 30,
+    height: 30,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   sheetTitle: {
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 4,
-  },
-  fieldLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-    marginTop: 14,
-    marginBottom: 6,
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 17,
+    marginTop: 2,
   },
   textInput: {
     height: 44,
     borderWidth: 1,
     paddingHorizontal: 12,
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 15,
   },
   swatchRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     gap: 10,
+    marginTop: 2,
+    marginBottom: 18,
   },
   swatch: {
     width: 28,
     height: 28,
-  },
-  sheetFooter: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-    gap: 8,
-    marginTop: 18,
   },
 });

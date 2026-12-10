@@ -27,7 +27,7 @@ import {
 import { TRANSACTION_ACCOUNTS } from "@/data/db/types";
 import type { TransactionDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 import {
   formatMinorCurrency,
   formatTransactionDate,
@@ -107,7 +107,7 @@ export default function TransactionFormScreen() {
   const editingId = params.id ? Number(params.id) : null;
   const isFallback = params.mode === "fallback";
 
-  const { colors, isDark, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const insets = useSafeAreaInsets();
 
   const transactions = useTransactionStore((s) => s.transactions);
@@ -319,9 +319,7 @@ export default function TransactionFormScreen() {
                 borderRadius: radii.pill,
                 backgroundColor: accountMeta.isGpayTone
                   ? colors.gpayBg
-                  : isDark
-                    ? colors.pill
-                    : colors.surface,
+                  : colors.surface,
                 borderWidth: accountMeta.isGpayTone ? 0 : 1,
                 borderColor: colors.separator,
               },
@@ -350,24 +348,36 @@ export default function TransactionFormScreen() {
           style={[
             styles.inlineDrawer,
             {
-              backgroundColor: isDark ? colors.bg : colors.surface,
-              borderRadius: radii.xl,
+              backgroundColor: colors.surface,
+              borderRadius: radii.md,
             },
           ]}
         >
           <View style={styles.chipWrap}>
-            {TRANSACTION_ACCOUNTS.map((src) => (
-              <PillButton
-                key={src}
-                label={src}
-                variant={src === account ? "primary" : "card"}
-                size="sm"
-                onPress={() => {
-                  setAccount(src);
-                  setOpenDrawer(null);
-                }}
-              />
-            ))}
+            {TRANSACTION_ACCOUNTS.map((src) => {
+              const active = src === account;
+              return (
+                <PillButton
+                  key={src}
+                  label={src}
+                  variant={active ? "primary" : "card"}
+                  size="sm"
+                  style={
+                    active
+                      ? undefined
+                      : {
+                          backgroundColor: colors.card,
+                          borderWidth: 1,
+                          borderColor: colors.separator,
+                        }
+                  }
+                  onPress={() => {
+                    setAccount(src);
+                    setOpenDrawer(null);
+                  }}
+                />
+              );
+            })}
           </View>
         </View>
       ) : null}
@@ -385,7 +395,7 @@ export default function TransactionFormScreen() {
             styles.partyAvatar,
             {
               borderRadius: radii.pill,
-              backgroundColor: isDark ? colors.pill : colors.surface,
+              backgroundColor: colors.surface,
               borderWidth: 1,
               borderColor: colors.separator,
             },
@@ -444,7 +454,7 @@ export default function TransactionFormScreen() {
               style={[
                 styles.sheetHandle,
                 {
-                  backgroundColor: colors.separator,
+                  backgroundColor: colors.borderStrong,
                   borderRadius: radii.pill,
                 },
               ]}
@@ -456,10 +466,8 @@ export default function TransactionFormScreen() {
                 styles.closeBtn,
                 {
                   backgroundColor: pressed
-                    ? colors.separator
-                    : isDark
-                      ? colors.pill
-                      : colors.surface,
+                    ? colors.borderStrong
+                    : colors.surface,
                   borderColor: colors.separator,
                   borderRadius: radii.pill,
                 },
@@ -472,7 +480,7 @@ export default function TransactionFormScreen() {
               style={[
                 styles.typeToggle,
                 {
-                  backgroundColor: isDark ? colors.bg : colors.surface,
+                  backgroundColor: colors.surface,
                   borderRadius: radii.pill,
                 },
               ]}
@@ -531,11 +539,14 @@ export default function TransactionFormScreen() {
           >
             {isFallback && pendingFallback ? (
               <BorderedCard warning style={styles.fallbackCard}>
-                <Text
-                  style={[styles.fallbackTitle, { color: colors.warning }]}
-                >
-                  Shared image did not match GPay format
-                </Text>
+                <View style={styles.fallbackTitleRow}>
+                  <StatusDot size={7} tone="warning" />
+                  <Text
+                    style={[styles.fallbackTitle, { color: colors.warning }]}
+                  >
+                    Shared image did not match GPay format
+                  </Text>
+                </View>
                 <Text
                   style={[
                     styles.fallbackReason,
@@ -595,7 +606,8 @@ export default function TransactionFormScreen() {
               style={[
                 styles.transferCard,
                 {
-                  borderColor: colors.separator,
+                  borderColor: colors.borderStrong,
+                  borderRadius: radii.md,
                   backgroundColor: colors.card,
                 },
               ]}
@@ -672,8 +684,8 @@ export default function TransactionFormScreen() {
                   style={[
                     styles.inlineDrawer,
                     {
-                      backgroundColor: isDark ? colors.bg : colors.surface,
-                      borderRadius: radii.xl,
+                      backgroundColor: colors.surface,
+                      borderRadius: radii.md,
                     },
                   ]}
                 >
@@ -684,6 +696,15 @@ export default function TransactionFormScreen() {
                         selectedCategoryId === null ? "primary" : "card"
                       }
                       size="sm"
+                      style={
+                        selectedCategoryId === null
+                          ? undefined
+                          : {
+                              backgroundColor: colors.card,
+                              borderWidth: 1,
+                              borderColor: colors.separator,
+                            }
+                      }
                       leadingDotColor={
                         selectedCategoryId === null ? undefined : colors.warning
                       }
@@ -700,6 +721,15 @@ export default function TransactionFormScreen() {
                           label={cat.name}
                           variant={active ? "primary" : "card"}
                           size="sm"
+                          style={
+                            active
+                              ? undefined
+                              : {
+                                  backgroundColor: colors.card,
+                                  borderWidth: 1,
+                                  borderColor: colors.separator,
+                                }
+                          }
                           leadingDotColor={
                             active ? undefined : (cat.color ?? undefined)
                           }
@@ -794,8 +824,8 @@ export default function TransactionFormScreen() {
                   style={[
                     styles.inlineDrawer,
                     {
-                      backgroundColor: isDark ? colors.bg : colors.surface,
-                      borderRadius: radii.xl,
+                      backgroundColor: colors.surface,
+                      borderRadius: radii.md,
                     },
                   ]}
                 >
@@ -804,12 +834,22 @@ export default function TransactionFormScreen() {
                       label="Now"
                       variant="card"
                       size="sm"
+                      style={{
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor: colors.separator,
+                      }}
                       onPress={() => applyTimestamp(Date.now())}
                     />
                     <PillButton
                       label="Yesterday"
                       variant="card"
                       size="sm"
+                      style={{
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor: colors.separator,
+                      }}
                       onPress={() =>
                         applyTimestamp(Date.now() - 24 * 60 * 60 * 1000)
                       }
@@ -818,6 +858,11 @@ export default function TransactionFormScreen() {
                       label="-1 hr"
                       variant="card"
                       size="sm"
+                      style={{
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor: colors.separator,
+                      }}
                       onPress={() =>
                         applyTimestamp(occurredAt - 60 * 60 * 1000)
                       }
@@ -826,6 +871,11 @@ export default function TransactionFormScreen() {
                       label="-1 day"
                       variant="card"
                       size="sm"
+                      style={{
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor: colors.separator,
+                      }}
                       onPress={() =>
                         applyTimestamp(occurredAt - 24 * 60 * 60 * 1000)
                       }
@@ -922,7 +972,7 @@ export default function TransactionFormScreen() {
             {isEditMode ? (
               <PillButton
                 label="Delete Transaction"
-                variant="danger"
+                variant="dangerText"
                 size="md"
                 fullWidth
                 onPress={handleDelete}
@@ -995,18 +1045,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
   },
   typeBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12,
-    fontWeight: "600",
   },
   fallbackCard: {
     gap: 6,
     marginBottom: 10,
   },
+  fallbackTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
   fallbackTitle: {
-    fontSize: 13,
-    fontWeight: "600",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12.5,
   },
   fallbackReason: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
   },
   fallbackImage: {
@@ -1026,20 +1082,20 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   amountText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 38,
-    fontWeight: "600",
     letterSpacing: -1.3,
     lineHeight: 44,
     fontVariant: ["tabular-nums"],
   },
   amountHint: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 11,
     marginTop: 2,
   },
   transferCard: {
     borderWidth: 1,
     borderStyle: "dashed",
-    borderRadius: 16,
     paddingVertical: 4,
     paddingHorizontal: 14,
     marginBottom: 10,
@@ -1055,6 +1111,7 @@ const styles = StyleSheet.create({
     height: 1,
   },
   transferLabel: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 13,
     flexShrink: 0,
   },
@@ -1073,12 +1130,12 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   partyAvatarText: {
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 11,
-    fontWeight: "700",
   },
   partyName: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14,
-    fontWeight: "600",
   },
   partyInputWrap: {
     flex: 1,
@@ -1089,16 +1146,16 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   readonlyParty: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14,
-    fontWeight: "600",
     textAlign: "right",
     flexShrink: 1,
   },
   inlineTextInput: {
     flex: 1,
     minWidth: 0,
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14,
-    fontWeight: "600",
     textAlign: "right",
     paddingVertical: 6,
   },
@@ -1115,6 +1172,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   detailKey: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 13,
     flexShrink: 0,
   },
@@ -1127,8 +1185,8 @@ const styles = StyleSheet.create({
     marginRight: -8,
   },
   detailValText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14,
-    fontWeight: "600",
   },
   tabular: {
     fontVariant: ["tabular-nums"],
@@ -1155,6 +1213,7 @@ const styles = StyleSheet.create({
   },
   rememberMiniText: {
     flex: 1,
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
   },
   dtInputsRow: {
@@ -1168,15 +1227,17 @@ const styles = StyleSheet.create({
     height: 36,
     borderWidth: 1,
     paddingHorizontal: 8,
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
   },
   dtHint: {
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 11,
     marginTop: 6,
   },
   errorText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 13,
-    fontWeight: "600",
     marginBottom: 4,
   },
   confirmBtn: {
