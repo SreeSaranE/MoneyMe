@@ -1,5 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  AccessibilityInfo,
   Animated,
   Modal,
   PanResponder,
@@ -17,11 +27,15 @@ const HOUR_VALUES = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
 const MINUTE_VALUES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55] as const;
 
 const DIAL_SIZE = 216;
-const DIAL_CENTER = DIAL_SIZE / 2;
+const DIAL_BORDER = 1;
+const DIAL_CENTER = (DIAL_SIZE - DIAL_BORDER * 2) / 2;
 const DIAL_RADIUS = 80;
 const KNOB_SIZE = 32;
 const HAND_WRAP_SIZE = (DIAL_RADIUS + KNOB_SIZE / 2) * 2;
 const DEAD_CENTER_RADIUS = 6;
+const AMPM_BTN_WIDTH = 36;
+const AMPM_GAP = 2;
+const AMPM_PADDING = 3;
 
 type ClockMode = "hour" | "minute";
 
@@ -37,6 +51,282 @@ function getClockwiseDeg(dx: number, dy: number): number {
   return ((rad * 180) / Math.PI + 90 + 360) % 360;
 }
 
+function getInitialClockDeg(epochMs: number, mode: ClockMode): number {
+  const d = new Date(epochMs);
+  if (mode === "hour") {
+    const h12 = d.getHours() % 12 || 12;
+    return (h12 % 12) * 30;
+  }
+  return d.getMinutes() * 6;
+}
+
+function shortestDelta(fromDeg: number, toDeg: number): number {
+  return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
+}
+
+interface TimeReadoutHandle {
+  setLiveTime: (hours12: number, minutes: number, shouldPop: boolean) => void;
+}
+
+const TimeReadoutDigits = memo(
+  forwardRef<
+    TimeReadoutHandle,
+    {
+      hours12: number;
+      minutes: number;
+      clockMode: ClockMode;
+      reduceMotion: boolean;
+      onSelectMode: (mode: ClockMode) => void;
+    }
+  >(function TimeReadoutDigits(
+    { hours12, minutes, clockMode, reduceMotion, onSelectMode },
+    ref
+  ) {
+    const { colors, radii } = useTheme();
+    const [liveHours12, setLiveHours12] = useState(hours12);
+    const [liveMinutes, setLiveMinutes] = useState(minutes);
+
+    const hourPopAnim = useRef(new Animated.Value(1)).current;
+    const minutePopAnim = useRef(new Animated.Value(1)).current;
+    const reduceMotionRef = useRef(reduceMotion);
+    reduceMotionRef.current = reduceMotion;
+
+    const liveHoursRef = useRef(hours12);
+    const liveMinutesRef = useRef(minutes);
+
+    useEffect(() => {
+      liveHoursRef.current = hours12;
+      setLiveHours12(hours12);
+    }, [hours12]);
+
+    useEffect(() => {
+      liveMinutesRef.current = minutes;
+      setLiveMinutes(minutes);
+    }, [minutes]);
+
+    const triggerPop = useCallback((anim: Animated.Value) => {
+      if (reduceMotionRef.current) {
+        return;
+      }
+      anim.setValue(1.08);
+      Animated.spring(anim, {
+        toValue: 1,
+        stiffness: 420,
+        damping: 22,
+        useNativeDriver: true,
+      }).start();
+    }, []);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        setLiveTime(nextHours12: number, nextMinutes: number, shouldPop: boolean) {
+          if (nextHours12 !== liveHoursRef.current) {
+            liveHoursRef.current = nextHours12;
+            setLiveHours12(nextHours12);
+            if (shouldPop) {
+              triggerPop(hourPopAnim);
+            }
+          }
+          if (nextMinutes !== liveMinutesRef.current) {
+            liveMinutesRef.current = nextMinutes;
+            setLiveMinutes(nextMinutes);
+            if (shouldPop) {
+              triggerPop(minutePopAnim);
+            }
+          }
+        },
+      }),
+      [hourPopAnim, minutePopAnim, triggerPop]
+    );
+
+    return (
+      <>
+        <Pressable
+          onPress={() => onSelectMode("hour")}
+          accessibilityRole="button"
+          accessibilityLabel="Select hour"
+          accessibilityState={{ selected: clockMode === "hour" }}
+          style={[
+            styles.timeBox,
+            {
+              backgroundColor:
+                clockMode === "hour" ? colors.accentSoft : colors.surface,
+              borderColor:
+                clockMode === "hour" ? colors.accent : colors.separator,
+              borderRadius: radii.md,
+            },
+          ]}
+        >
+          <Animated.Text
+            style={[
+              styles.timeBoxText,
+              {
+                color: clockMode === "hour" ? colors.accent : colors.text,
+                transform: [{ scale: hourPopAnim }],
+              },
+            ]}
+          >
+            {String(liveHours12).padStart(2, "0")}
+          </Animated.Text>
+        </Pressable>
+
+        <Text style={[styles.timeColon, { color: colors.textTertiary }]}>
+          :
+        </Text>
+
+        <Pressable
+          onPress={() => onSelectMode("minute")}
+          accessibilityRole="button"
+          accessibilityLabel="Select minute"
+          accessibilityState={{ selected: clockMode === "minute" }}
+          style={[
+            styles.timeBox,
+            {
+              backgroundColor:
+                clockMode === "minute" ? colors.accentSoft : colors.surface,
+              borderColor:
+                clockMode === "minute" ? colors.accent : colors.separator,
+              borderRadius: radii.md,
+            },
+          ]}
+        >
+          <Animated.Text
+            style={[
+              styles.timeBoxText,
+              {
+                color: clockMode === "minute" ? colors.accent : colors.text,
+                transform: [{ scale: minutePopAnim }],
+              },
+            ]}
+          >
+            {String(liveMinutes).padStart(2, "0")}
+          </Animated.Text>
+        </Pressable>
+      </>
+    );
+  })
+);
+
+interface DialNumbersHandle {
+  setActiveValue: (val: number) => void;
+}
+
+const ClockDialNumbers = memo(
+  forwardRef<
+    DialNumbersHandle,
+    {
+      clockMode: ClockMode;
+      activeDialValue: number;
+      dialOpacityAnim: Animated.Value;
+      dialScaleAnim: Animated.Value;
+    }
+  >(function ClockDialNumbers(
+    { clockMode, activeDialValue, dialOpacityAnim, dialScaleAnim },
+    ref
+  ) {
+    const { colors } = useTheme();
+    const [activeVal, setActiveVal] = useState(activeDialValue);
+    const activeValRef = useRef(activeDialValue);
+
+    useEffect(() => {
+      activeValRef.current = activeDialValue;
+      setActiveVal(activeDialValue);
+    }, [activeDialValue]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        setActiveValue(val: number) {
+          if (val !== activeValRef.current) {
+            activeValRef.current = val;
+            setActiveVal(val);
+          }
+        },
+      }),
+      []
+    );
+
+    const dialValues = clockMode === "hour" ? HOUR_VALUES : MINUTE_VALUES;
+
+    return (
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          StyleSheet.absoluteFill,
+          {
+            opacity: dialOpacityAnim,
+            transform: [{ scale: dialScaleAnim }],
+          },
+        ]}
+      >
+        {dialValues.map((val, idx) => {
+          const rad = ((idx * 30 - 90) * Math.PI) / 180;
+          const x = DIAL_CENTER + Math.cos(rad) * DIAL_RADIUS;
+          const y = DIAL_CENTER + Math.sin(rad) * DIAL_RADIUS;
+          const active = val === activeVal;
+          const label =
+            clockMode === "minute" ? String(val).padStart(2, "0") : String(val);
+
+          return (
+            <View
+              key={val}
+              pointerEvents="none"
+              style={[
+                styles.clockNumWrap,
+                { left: x - KNOB_SIZE / 2, top: y - KNOB_SIZE / 2 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.clockNumText,
+                  { color: active ? "#FFFFFF" : colors.text },
+                ]}
+              >
+                {label}
+              </Text>
+            </View>
+          );
+        })}
+      </Animated.View>
+    );
+  })
+);
+
+interface KnobDotHandle {
+  setVisible: (visible: boolean) => void;
+}
+
+const ClockKnobDot = memo(
+  forwardRef<KnobDotHandle, { initialVisible: boolean }>(function ClockKnobDot(
+    { initialVisible },
+    ref
+  ) {
+    const [visible, setVisible] = useState(initialVisible);
+    const visibleRef = useRef(initialVisible);
+
+    useEffect(() => {
+      visibleRef.current = initialVisible;
+      setVisible(initialVisible);
+    }, [initialVisible]);
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        setVisible(next: boolean) {
+          if (next !== visibleRef.current) {
+            visibleRef.current = next;
+            setVisible(next);
+          }
+        },
+      }),
+      []
+    );
+
+    return visible ? <View style={styles.clockKnobDot} /> : null;
+  })
+);
+
 export function DateTimePickerModal({
   visible,
   initialEpochMs,
@@ -48,21 +338,178 @@ export function DateTimePickerModal({
 
   const [draftMs, setDraftMs] = useState(initialEpochMs);
   const [clockMode, setClockMode] = useState<ClockMode>("hour");
+  const [reduceMotion, setReduceMotion] = useState(false);
+
+  const initialHourDeg = getInitialClockDeg(initialEpochMs, "hour");
+  const initialIsPm = new Date(initialEpochMs).getHours() >= 12;
 
   const draftMsRef = useRef(draftMs);
   const clockModeRef = useRef(clockMode);
+  const reduceMotionRef = useRef(reduceMotion);
   const touchStartRef = useRef({ x: DIAL_CENTER, y: DIAL_CENTER });
-  const angleAnim = useRef(new Animated.Value(0)).current;
+  const isDraggingRef = useRef(false);
+  const didTouchDialRef = useRef(false);
+  const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentAngleRef = useRef(initialHourDeg);
+  const targetDragAngleRef = useRef(initialHourDeg);
+  const dragRafRef = useRef<number | null>(null);
+  const lastRafTimeRef = useRef<number>(0);
+
+  const timeReadoutRef = useRef<TimeReadoutHandle>(null);
+  const dialNumbersRef = useRef<DialNumbersHandle>(null);
+  const knobDotRef = useRef<KnobDotHandle>(null);
+
+  const angleAnim = useRef(new Animated.Value(initialHourDeg)).current;
+  const knobScaleAnim = useRef(new Animated.Value(1)).current;
+  const dialOpacityAnim = useRef(new Animated.Value(1)).current;
+  const dialScaleAnim = useRef(new Animated.Value(1)).current;
+  const ampmAnim = useRef(
+    new Animated.Value(initialIsPm ? AMPM_BTN_WIDTH + AMPM_GAP : 0)
+  ).current;
+
+  const prevModeRef = useRef<ClockMode>("hour");
+  const suppressEffectsRef = useRef(false);
 
   draftMsRef.current = draftMs;
   clockModeRef.current = clockMode;
+  reduceMotionRef.current = reduceMotion;
+
+  useEffect(() => {
+    let mounted = true;
+    AccessibilityInfo.isReduceMotionEnabled()
+      .then((enabled) => {
+        if (mounted) {
+          setReduceMotion(enabled);
+          reduceMotionRef.current = enabled;
+        }
+      })
+      .catch(() => {});
+    const sub = AccessibilityInfo.addEventListener(
+      "reduceMotionChanged",
+      (enabled) => {
+        setReduceMotion(enabled);
+        reduceMotionRef.current = enabled;
+      }
+    );
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
+  }, []);
+
+  const clearAutoAdvanceTimer = useCallback(() => {
+    if (autoAdvanceTimerRef.current !== null) {
+      clearTimeout(autoAdvanceTimerRef.current);
+      autoAdvanceTimerRef.current = null;
+    }
+  }, []);
+
+  const stopDragLoop = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+  }, []);
+
+  const startDragLoop = useCallback(() => {
+    if (dragRafRef.current !== null) {
+      return;
+    }
+    lastRafTimeRef.current = Date.now();
+
+    const tick = () => {
+      if (!isDraggingRef.current) {
+        dragRafRef.current = null;
+        return;
+      }
+      const now = Date.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastRafTimeRef.current) / 1000));
+      lastRafTimeRef.current = now;
+
+      const alpha = reduceMotionRef.current ? 1 : 1 - Math.exp(-26 * dt);
+      const nextAngle =
+        currentAngleRef.current +
+        (targetDragAngleRef.current - currentAngleRef.current) * alpha;
+
+      currentAngleRef.current = nextAngle;
+      angleAnim.setValue(nextAngle);
+
+      dragRafRef.current = requestAnimationFrame(tick);
+    };
+
+    dragRafRef.current = requestAnimationFrame(tick);
+  }, [angleAnim]);
+
+  useEffect(() => {
+    return () => {
+      clearAutoAdvanceTimer();
+      stopDragLoop();
+    };
+  }, [clearAutoAdvanceTimer, stopDragLoop]);
+
+  const animateHandTo = useCallback(
+    (
+      targetModDeg: number,
+      mode: "spring" | "immediate",
+      springConfig?: { stiffness: number; damping: number; mass: number }
+    ) => {
+      const nextUnwrapped =
+        currentAngleRef.current +
+        shortestDelta(currentAngleRef.current, targetModDeg);
+      currentAngleRef.current = nextUnwrapped;
+      angleAnim.stopAnimation();
+
+      if (mode === "immediate" || reduceMotionRef.current) {
+        angleAnim.setValue(nextUnwrapped);
+        return;
+      }
+
+      Animated.spring(angleAnim, {
+        toValue: nextUnwrapped,
+        stiffness: springConfig?.stiffness ?? 260,
+        damping: springConfig?.damping ?? 24,
+        mass: springConfig?.mass ?? 0.9,
+        useNativeDriver: true,
+      }).start();
+    },
+    [angleAnim]
+  );
 
   useEffect(() => {
     if (visible) {
+      clearAutoAdvanceTimer();
+      stopDragLoop();
+      isDraggingRef.current = false;
+      didTouchDialRef.current = false;
+      suppressEffectsRef.current = true;
+
+      const resetDate = new Date(initialEpochMs);
+      prevModeRef.current = "hour";
+
       setDraftMs(initialEpochMs);
+      draftMsRef.current = initialEpochMs;
       setClockMode("hour");
+      knobScaleAnim.setValue(1);
+      dialOpacityAnim.setValue(1);
+      dialScaleAnim.setValue(1);
+      ampmAnim.setValue(
+        resetDate.getHours() >= 12 ? AMPM_BTN_WIDTH + AMPM_GAP : 0
+      );
+      const initDeg = getInitialClockDeg(initialEpochMs, "hour");
+      targetDragAngleRef.current = initDeg;
+      animateHandTo(initDeg, "immediate");
     }
-  }, [visible, initialEpochMs]);
+  }, [
+    visible,
+    initialEpochMs,
+    clearAutoAdvanceTimer,
+    stopDragLoop,
+    animateHandTo,
+    knobScaleAnim,
+    dialOpacityAnim,
+    dialScaleAnim,
+    ampmAnim,
+  ]);
 
   const draftDate = useMemo(() => new Date(draftMs), [draftMs]);
   const hours24 = draftDate.getHours();
@@ -74,19 +521,72 @@ export function DateTimePickerModal({
     clockMode === "hour" ? (hours12 % 12) * 30 : minutes * 6;
 
   useEffect(() => {
-    angleAnim.setValue(targetClockDeg);
-  }, [targetClockDeg, angleAnim]);
+    if (suppressEffectsRef.current) {
+      suppressEffectsRef.current = false;
+      return;
+    }
+    if (!isDraggingRef.current) {
+      animateHandTo(targetClockDeg, "spring");
+    }
+  }, [targetClockDeg, animateHandTo]);
+
+  useEffect(() => {
+    if (prevModeRef.current === clockMode) {
+      return;
+    }
+    prevModeRef.current = clockMode;
+
+    if (reduceMotionRef.current) {
+      dialOpacityAnim.setValue(1);
+      dialScaleAnim.setValue(1);
+      return;
+    }
+
+    dialOpacityAnim.setValue(0);
+    dialScaleAnim.setValue(clockMode === "minute" ? 0.92 : 1.08);
+    Animated.parallel([
+      Animated.timing(dialOpacityAnim, {
+        toValue: 1,
+        duration: 180,
+        useNativeDriver: true,
+      }),
+      Animated.spring(dialScaleAnim, {
+        toValue: 1,
+        stiffness: 300,
+        damping: 24,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [clockMode, dialOpacityAnim, dialScaleAnim]);
+
+  useEffect(() => {
+    const targetX = isPm ? AMPM_BTN_WIDTH + AMPM_GAP : 0;
+    if (reduceMotionRef.current) {
+      ampmAnim.setValue(targetX);
+      return;
+    }
+    Animated.spring(ampmAnim, {
+      toValue: targetX,
+      stiffness: 340,
+      damping: 26,
+      mass: 0.85,
+      useNativeDriver: true,
+    }).start();
+  }, [isPm, ampmAnim]);
 
   const handleToggleAmPm = (nextPm: boolean) => {
     if (nextPm === isPm) {
       return;
     }
-    const next = new Date(draftMs);
-    next.setHours(nextPm ? hours24 + 12 : hours24 - 12);
-    setDraftMs(next.getTime());
+    const next = new Date(draftMsRef.current);
+    const curHours24 = next.getHours();
+    next.setHours(nextPm ? curHours24 + 12 : curHours24 - 12);
+    const nextMs = next.getTime();
+    draftMsRef.current = nextMs;
+    setDraftMs(nextMs);
   };
 
-  const updateTimeFromPoint = (x: number, y: number) => {
+  const applyDragPoint = useCallback((x: number, y: number) => {
     const dx = x - DIAL_CENTER;
     const dy = y - DIAL_CENTER;
     if (Math.hypot(dx, dy) < DEAD_CENTER_RADIUS) {
@@ -94,33 +594,93 @@ export function DateTimePickerModal({
     }
 
     const deg = getClockwiseDeg(dx, dy);
+    targetDragAngleRef.current += shortestDelta(targetDragAngleRef.current, deg);
+
     const current = new Date(draftMsRef.current);
 
     if (clockModeRef.current === "hour") {
       const snappedHour12 = Math.round(deg / 30) % 12 || 12;
       const curPm = current.getHours() >= 12;
       const nextHour24 = (snappedHour12 % 12) + (curPm ? 12 : 0);
-      angleAnim.setValue((snappedHour12 % 12) * 30);
 
       if (nextHour24 !== current.getHours()) {
         current.setHours(nextHour24);
         const nextMs = current.getTime();
         draftMsRef.current = nextMs;
-        setDraftMs(nextMs);
+        timeReadoutRef.current?.setLiveTime(
+          snappedHour12,
+          current.getMinutes(),
+          true
+        );
+        dialNumbersRef.current?.setActiveValue(snappedHour12);
       }
       return;
     }
 
     const snappedMinute = Math.round(deg / 6) % 60;
-    angleAnim.setValue(snappedMinute * 6);
-
     if (snappedMinute !== current.getMinutes()) {
       current.setMinutes(snappedMinute);
       const nextMs = current.getTime();
       draftMsRef.current = nextMs;
-      setDraftMs(nextMs);
+      const h12 = current.getHours() % 12 || 12;
+      timeReadoutRef.current?.setLiveTime(h12, snappedMinute, false);
+      dialNumbersRef.current?.setActiveValue(
+        snappedMinute % 5 === 0 ? snappedMinute : -1
+      );
+      knobDotRef.current?.setVisible(snappedMinute % 5 !== 0);
     }
-  };
+  }, []);
+
+  const applyDragPointRef = useRef(applyDragPoint);
+  applyDragPointRef.current = applyDragPoint;
+
+  const finishGesture = useCallback(
+    (isRelease: boolean) => {
+      isDraggingRef.current = false;
+      stopDragLoop();
+
+      if (reduceMotionRef.current) {
+        knobScaleAnim.setValue(1);
+      } else {
+        Animated.spring(knobScaleAnim, {
+          toValue: 1,
+          stiffness: 360,
+          damping: 24,
+          useNativeDriver: true,
+        }).start();
+      }
+
+      if (didTouchDialRef.current) {
+        setDraftMs(draftMsRef.current);
+
+        const snappedDeg = getInitialClockDeg(
+          draftMsRef.current,
+          clockModeRef.current
+        );
+        animateHandTo(snappedDeg, "spring", {
+          stiffness: 320,
+          damping: 24,
+          mass: 0.85,
+        });
+
+        if (isRelease && clockModeRef.current === "hour") {
+          if (reduceMotionRef.current) {
+            setClockMode("minute");
+          } else {
+            clearAutoAdvanceTimer();
+            autoAdvanceTimerRef.current = setTimeout(() => {
+              autoAdvanceTimerRef.current = null;
+              setClockMode("minute");
+            }, 150);
+          }
+        }
+      }
+    },
+    [animateHandTo, clearAutoAdvanceTimer, knobScaleAnim, stopDragLoop]
+  );
+
+  const finishGestureRef = useRef(finishGesture);
+  finishGestureRef.current = finishGesture;
 
   const dialPanResponder = useRef(
     PanResponder.create({
@@ -131,28 +691,80 @@ export function DateTimePickerModal({
       onPanResponderTerminationRequest: () => false,
       onShouldBlockNativeResponder: () => true,
       onPanResponderGrant: (e) => {
+        clearAutoAdvanceTimer();
+        stopDragLoop();
         const { locationX, locationY } = e.nativeEvent;
         touchStartRef.current = { x: locationX, y: locationY };
-        updateTimeFromPoint(locationX, locationY);
+
+        const dx = locationX - DIAL_CENTER;
+        const dy = locationY - DIAL_CENTER;
+        if (Math.hypot(dx, dy) < DEAD_CENTER_RADIUS) {
+          didTouchDialRef.current = false;
+          isDraggingRef.current = false;
+          return;
+        }
+
+        angleAnim.stopAnimation();
+        didTouchDialRef.current = true;
+        isDraggingRef.current = true;
+
+        const deg = getClockwiseDeg(dx, dy);
+        targetDragAngleRef.current =
+          currentAngleRef.current + shortestDelta(currentAngleRef.current, deg);
+
+        if (!reduceMotionRef.current) {
+          Animated.spring(knobScaleAnim, {
+            toValue: 1.12,
+            stiffness: 400,
+            damping: 24,
+            useNativeDriver: true,
+          }).start();
+        }
+
+        applyDragPointRef.current(locationX, locationY);
+        startDragLoop();
       },
       onPanResponderMove: (_, gesture) => {
-        updateTimeFromPoint(
-          touchStartRef.current.x + gesture.dx,
-          touchStartRef.current.y + gesture.dy
-        );
+        const x = touchStartRef.current.x + gesture.dx;
+        const y = touchStartRef.current.y + gesture.dy;
+
+        if (!didTouchDialRef.current) {
+          const dx = x - DIAL_CENTER;
+          const dy = y - DIAL_CENTER;
+          if (Math.hypot(dx, dy) < DEAD_CENTER_RADIUS) {
+            return;
+          }
+          angleAnim.stopAnimation();
+          didTouchDialRef.current = true;
+          isDraggingRef.current = true;
+
+          const deg = getClockwiseDeg(dx, dy);
+          targetDragAngleRef.current =
+            currentAngleRef.current +
+            shortestDelta(currentAngleRef.current, deg);
+
+          if (!reduceMotionRef.current) {
+            Animated.spring(knobScaleAnim, {
+              toValue: 1.12,
+              stiffness: 400,
+              damping: 24,
+              useNativeDriver: true,
+            }).start();
+          }
+          startDragLoop();
+        }
+
+        applyDragPointRef.current(x, y);
       },
       onPanResponderRelease: () => {
-        if (clockModeRef.current === "hour") {
-          setClockMode("minute");
-        }
+        finishGestureRef.current(true);
       },
       onPanResponderTerminate: () => {
-        // Keep the latest committed draftMs cleanly on interruption.
+        finishGestureRef.current(false);
       },
     })
   ).current;
 
-  const dialValues = clockMode === "hour" ? HOUR_VALUES : MINUTE_VALUES;
   const activeDialValue =
     clockMode === "hour"
       ? hours12
@@ -166,17 +778,37 @@ export function DateTimePickerModal({
     outputRange: ["-90deg", "270deg"],
   });
 
+  const handleSelectMode = useCallback(
+    (mode: ClockMode) => {
+      clearAutoAdvanceTimer();
+      setClockMode(mode);
+    },
+    [clearAutoAdvanceTimer]
+  );
+
+  const handleClose = () => {
+    clearAutoAdvanceTimer();
+    stopDragLoop();
+    onClose();
+  };
+
+  const handleDone = () => {
+    clearAutoAdvanceTimer();
+    stopDragLoop();
+    onApply(draftMsRef.current);
+  };
+
   return (
     <Modal
       visible={visible}
       transparent
       animationType="fade"
-      onRequestClose={onClose}
+      onRequestClose={handleClose}
     >
       <View style={styles.backdrop}>
         <Pressable
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
-          onPress={onClose}
+          onPress={handleClose}
           accessibilityLabel="Close date and time picker"
         />
         <View
@@ -207,69 +839,14 @@ export function DateTimePickerModal({
           >
             <View>
               <View style={styles.timeReadout}>
-                <Pressable
-                  onPress={() => setClockMode("hour")}
-                  style={[
-                    styles.timeBox,
-                    {
-                      backgroundColor:
-                        clockMode === "hour"
-                          ? colors.accentSoft
-                          : colors.surface,
-                      borderColor:
-                        clockMode === "hour" ? colors.accent : colors.separator,
-                      borderRadius: radii.md,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.timeBoxText,
-                      {
-                        color:
-                          clockMode === "hour" ? colors.accent : colors.text,
-                      },
-                    ]}
-                  >
-                    {String(hours12).padStart(2, "0")}
-                  </Text>
-                </Pressable>
-
-                <Text
-                  style={[styles.timeColon, { color: colors.textTertiary }]}
-                >
-                  :
-                </Text>
-
-                <Pressable
-                  onPress={() => setClockMode("minute")}
-                  style={[
-                    styles.timeBox,
-                    {
-                      backgroundColor:
-                        clockMode === "minute"
-                          ? colors.accentSoft
-                          : colors.surface,
-                      borderColor:
-                        clockMode === "minute"
-                          ? colors.accent
-                          : colors.separator,
-                      borderRadius: radii.md,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.timeBoxText,
-                      {
-                        color:
-                          clockMode === "minute" ? colors.accent : colors.text,
-                      },
-                    ]}
-                  >
-                    {String(minutes).padStart(2, "0")}
-                  </Text>
-                </Pressable>
+                <TimeReadoutDigits
+                  ref={timeReadoutRef}
+                  hours12={hours12}
+                  minutes={minutes}
+                  clockMode={clockMode}
+                  reduceMotion={reduceMotion}
+                  onSelectMode={handleSelectMode}
+                />
 
                 <View
                   style={[
@@ -280,14 +857,22 @@ export function DateTimePickerModal({
                     },
                   ]}
                 >
-                  <Pressable
-                    onPress={() => handleToggleAmPm(false)}
+                  <Animated.View
+                    pointerEvents="none"
                     style={[
-                      styles.ampmBtn,
+                      styles.ampmIndicator,
                       {
-                        backgroundColor: !isPm ? colors.text : "transparent",
+                        backgroundColor: colors.text,
+                        transform: [{ translateX: ampmAnim }],
                       },
                     ]}
+                  />
+                  <Pressable
+                    onPress={() => handleToggleAmPm(false)}
+                    accessibilityRole="button"
+                    accessibilityLabel="AM"
+                    accessibilityState={{ selected: !isPm }}
+                    style={styles.ampmBtn}
                   >
                     <Text
                       style={[
@@ -300,12 +885,10 @@ export function DateTimePickerModal({
                   </Pressable>
                   <Pressable
                     onPress={() => handleToggleAmPm(true)}
-                    style={[
-                      styles.ampmBtn,
-                      {
-                        backgroundColor: isPm ? colors.text : "transparent",
-                      },
-                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="PM"
+                    accessibilityState={{ selected: isPm }}
+                    style={styles.ampmBtn}
                   >
                     <Text
                       style={[
@@ -346,16 +929,20 @@ export function DateTimePickerModal({
                         { backgroundColor: colors.accent },
                       ]}
                     />
-                    <View
+                    <Animated.View
                       style={[
                         styles.clockKnob,
-                        { backgroundColor: colors.accent },
+                        {
+                          backgroundColor: colors.accent,
+                          transform: [{ scale: knobScaleAnim }],
+                        },
                       ]}
                     >
-                      {showMinuteSubDot ? (
-                        <View style={styles.clockKnobDot} />
-                      ) : null}
-                    </View>
+                      <ClockKnobDot
+                        ref={knobDotRef}
+                        initialVisible={showMinuteSubDot}
+                      />
+                    </Animated.View>
                   </View>
                 </Animated.View>
 
@@ -367,36 +954,13 @@ export function DateTimePickerModal({
                   ]}
                 />
 
-                {dialValues.map((val, idx) => {
-                  const rad = ((idx * 30 - 90) * Math.PI) / 180;
-                  const x = DIAL_CENTER + Math.cos(rad) * DIAL_RADIUS;
-                  const y = DIAL_CENTER + Math.sin(rad) * DIAL_RADIUS;
-                  const active = val === activeDialValue;
-                  const label =
-                    clockMode === "minute"
-                      ? String(val).padStart(2, "0")
-                      : String(val);
-
-                  return (
-                    <View
-                      key={val}
-                      pointerEvents="none"
-                      style={[
-                        styles.clockNumWrap,
-                        { left: x - 16, top: y - 16 },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.clockNumText,
-                          { color: active ? "#FFFFFF" : colors.text },
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                    </View>
-                  );
-                })}
+                <ClockDialNumbers
+                  ref={dialNumbersRef}
+                  clockMode={clockMode}
+                  activeDialValue={activeDialValue}
+                  dialOpacityAnim={dialOpacityAnim}
+                  dialScaleAnim={dialScaleAnim}
+                />
               </View>
             </View>
           </DateTimeScheduler>
@@ -408,14 +972,14 @@ export function DateTimePickerModal({
               label="Cancel"
               variant="secondary"
               size="md"
-              onPress={onClose}
+              onPress={handleClose}
               style={styles.cancelBtn}
             />
             <PillButton
               label="Done"
               variant="primary"
               size="lg"
-              onPress={() => onApply(draftMs)}
+              onPress={handleDone}
               style={styles.doneBtn}
             />
           </View>
@@ -471,14 +1035,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     borderWidth: 1,
     borderRadius: 10,
-    padding: 3,
-    gap: 2,
+    padding: AMPM_PADDING,
+    gap: AMPM_GAP,
     marginLeft: 6,
+    position: "relative",
+  },
+  ampmIndicator: {
+    position: "absolute",
+    top: AMPM_PADDING,
+    bottom: AMPM_PADDING,
+    left: AMPM_PADDING,
+    width: AMPM_BTN_WIDTH,
+    borderRadius: 7,
   },
   ampmBtn: {
+    width: AMPM_BTN_WIDTH,
     borderRadius: 7,
     paddingVertical: 5,
-    paddingHorizontal: 9,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -490,7 +1063,7 @@ const styles = StyleSheet.create({
     width: DIAL_SIZE,
     height: DIAL_SIZE,
     borderRadius: DIAL_SIZE / 2,
-    borderWidth: 1,
+    borderWidth: DIAL_BORDER,
     alignSelf: "center",
     position: "relative",
     marginBottom: 14,
@@ -541,8 +1114,8 @@ const styles = StyleSheet.create({
   },
   clockNumWrap: {
     position: "absolute",
-    width: 32,
-    height: 32,
+    width: KNOB_SIZE,
+    height: KNOB_SIZE,
     alignItems: "center",
     justifyContent: "center",
   },
