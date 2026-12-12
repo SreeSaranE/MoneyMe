@@ -199,9 +199,16 @@ export function formatShortTransactionDate(epochMs: number): string {
   return `${day} ${month}, ${hours12}:${minutes} ${meridiem}`;
 }
 
+function toValidDate(epochMs: number): Date {
+  if (!Number.isFinite(epochMs)) {
+    return new Date();
+  }
+  const date = new Date(epochMs);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
 export function getTimeOfDayGreeting(nowMs: number = Date.now()): string {
-  const safeMs = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const hour = new Date(safeMs).getHours();
+  const hour = toValidDate(nowMs).getHours();
   if (hour < 12) {
     return "Good morning";
   }

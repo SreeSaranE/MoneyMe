@@ -10,21 +10,49 @@ import type { ParseResult, ParsedTransaction, TransactionDirection } from "./typ
 type ParserStrategy = (candidate: string, rawTitle: string) => ParsedTransaction | null;
 
 const LEADING_EPOCH_PREFIX_REGEX = /^(?:\d{10}|\d{13})\s*-/;
-const PATH_EPOCH_SEGMENT_REGEX = /(?:^|[\\/:])((?:\d{10}|\d{13})\s*-[\s\S]*)$/;
+const PATH_EPOCH_BOUNDARY_REGEX = /(^|[\\/:])(?=(?:\d{10}|\d{13})\s*-)/g;
+const REAL_PATH_OR_URI_REGEX = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/|\\|[a-z]:[\\/])/i;
 const GPAY_PREFIX_V1_REGEX =
   /^(\d{10}|\d{13})\s*-\s*(?:(?:₹|rs\.?|inr)\s*)?([\d,]+(?:\.\d{1,2})?)\s+(To|From)\s+([\s\S]+)$/i;
 const TRAILING_EXT_REGEX = /\.(?:png|jpe?g|webp|heic|pdf)$/i;
 const TRAILING_PARENS_DIGITS_REGEX = /\(\d+\)$/;
 const GPAY_SUFFIX_TEXT = "on google pay";
 
-function safeDecodePercentEncoding(input: string): string {
-  return input.replace(/(?:%[0-9A-Fa-f]{2})+/g, (encoded) => {
-    try {
-      return decodeURIComponent(encoded);
-    } catch {
+function decodeUtf8TokenRun(encoded: string): string {
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    const tokens = encoded.match(/%[0-9A-Fa-f]{2}/g);
+    if (!tokens) {
       return encoded;
     }
-  });
+    let out = "";
+    let i = 0;
+    while (i < tokens.length) {
+      let decodedChunk: string | null = null;
+      const maxLen = Math.min(4, tokens.length - i);
+      for (let len = maxLen; len >= 1; len -= 1) {
+        const slice = tokens.slice(i, i + len).join("");
+        try {
+          decodedChunk = decodeURIComponent(slice);
+          out += decodedChunk;
+          i += len;
+          break;
+        } catch {
+          // Try a shorter UTF-8 byte sequence.
+        }
+      }
+      if (decodedChunk === null) {
+        out += tokens[i];
+        i += 1;
+      }
+    }
+    return out;
+  }
+}
+
+function safeDecodePercentEncoding(input: string): string {
+  return input.replace(/(?:%[0-9A-Fa-f]{2})+/g, decodeUtf8TokenRun);
 }
 
 function sanitizeTitleCandidate(rawTitle: string): string {
@@ -36,17 +64,39 @@ function sanitizeTitleCandidate(rawTitle: string): string {
     return decoded;
   }
 
-  const epochSegment = PATH_EPOCH_SEGMENT_REGEX.exec(decoded);
-  if (epochSegment) {
-    return epochSegment[1].trim();
+  const candidateStarts: number[] = [];
+  PATH_EPOCH_BOUNDARY_REGEX.lastIndex = 0;
+  let boundaryMatch: RegExpExecArray | null;
+  while ((boundaryMatch = PATH_EPOCH_BOUNDARY_REGEX.exec(decoded)) !== null) {
+    candidateStarts.push(boundaryMatch.index + boundaryMatch[1].length);
+    if (boundaryMatch[0].length === 0) {
+      PATH_EPOCH_BOUNDARY_REGEX.lastIndex += 1;
+    }
   }
 
-  // Strip any leading directory path if a generic file path was supplied.
-  const lastSlash = Math.max(
-    decoded.lastIndexOf("/"),
-    decoded.lastIndexOf("\\")
-  );
-  return (lastSlash >= 0 ? decoded.slice(lastSlash + 1) : decoded).trim();
+  let rightmostEpochSegment: string | null = null;
+  for (let i = candidateStarts.length - 1; i >= 0; i -= 1) {
+    const segment = decoded.slice(candidateStarts[i]).trim();
+    if (rightmostEpochSegment === null) {
+      rightmostEpochSegment = segment;
+    }
+    if (GPAY_PREFIX_V1_REGEX.test(segment)) {
+      return segment;
+    }
+  }
+  if (rightmostEpochSegment !== null) {
+    return rightmostEpochSegment;
+  }
+
+  if (REAL_PATH_OR_URI_REGEX.test(decoded)) {
+    const lastSlash = Math.max(
+      decoded.lastIndexOf("/"),
+      decoded.lastIndexOf("\\")
+    );
+    return (lastSlash >= 0 ? decoded.slice(lastSlash + 1) : decoded).trim();
+  }
+
+  return decoded;
 }
 
 function stripTrailingCopySuffixes(input: string): {

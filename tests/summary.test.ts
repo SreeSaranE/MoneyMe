@@ -305,6 +305,17 @@ describe("monthly and category spending summaries", () => {
         sections.map((s) => s.key),
         ["2027-01", "2026-12"]
       );
+
+      // Finite out-of-Date-range nowMs falls back safely to current valid Date.
+      const outOfRangeMonths = getAvailableMonths([], 1e20);
+      assert.equal(outOfRangeMonths.length, 1);
+      assert.ok(/^\d{4}-\d{2}$/.test(outOfRangeMonths[0].key));
+
+      const outOfRange7Day = computeLast7DaysSpend([], 1e20);
+      assert.equal(outOfRange7Day.days.length, 7);
+      assert.ok(
+        outOfRange7Day.days.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.dateKey))
+      );
     } finally {
       close();
     }

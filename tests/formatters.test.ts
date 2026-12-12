@@ -91,5 +91,10 @@ describe("formatters", () => {
         getTimeOfDayGreeting(Number.NaN)
       )
     );
+    assert.ok(
+      ["Good morning", "Good afternoon", "Good evening"].includes(
+        getTimeOfDayGreeting(1e20)
+      )
+    );
   });
 });

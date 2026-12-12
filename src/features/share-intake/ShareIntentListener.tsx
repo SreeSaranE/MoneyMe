@@ -41,13 +41,13 @@ export function ShareIntentListener() {
 
       const route = response.notification.request.content.data?.route;
       if (route === "/categories?tab=rules" || route === "/categorize") {
+        router.navigate({ pathname: "/categories", params: { tab: "rules" } });
         handledNotificationRef.current = dedupeKey;
         try {
           Notifications.clearLastNotificationResponse();
         } catch {
           // Ignore if unsupported on platform.
         }
-        router.navigate({ pathname: "/categories", params: { tab: "rules" } });
       }
     };
 

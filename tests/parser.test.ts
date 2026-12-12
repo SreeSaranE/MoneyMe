@@ -200,6 +200,20 @@ describe("parseGPayTitle", () => {
     assert.equal(shopWithNumber.ok, true);
     if (!shopWithNumber.ok) return;
     assert.equal(shopWithNumber.data.recipientDisplayName, "Shop (2)");
+
+    const epochAncestorDir = parseGPayTitle(
+      "/storage/emulated/0/1700000000-exports/1796369482 - 10.00 To M/S K M STORES on Google Pay.png"
+    );
+    assert.equal(epochAncestorDir.ok, true);
+    if (!epochAncestorDir.ok) return;
+    assert.equal(epochAncestorDir.data.recipientDisplayName, "M/S K M STORES");
+
+    const adjacentInvalidPct = parseGPayTitle(
+      "1796369482%20-%2010.00%20To%2050%AF%20Store%20on%20Google%20Pay.png"
+    );
+    assert.equal(adjacentInvalidPct.ok, true);
+    if (!adjacentInvalidPct.ok) return;
+    assert.equal(adjacentInvalidPct.data.recipientDisplayName, "50%AF Store");
   });
 
   it("rejects adversarial whitespace inputs in linear time without backtracking", () => {

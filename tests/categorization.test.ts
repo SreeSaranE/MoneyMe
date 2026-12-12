@@ -20,6 +20,10 @@ import {
   learnRecipientCategory,
   resolveLearnedCategoryId,
 } from "@/features/categorization/categorizationService";
+import {
+  createNotificationController,
+  type NotificationPlatformAdapter,
+} from "@/features/categorization/notificationController";
 import { processIncomingShareIntent } from "@/features/share-intake/processShareIntent";
 import { createTestDatabase } from "./sqliteTestHelper";
 
@@ -289,5 +293,164 @@ describe("smart memory-based auto-categorization", () => {
     } finally {
       close();
     }
+  });
+});
+
+describe("notification controller concurrency", () => {
+  function createDeferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it("shares in-flight channel setup and retries after transient failure", async () => {
+    let channelCalls = 0;
+    const firstChannel = createDeferred<void>();
+    const adapter: NotificationPlatformAdapter = {
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync() {
+        channelCalls += 1;
+        if (channelCalls === 1) {
+          return firstChannel.promise;
+        }
+      },
+      async getPermissionsAsync() {
+        return { granted: true, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        return { granted: true };
+      },
+      async dismissNotificationAsync() {},
+      async scheduleNotificationAsync() {},
+    };
+
+    const controller = createNotificationController(adapter);
+    const p1 = controller.configureLocalNotifications();
+    const p2 = controller.configureLocalNotifications();
+    assert.equal(channelCalls, 1);
+
+    firstChannel.reject(new Error("transient channel error"));
+    await Promise.all([p1, p2]);
+
+    await controller.configureLocalNotifications();
+    assert.equal(channelCalls, 2);
+  });
+
+  it("delivers latest notification when overlapping calls arrive during first permission prompt", async () => {
+    const promptDeferred = createDeferred<{ granted: boolean }>();
+    let granted = false;
+    let promptCalls = 0;
+    const scheduledBodies: string[] = [];
+
+    const controller = createNotificationController({
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync() {},
+      async getPermissionsAsync() {
+        return { granted, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        promptCalls += 1;
+        return promptDeferred.promise;
+      },
+      async dismissNotificationAsync() {},
+      async scheduleNotificationAsync(input) {
+        scheduledBodies.push(input.body);
+      },
+    });
+
+    const p1 = controller.notifyUncategorizedRecipients(1, "K M STORES");
+    const p2 = controller.notifyUncategorizedRecipients(2, "RAVI");
+
+    // Yield microtasks so both reach the in-flight permission prompt.
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(promptCalls, 1);
+
+    granted = true;
+    promptDeferred.resolve({ granted: true });
+    await Promise.all([p1, p2]);
+
+    assert.equal(scheduledBodies.length, 1);
+    assert.match(scheduledBodies[0], /^2 recipients need categorization/);
+  });
+
+  it("dismisses stale notification when clearUncategorizedNotification runs mid-schedule", async () => {
+    const scheduleDeferred = createDeferred<void>();
+    let activePosted = false;
+
+    const controller = createNotificationController({
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync() {},
+      async getPermissionsAsync() {
+        return { granted: true, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        return { granted: true };
+      },
+      async dismissNotificationAsync() {
+        activePosted = false;
+      },
+      async scheduleNotificationAsync() {
+        await scheduleDeferred.promise;
+        activePosted = true;
+      },
+    });
+
+    const notifyPromise = controller.notifyUncategorizedRecipients(1, "K M STORES");
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Clear arrives while scheduleNotificationAsync is already in flight.
+    await controller.clearUncategorizedNotification();
+    assert.equal(activePosted, false);
+
+    scheduleDeferred.resolve(undefined);
+    await notifyPromise;
+    assert.equal(activePosted, false);
+  });
+
+  it("does not let an earlier notify dismiss a newer notify that followed a clear", async () => {
+    const firstSchedule = createDeferred<void>();
+    let scheduleCount = 0;
+    let activePosted = false;
+
+    const controller = createNotificationController({
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync() {},
+      async getPermissionsAsync() {
+        return { granted: true, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        return { granted: true };
+      },
+      async dismissNotificationAsync() {
+        activePosted = false;
+      },
+      async scheduleNotificationAsync() {
+        scheduleCount += 1;
+        if (scheduleCount === 1) {
+          await firstSchedule.promise;
+        }
+        activePosted = true;
+      },
+    });
+
+    const notify1 = controller.notifyUncategorizedRecipients(1, "Shop 1");
+    await new Promise((r) => setTimeout(r, 0));
+
+    await controller.clearUncategorizedNotification();
+    const notify2 = controller.notifyUncategorizedRecipients(1, "Shop 2");
+    await notify2;
+    assert.equal(activePosted, true);
+
+    firstSchedule.resolve(undefined);
+    await notify1;
+    assert.equal(activePosted, true);
   });
 });

@@ -89,8 +89,16 @@ export function buildMonthBucket(year: number, month: number): MonthBucket {
   };
 }
 
-export function getMonthBucketFromEpoch(epochMs: number): MonthBucket {
+function toValidDate(epochMs: number): Date {
+  if (!Number.isFinite(epochMs)) {
+    return new Date();
+  }
   const date = new Date(epochMs);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
+export function getMonthBucketFromEpoch(epochMs: number): MonthBucket {
+  const date = toValidDate(epochMs);
   return buildMonthBucket(date.getFullYear(), date.getMonth());
 }
 
@@ -102,8 +110,7 @@ export function getAvailableMonths(
   transactions: readonly TransactionWithDetails[],
   nowMs: number = Date.now()
 ): MonthBucket[] {
-  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const nowDate = new Date(safeNowMs);
+  const nowDate = toValidDate(nowMs);
   const nowYear = nowDate.getFullYear();
   const nowMonth = nowDate.getMonth();
 
@@ -229,8 +236,7 @@ export function computeLast7DaysSpend(
   transactions: readonly TransactionWithDetails[],
   nowMs: number = Date.now()
 ): Last7DaysSummary {
-  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
-  const anchor = new Date(safeNowMs);
+  const anchor = toValidDate(nowMs);
   const anchorYear = anchor.getFullYear();
   const anchorMonth = anchor.getMonth();
   const anchorDate = anchor.getDate();
