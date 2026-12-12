@@ -1,4 +1,3 @@
-export * from "./BorderedCard";
 export * from "./Calendar";
 export * from "./calendarUtils";
 export * from "./DateTimeScheduler";

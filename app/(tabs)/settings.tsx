@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
 import { router } from "expo-router";
@@ -23,28 +23,46 @@ export default function SettingsScreen() {
   const { colors, spacing, typography } = useTheme();
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
-  const transactions = useTransactionStore((s) => s.transactions);
-  const categories = useTransactionStore((s) => s.categories);
-  const learnedRecipients = useTransactionStore((s) => s.learnedRecipients);
+  const transactionCount = useTransactionStore((s) => s.transactions.length);
+  const categoryCount = useTransactionStore((s) => s.categories.length);
+  const learnedRuleCount = useTransactionStore(
+    (s) => s.learnedRecipients.length
+  );
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
   const showToast = useTransactionStore((s) => s.showToast);
 
   const [isExporting, setIsExporting] = useState(false);
+  const [isPicking, setIsPicking] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(false);
   const [pendingRestore, setPendingRestore] = useState<PickedBackupFile | null>(
     null
   );
 
+  const isExportingRef = useRef(false);
+  const isPickingRef = useRef(false);
+  const isRestoringRef = useRef(false);
+
   const handleExport = async () => {
+    if (isExportingRef.current) {
+      return;
+    }
+    isExportingRef.current = true;
     setIsExporting(true);
     try {
       await exportBackup();
     } finally {
+      isExportingRef.current = false;
       setIsExporting(false);
     }
   };
 
   const handlePickRestoreFile = async () => {
+    if (isPickingRef.current || isRestoringRef.current) {
+      return;
+    }
+    isPickingRef.current = true;
+    setIsPicking(true);
     try {
       const picked = await pickBackupJsonFile();
       if (picked) {
@@ -53,23 +71,34 @@ export default function SettingsScreen() {
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       showToast("error", message);
+    } finally {
+      isPickingRef.current = false;
+      setIsPicking(false);
     }
   };
 
   const handleRestoreMerge = () => {
-    if (!pendingRestore) {
+    if (!pendingRestore || isRestoringRef.current) {
       return;
     }
-    const res = restoreBackup(pendingRestore.backup, "merge");
-    if (res) {
-      setPendingRestore(null);
+    isRestoringRef.current = true;
+    setIsRestoring(true);
+    try {
+      const res = restoreBackup(pendingRestore.backup, "merge");
+      if (res) {
+        setPendingRestore(null);
+      }
+    } finally {
+      isRestoringRef.current = false;
+      setIsRestoring(false);
     }
   };
 
   const handleRestoreReplace = () => {
-    if (!pendingRestore) {
+    if (!pendingRestore || isRestoringRef.current) {
       return;
     }
+    const backupToRestore = pendingRestore.backup;
     Alert.alert(
       "Replace all local data?",
       "This will permanently delete your current local transactions, categories, and learned rules before restoring the backup file.",
@@ -79,9 +108,19 @@ export default function SettingsScreen() {
           text: "Replace All",
           style: "destructive",
           onPress: () => {
-            const res = restoreBackup(pendingRestore.backup, "replace");
-            if (res) {
-              setPendingRestore(null);
+            if (isRestoringRef.current) {
+              return;
+            }
+            isRestoringRef.current = true;
+            setIsRestoring(true);
+            try {
+              const res = restoreBackup(backupToRestore, "replace");
+              if (res) {
+                setPendingRestore(null);
+              }
+            } finally {
+              isRestoringRef.current = false;
+              setIsRestoring(false);
             }
           },
         },
@@ -123,21 +162,21 @@ export default function SettingsScreen() {
           />
           <KeyValueRow
             label="Transactions"
-            value={`${transactions.length} ${
-              transactions.length === 1 ? "entry" : "entries"
+            value={`${transactionCount} ${
+              transactionCount === 1 ? "entry" : "entries"
             }`}
             showTopDivider
           />
           <KeyValueRow
             label="Learned Rules"
-            value={`${learnedRecipients.length} ${
-              learnedRecipients.length === 1 ? "recipient" : "recipients"
+            value={`${learnedRuleCount} ${
+              learnedRuleCount === 1 ? "recipient" : "recipients"
             }`}
             showTopDivider
           />
           <KeyValueRow
             label="Categories"
-            value={`${categories.length} total`}
+            value={`${categoryCount} total`}
             showTopDivider
             isLast
           />
@@ -164,6 +203,7 @@ export default function SettingsScreen() {
             variant="outline"
             size="md"
             fullWidth
+            disabled={isPicking || isRestoring}
             onPress={handlePickRestoreFile}
           />
 
@@ -187,6 +227,7 @@ export default function SettingsScreen() {
                 variant="primary"
                 size="md"
                 fullWidth
+                disabled={isRestoring}
                 onPress={handleRestoreMerge}
               />
 
@@ -195,6 +236,7 @@ export default function SettingsScreen() {
                 variant="danger"
                 size="md"
                 fullWidth
+                disabled={isRestoring}
                 onPress={handleRestoreReplace}
               />
 
@@ -203,6 +245,7 @@ export default function SettingsScreen() {
                 variant="ghost"
                 size="sm"
                 fullWidth
+                disabled={isRestoring}
                 onPress={() => setPendingRestore(null)}
               />
             </SurfaceCard>

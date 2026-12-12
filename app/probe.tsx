@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Image, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useShareIntentContext, type ShareIntent } from "expo-share-intent";
@@ -43,10 +43,24 @@ export default function ShareProbeScreen() {
 
   const [sqliteStatus] = useState<string>(() => probeSqliteVersion());
 
-  const captured = lastRawSharePayload
-    ? buildCapturedShareEvent(lastRawSharePayload)
-    : null;
+  const captured = useMemo(
+    () =>
+      lastRawSharePayload ? buildCapturedShareEvent(lastRawSharePayload) : null,
+    [lastRawSharePayload]
+  );
+  const formattedPayloadJson = useMemo(
+    () => (captured ? JSON.stringify(captured.payload, null, 2) : ""),
+    [captured]
+  );
   const latestFile = captured?.payload.files?.[0] ?? null;
+
+  const handleBack = () => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  };
 
   const handleSimulateSampleShare = () => {
     const epochSec = Math.floor(Date.now() / 1000);
@@ -70,7 +84,7 @@ export default function ShareProbeScreen() {
 
     const outcome = handleIncomingShare(simulated);
     if (outcome.kind === "created" || outcome.kind === "duplicate") {
-      router.back();
+      handleBack();
     }
   };
 
@@ -106,7 +120,7 @@ export default function ShareProbeScreen() {
     >
       <TopBar
         variant="back"
-        onBack={() => router.back()}
+        onBack={handleBack}
         right={
           <Text style={[styles.diagRight, { color: colors.textTertiary }]}>
             Diagnostics
@@ -254,7 +268,7 @@ export default function ShareProbeScreen() {
                   style={[styles.codeText, { color: colors.text }]}
                   selectable
                 >
-                  {JSON.stringify(captured.payload, null, 2)}
+                  {formattedPayloadJson}
                 </Text>
               </View>
             </>

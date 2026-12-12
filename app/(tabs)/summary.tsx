@@ -1,5 +1,12 @@
-import { useMemo, useState } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AppState,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -8,6 +15,7 @@ import {
   SegmentedControl,
   SurfaceCard,
   TopBar,
+  type SegmentOption,
 } from "@/components/ui";
 import {
   computeMonthlySummary,
@@ -22,13 +30,40 @@ export default function SummaryScreen() {
   const transactions = useTransactionStore((s) => s.transactions);
   const refresh = useTransactionStore((s) => s.refresh);
 
+  const [clockTick, setClockTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        setClockTick(Date.now());
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    setClockTick(Date.now());
+    refresh();
+  }, [refresh]);
+
   const months = useMemo(
-    () => getAvailableMonths(transactions),
-    [transactions]
+    () => getAvailableMonths(transactions, clockTick),
+    [transactions, clockTick]
   );
 
   const [selectedKey, setSelectedKey] = useState<string>(
     () => months[0]?.key ?? ""
+  );
+
+  useEffect(() => {
+    if (months.length > 0 && !months.some((m) => m.key === selectedKey)) {
+      setSelectedKey(months[0].key);
+    }
+  }, [months, selectedKey]);
+
+  const monthOptions = useMemo<readonly SegmentOption<string>[]>(
+    () => months.map((m) => ({ value: m.key, label: m.label })),
+    [months]
   );
 
   const activeMonth = useMemo(
@@ -67,13 +102,15 @@ export default function SummaryScreen() {
         refreshControl={
           <RefreshControl
             refreshing={false}
-            onRefresh={refresh}
+            onRefresh={handleRefresh}
             tintColor={colors.textSecondary}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.card}
           />
         }
       >
         <SegmentedControl
-          options={months.map((m) => ({ value: m.key, label: m.label }))}
+          options={monthOptions}
           value={activeMonth.key}
           onChange={setSelectedKey}
           scrollable={months.length > 3}
@@ -153,11 +190,15 @@ export default function SummaryScreen() {
         <SurfaceCard>
           <KeyValueRow
             label="Net Cash Flow"
-            value={`${summary.netMinor >= 0 ? "+" : ""}${formatMinorCurrency(
+            value={`${summary.netMinor > 0 ? "+" : ""}${formatMinorCurrency(
               summary.netMinor
             )}`}
             valueColor={
-              summary.netMinor >= 0 ? colors.success : colors.text
+              summary.netMinor > 0
+                ? colors.success
+                : summary.netMinor < 0
+                  ? colors.danger
+                  : colors.textSecondary
             }
             isFirst
           />

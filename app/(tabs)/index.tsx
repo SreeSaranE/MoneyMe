@@ -1,5 +1,12 @@
-import { useMemo } from "react";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  AppState,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
@@ -24,23 +31,42 @@ import { formatCompactInr, splitMinorCurrency } from "@/utils/formatters";
 
 export default function DashboardScreen() {
   const { colors, spacing, typography } = useTheme();
+  const initialized = useTransactionStore((s) => s.initialized);
+  const initError = useTransactionStore((s) => s.initError);
   const transactions = useTransactionStore((s) => s.transactions);
   const pendingRecipientCount = useTransactionStore(
     (s) => s.pendingRecipientCount
   );
+  const bootstrap = useTransactionStore((s) => s.bootstrap);
   const refresh = useTransactionStore((s) => s.refresh);
 
+  const [clockTick, setClockTick] = useState(() => Date.now());
+
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        setClockTick(Date.now());
+      }
+    });
+    return () => sub.remove();
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    setClockTick(Date.now());
+    refresh();
+  }, [refresh]);
+
   const monthSummary = useMemo(() => {
-    const now = new Date();
+    const now = new Date(clockTick);
     return computeMonthlySummary(transactions, {
       year: now.getFullYear(),
       month: now.getMonth(),
     });
-  }, [transactions]);
+  }, [transactions, clockTick]);
 
   const last7Days = useMemo(
-    () => computeLast7DaysSpend(transactions),
-    [transactions]
+    () => computeLast7DaysSpend(transactions, clockTick),
+    [transactions, clockTick]
   );
 
   const spentParts = useMemo(
@@ -53,12 +79,12 @@ export default function DashboardScreen() {
     [transactions]
   );
 
-  const handleOpenEdit = (tx: TransactionWithDetails) => {
+  const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
     router.push({
       pathname: "/transaction-form",
       params: { id: String(tx.id) },
     });
-  };
+  }, []);
 
   return (
     <SafeAreaView
@@ -94,11 +120,36 @@ export default function DashboardScreen() {
         refreshControl={
           <RefreshControl
             refreshing={false}
-            onRefresh={refresh}
+            onRefresh={handleRefresh}
             tintColor={colors.textSecondary}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.card}
           />
         }
       >
+        {initError ? (
+          <SurfaceCard attention style={styles.emptyCard}>
+            <Text style={[typography.rowTitle, { color: colors.text }]}>
+              Database unavailable
+            </Text>
+            <Text
+              style={[
+                typography.body,
+                styles.emptyBody,
+                { color: colors.textSecondary },
+              ]}
+            >
+              {initError}
+            </Text>
+            <PillButton
+              label="Retry"
+              variant="primary"
+              size="md"
+              onPress={bootstrap}
+            />
+          </SurfaceCard>
+        ) : null}
+
         <SectionLabel tight style={styles.kpiLabel}>
           {`Spent · ${monthSummary.month.label}`}
         </SectionLabel>
@@ -131,7 +182,11 @@ export default function DashboardScreen() {
               compactThresholdRupees: 1000,
             })}
             valueColor={
-              monthSummary.netMinor >= 0 ? colors.success : colors.danger
+              monthSummary.netMinor > 0
+                ? colors.success
+                : monthSummary.netMinor < 0
+                  ? colors.danger
+                  : colors.textSecondary
             }
           />
         </View>
@@ -140,7 +195,13 @@ export default function DashboardScreen() {
 
         <SectionLabel>Recent Activity</SectionLabel>
 
-        {recentTransactions.length === 0 ? (
+        {!initialized && !initError && recentTransactions.length === 0 ? (
+          <SurfaceCard style={styles.emptyCard}>
+            <Text style={[typography.body, { color: colors.textSecondary }]}>
+              Loading transactions...
+            </Text>
+          </SurfaceCard>
+        ) : recentTransactions.length === 0 ? (
           <SurfaceCard style={styles.emptyCard}>
             <Text style={[typography.rowTitle, { color: colors.text }]}>
               No transactions yet

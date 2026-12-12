@@ -1,11 +1,17 @@
 import { Tabs } from "expo-router";
 
 import { BottomNav } from "@/components/BottomNav";
+import { useTheme } from "@/theme";
 
 export default function TabsLayout() {
+  const { colors } = useTheme();
+
   return (
     <Tabs
-      screenOptions={{ headerShown: false }}
+      screenOptions={{
+        headerShown: false,
+        sceneStyle: { backgroundColor: colors.bg },
+      }}
       tabBar={(props) => <BottomNav {...props} />}
     >
       <Tabs.Screen name="index" options={{ title: "Dashboard" }} />

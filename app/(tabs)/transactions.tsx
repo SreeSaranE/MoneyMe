@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import {
   FlatList,
   Pressable,
@@ -7,6 +7,7 @@ import {
   Text,
   TextInput,
   View,
+  type ListRenderItemInfo,
 } from "react-native";
 import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -22,6 +23,7 @@ import {
   SurfaceCard,
   TagIcon,
   TopBar,
+  type SegmentOption,
 } from "@/components/ui";
 import type { TransactionWithDetails } from "@/data/db/types";
 import { groupTransactionsByMonth } from "@/features/analytics/summaryService";
@@ -30,6 +32,27 @@ import { FONT_FAMILY, useTheme } from "@/theme";
 
 type DirectionFilter = "all" | "debit" | "credit";
 
+type TransactionListItem =
+  | {
+      kind: "header";
+      key: string;
+      title: string;
+      isFirstSection: boolean;
+    }
+  | {
+      kind: "row";
+      key: string;
+      transaction: TransactionWithDetails;
+      isFirstInSection: boolean;
+      isLastInSection: boolean;
+    };
+
+const DIRECTION_OPTIONS: readonly SegmentOption<DirectionFilter>[] = [
+  { value: "all", label: "All" },
+  { value: "debit", label: "Paid" },
+  { value: "credit", label: "Received" },
+];
+
 export default function TransactionsScreen() {
   const { colors, radii, spacing, typography } = useTheme();
   const transactions = useTransactionStore((s) => s.transactions);
@@ -37,11 +60,12 @@ export default function TransactionsScreen() {
   const refresh = useTransactionStore((s) => s.refresh);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [directionFilter, setDirectionFilter] =
     useState<DirectionFilter>("all");
 
   const filteredTransactions = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
+    const query = deferredSearchQuery.trim().toLowerCase();
     return transactions.filter((tx) => {
       if (directionFilter !== "all" && tx.direction !== directionFilter) {
         return false;
@@ -64,62 +88,93 @@ export default function TransactionsScreen() {
         hasMatchingProduct
       );
     });
-  }, [transactions, searchQuery, directionFilter]);
+  }, [transactions, deferredSearchQuery, directionFilter]);
 
-  const monthSections = useMemo(
-    () => groupTransactionsByMonth(filteredTransactions),
-    [filteredTransactions]
-  );
+  const listItems = useMemo<TransactionListItem[]>(() => {
+    const sections = groupTransactionsByMonth(filteredTransactions);
+    const flat: TransactionListItem[] = [];
+    for (let sIdx = 0; sIdx < sections.length; sIdx += 1) {
+      const section = sections[sIdx];
+      flat.push({
+        kind: "header",
+        key: `header-${section.key}`,
+        title: section.title,
+        isFirstSection: sIdx === 0,
+      });
+      const len = section.data.length;
+      for (let i = 0; i < len; i += 1) {
+        const tx = section.data[i];
+        flat.push({
+          kind: "row",
+          key: `tx-${tx.id}`,
+          transaction: tx,
+          isFirstInSection: i === 0,
+          isLastInSection: i === len - 1,
+        });
+      }
+    }
+    return flat;
+  }, [filteredTransactions]);
 
-  const handleOpenEdit = (tx: TransactionWithDetails) => {
+  const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
     router.push({
       pathname: "/transaction-form",
       params: { id: String(tx.id) },
     });
-  };
+  }, []);
 
-  const listHeader = (
-    <View>
-      <View
-        style={[
-          styles.searchBox,
-          {
-            backgroundColor: colors.surface,
-            borderRadius: radii.md,
-          },
-        ]}
-      >
-        <SearchIcon size={15} color={colors.textTertiary} />
-        <TextInput
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder="Search recipient, category, or note"
-          placeholderTextColor={colors.textTertiary}
-          returnKeyType="search"
-          style={[styles.searchInput, { color: colors.text }]}
-        />
-        {searchQuery.length > 0 ? (
-          <Pressable
-            onPress={() => setSearchQuery("")}
-            accessibilityLabel="Clear search"
-            hitSlop={8}
-          >
-            <CloseIcon size={14} color={colors.textSecondary} />
-          </Pressable>
-        ) : null}
-      </View>
+  const keyExtractor = useCallback(
+    (item: TransactionListItem) => item.key,
+    []
+  );
 
-      <SegmentedControl
-        options={[
-          { value: "all", label: "All" },
-          { value: "debit", label: "Paid" },
-          { value: "credit", label: "Received" },
-        ]}
-        value={directionFilter}
-        onChange={setDirectionFilter}
-        style={styles.filterSegment}
-      />
-    </View>
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<TransactionListItem>) => {
+      if (item.kind === "header") {
+        return <SectionLabel tight={item.isFirstSection}>{item.title}</SectionLabel>;
+      }
+
+      return (
+        <View
+          style={{
+            backgroundColor: colors.card,
+            borderLeftWidth: 1,
+            borderRightWidth: 1,
+            borderColor: colors.separator,
+            paddingHorizontal: spacing.lg,
+            ...(item.isFirstInSection && {
+              borderTopWidth: 1,
+              borderTopLeftRadius: radii.card,
+              borderTopRightRadius: radii.card,
+              paddingTop: 14,
+            }),
+            ...(item.isLastInSection && {
+              borderBottomWidth: 1,
+              borderBottomLeftRadius: radii.card,
+              borderBottomRightRadius: radii.card,
+              paddingBottom: 14,
+              marginBottom: spacing.md,
+            }),
+          }}
+        >
+          <TransactionRow
+            transaction={item.transaction}
+            onPress={handleOpenEdit}
+            showTopDivider={!item.isFirstInSection}
+            isFirst={item.isFirstInSection}
+            isLast={item.isLastInSection}
+          />
+        </View>
+      );
+    },
+    [
+      colors.card,
+      colors.separator,
+      handleOpenEdit,
+      radii.card,
+      spacing.lg,
+      spacing.md,
+    ]
   );
 
   return (
@@ -166,10 +221,56 @@ export default function TransactionsScreen() {
         }
       />
 
+      <View
+        style={[styles.stickyControls, { paddingHorizontal: spacing.screenX }]}
+      >
+        <View
+          style={[
+            styles.searchBox,
+            {
+              backgroundColor: colors.surface,
+              borderRadius: radii.md,
+            },
+          ]}
+        >
+          <SearchIcon size={15} color={colors.textTertiary} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search recipient, category, or note"
+            placeholderTextColor={colors.textTertiary}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: colors.text }]}
+          />
+          {searchQuery.length > 0 ? (
+            <Pressable
+              onPress={() => setSearchQuery("")}
+              accessibilityLabel="Clear search"
+              hitSlop={8}
+            >
+              <CloseIcon size={14} color={colors.textSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <SegmentedControl
+          options={DIRECTION_OPTIONS}
+          value={directionFilter}
+          onChange={setDirectionFilter}
+          style={styles.filterSegment}
+        />
+      </View>
+
       <FlatList
-        data={monthSections}
-        keyExtractor={(item) => item.key}
+        data={listItems}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
         keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        initialNumToRender={16}
+        maxToRenderPerBatch={12}
+        windowSize={7}
+        removeClippedSubviews
         contentContainerStyle={[
           styles.listContent,
           {
@@ -182,9 +283,10 @@ export default function TransactionsScreen() {
             refreshing={false}
             onRefresh={refresh}
             tintColor={colors.textSecondary}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.card}
           />
         }
-        ListHeaderComponent={listHeader}
         ListEmptyComponent={
           transactions.length === 0 ? (
             <SurfaceCard style={styles.emptyCard}>
@@ -234,23 +336,6 @@ export default function TransactionsScreen() {
             </SurfaceCard>
           )
         }
-        renderItem={({ item: section }) => (
-          <View>
-            <SectionLabel tight>{section.title}</SectionLabel>
-            <SurfaceCard>
-              {section.data.map((tx, idx) => (
-                <TransactionRow
-                  key={tx.id}
-                  transaction={tx}
-                  onPress={handleOpenEdit}
-                  showTopDivider={idx > 0}
-                  isFirst={idx === 0}
-                  isLast={idx === section.data.length - 1}
-                />
-              ))}
-            </SurfaceCard>
-          </View>
-        )}
       />
     </SafeAreaView>
   );
@@ -267,6 +352,9 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   listContent: {
+    paddingTop: 2,
+  },
+  stickyControls: {
     paddingTop: 4,
   },
   searchBox: {
@@ -280,9 +368,11 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    height: 42,
     fontFamily: FONT_FAMILY.regular,
     fontSize: 14,
     paddingVertical: 0,
+    textAlignVertical: "center",
   },
   filterSegment: {
     marginBottom: 14,

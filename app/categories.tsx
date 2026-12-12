@@ -1,16 +1,19 @@
-import { useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
+  FlatList,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
+  type ListRenderItemInfo,
+  type ViewStyle,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import {
@@ -27,8 +30,13 @@ import {
   StatusPill,
   SurfaceCard,
   TopBar,
+  type SegmentOption,
 } from "@/components/ui";
 import type { CategoryRecord } from "@/data/db/types";
+import type {
+  LearnedRecipientSummary,
+  UncategorizedRecipientSummary,
+} from "@/data/repositories/recipientRepository";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatMinorCurrency } from "@/utils/formatters";
@@ -47,6 +55,289 @@ const COLOR_SWATCHES = [
 ] as const;
 
 type CategoriesTab = "rules" | "manage";
+
+type CategoryListItem =
+  | { kind: "section"; key: string; title: string; tight: boolean }
+  | { kind: "pending"; key: string; recipient: UncategorizedRecipientSummary }
+  | { kind: "emptyLearned"; key: string }
+  | {
+      kind: "learned";
+      key: string;
+      rule: LearnedRecipientSummary;
+      isFirst: boolean;
+      isLast: boolean;
+    }
+  | { kind: "emptyCategories"; key: string }
+  | {
+      kind: "category";
+      key: string;
+      category: CategoryRecord;
+      isFirst: boolean;
+      isLast: boolean;
+    };
+
+function buildCardSliceStyle(
+  isFirst: boolean,
+  isLast: boolean,
+  cardColor: string,
+  separatorColor: string,
+  cardRadius: number,
+  horizontalPadding: number,
+  bottomMargin: number
+): ViewStyle {
+  return {
+    backgroundColor: cardColor,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: separatorColor,
+    paddingHorizontal: horizontalPadding,
+    ...(isFirst && {
+      borderTopWidth: 1,
+      borderTopLeftRadius: cardRadius,
+      borderTopRightRadius: cardRadius,
+      paddingTop: 14,
+    }),
+    ...(isLast && {
+      borderBottomWidth: 1,
+      borderBottomLeftRadius: cardRadius,
+      borderBottomRightRadius: cardRadius,
+      paddingBottom: 14,
+      marginBottom: bottomMargin,
+    }),
+  };
+}
+
+const PendingRecipientCard = memo(function PendingRecipientCard({
+  recipient,
+  categories,
+  onAssign,
+}: {
+  recipient: UncategorizedRecipientSummary;
+  categories: readonly CategoryRecord[];
+  onAssign: (recipientId: number, categoryId: number) => void;
+}) {
+  const { colors } = useTheme();
+
+  return (
+    <SurfaceCard attention>
+      <View style={styles.titleLine}>
+        <StatusDot size={7} tone="warning" />
+        <Text
+          style={[styles.pendingTitle, { color: colors.text }]}
+          numberOfLines={1}
+        >
+          {recipient.displayName}
+        </Text>
+      </View>
+      <Text style={[styles.pendingSub, { color: colors.textSecondary }]}>
+        {recipient.transactionCount}{" "}
+        {recipient.transactionCount === 1 ? "transaction" : "transactions"} ·{" "}
+        {formatMinorCurrency(recipient.totalAmountMinor)}
+      </Text>
+
+      {categories.length === 0 ? (
+        <Text style={[styles.emptyHint, { color: colors.textSecondary }]}>
+          Create a category above to assign.
+        </Text>
+      ) : (
+        <View style={styles.chipWrap}>
+          {categories.map((cat) => (
+            <PillButton
+              key={cat.id}
+              label={cat.name}
+              variant="secondary"
+              size="sm"
+              leadingDotColor={cat.color ?? undefined}
+              onPress={() => onAssign(recipient.id, cat.id)}
+            />
+          ))}
+        </View>
+      )}
+    </SurfaceCard>
+  );
+});
+
+const LearnedRuleRow = memo(function LearnedRuleRow({
+  rule,
+  categories,
+  isFirst,
+  isLast,
+  isExpanded,
+  onToggleEdit,
+  onAssignAndClose,
+  onDelete,
+}: {
+  rule: LearnedRecipientSummary;
+  categories: readonly CategoryRecord[];
+  isFirst: boolean;
+  isLast: boolean;
+  isExpanded: boolean;
+  onToggleEdit: (recipientId: number) => void;
+  onAssignAndClose: (recipientId: number, categoryId: number) => void;
+  onDelete: (rule: LearnedRecipientSummary) => void;
+}) {
+  const { colors, radii, spacing, typography } = useTheme();
+  const sliceStyle = buildCardSliceStyle(
+    isFirst,
+    isLast,
+    colors.card,
+    colors.separator,
+    radii.card,
+    spacing.lg,
+    spacing.md
+  );
+
+  return (
+    <View style={sliceStyle}>
+      <View
+        style={[
+          styles.listRowWrapper,
+          !isFirst && {
+            borderTopWidth: 1,
+            borderTopColor: colors.separator,
+          },
+          isFirst && styles.firstRow,
+          isLast && !isExpanded && styles.lastRow,
+        ]}
+      >
+        <View style={styles.listRow}>
+          <View style={styles.listRowMain}>
+            <StatusDot size={7} color={rule.categoryColor ?? colors.success} />
+            <View style={styles.listRowLeft}>
+              <Text
+                style={[typography.rowTitle, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {rule.displayName}
+              </Text>
+              <Text
+                style={[
+                  typography.rowSub,
+                  styles.rowSubGap,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                {rule.categoryName} · {rule.transactionCount}{" "}
+                {rule.transactionCount === 1 ? "entry" : "entries"}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.catActions}>
+            <PillButton
+              label={isExpanded ? "Done" : "Edit"}
+              variant="secondary"
+              size="sm"
+              onPress={() => onToggleEdit(rule.id)}
+            />
+            <PillButton
+              label="Delete"
+              variant="danger"
+              size="sm"
+              onPress={() => onDelete(rule)}
+            />
+          </View>
+        </View>
+
+        {isExpanded ? (
+          <View
+            style={[styles.ruleDrawer, { borderTopColor: colors.separator }]}
+          >
+            <View style={styles.chipWrap}>
+              {categories.map((cat) => {
+                const selected = cat.id === rule.categoryId;
+                return (
+                  <PillButton
+                    key={cat.id}
+                    label={cat.name}
+                    variant={selected ? "primary" : "secondary"}
+                    size="sm"
+                    leadingDotColor={
+                      selected ? undefined : (cat.color ?? undefined)
+                    }
+                    onPress={() => onAssignAndClose(rule.id, cat.id)}
+                  />
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+      </View>
+    </View>
+  );
+});
+
+const ManageCategoryRow = memo(function ManageCategoryRow({
+  category,
+  isFirst,
+  isLast,
+  onEdit,
+  onDelete,
+}: {
+  category: CategoryRecord;
+  isFirst: boolean;
+  isLast: boolean;
+  onEdit: (category: CategoryRecord) => void;
+  onDelete: (category: CategoryRecord) => void;
+}) {
+  const { colors, radii, spacing, typography } = useTheme();
+  const sliceStyle = buildCardSliceStyle(
+    isFirst,
+    isLast,
+    colors.card,
+    colors.separator,
+    radii.card,
+    spacing.lg,
+    spacing.md
+  );
+
+  return (
+    <View style={sliceStyle}>
+      <View
+        style={[
+          styles.listRow,
+          styles.listRowWrapper,
+          !isFirst && {
+            borderTopWidth: 1,
+            borderTopColor: colors.separator,
+          },
+          isFirst && styles.firstRow,
+          isLast && styles.lastRow,
+        ]}
+      >
+        <View style={styles.listRowMain}>
+          <StatusDot
+            size={7}
+            color={category.color ?? colors.textTertiary}
+          />
+          <View style={styles.listRowLeft}>
+            <Text
+              style={[typography.rowTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {category.name}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.catActions}>
+          <PillButton
+            label="Edit"
+            variant="secondary"
+            size="sm"
+            onPress={() => onEdit(category)}
+          />
+          <PillButton
+            label="Delete"
+            variant="danger"
+            size="sm"
+            onPress={() => onDelete(category)}
+          />
+        </View>
+      </View>
+    </View>
+  );
+});
 
 export default function CategoriesScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
@@ -79,6 +370,8 @@ export default function CategoriesScreen() {
     useState<CategoryRecord | null>(null);
   const [nameInput, setNameInput] = useState("");
   const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0]);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [sheetKeyboardInset, setSheetKeyboardInset] = useState(0);
 
   useEffect(() => {
     if (params.tab === "manage") {
@@ -88,30 +381,70 @@ export default function CategoriesScreen() {
     }
   }, [params.tab]);
 
-  const closeSheet = () => {
+  useEffect(() => {
+    if (
+      editingRuleId !== null &&
+      (activeTab !== "rules" ||
+        !learnedRecipients.some((r) => r.id === editingRuleId))
+    ) {
+      setEditingRuleId(null);
+    }
+  }, [activeTab, learnedRecipients, editingRuleId]);
+
+  useEffect(() => {
+    if (!sheetVisible) {
+      setSheetKeyboardInset(0);
+      return;
+    }
+    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
+      setSheetKeyboardInset(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setSheetKeyboardInset(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [sheetVisible]);
+
+  const closeSheet = useCallback(() => {
+    Keyboard.dismiss();
     setSheetVisible(false);
-    setEditingCategory(null);
-    setNameInput("");
-    setSelectedColor(COLOR_SWATCHES[0]);
-  };
+    setSheetError(null);
+  }, []);
 
-  const handleOpenCreate = () => {
+  const handleOpenCreate = useCallback(() => {
     setEditingCategory(null);
     setNameInput("");
     setSelectedColor(COLOR_SWATCHES[0]);
+    setSheetError(null);
     setSheetVisible(true);
-  };
+  }, []);
 
-  const handleOpenEdit = (cat: CategoryRecord) => {
+  const handleOpenEdit = useCallback((cat: CategoryRecord) => {
     setEditingCategory(cat);
     setNameInput(cat.name);
     setSelectedColor(cat.color ?? COLOR_SWATCHES[9]);
+    setSheetError(null);
     setSheetVisible(true);
-  };
+  }, []);
 
   const handleSaveCategory = () => {
     const trimmed = nameInput.trim();
     if (!trimmed) {
+      setSheetError("Category name cannot be empty.");
+      return;
+    }
+
+    const lower = trimmed.toLocaleLowerCase();
+    const isDuplicate = categories.some(
+      (c) =>
+        c.name.trim().toLocaleLowerCase() === lower &&
+        c.id !== editingCategory?.id
+    );
+    if (isDuplicate) {
+      setSheetError(`Category "${trimmed}" already exists.`);
       return;
     }
 
@@ -124,30 +457,221 @@ export default function CategoriesScreen() {
 
     if (ok) {
       closeSheet();
+    } else {
+      setSheetError(
+        useTransactionStore.getState().toast?.message ??
+          "Could not save category."
+      );
     }
   };
 
-  const handleConfirmDelete = (category: CategoryRecord) => {
-    Alert.alert(
-      `Delete "${category.name}"?`,
-      "Existing transactions and learned recipients using this category will become Uncategorized.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete",
-          style: "destructive",
-          onPress: () => {
-            if (
-              removeCategory(category.id) &&
-              editingCategory?.id === category.id
-            ) {
-              closeSheet();
-            }
+  const handleConfirmDelete = useCallback(
+    (category: CategoryRecord) => {
+      Alert.alert(
+        `Delete "${category.name}"?`,
+        "Existing transactions and learned recipients using this category will become Uncategorized.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onPress: () => {
+              if (
+                removeCategory(category.id) &&
+                editingCategory?.id === category.id
+              ) {
+                closeSheet();
+              }
+            },
           },
-        },
-      ]
-    );
-  };
+        ]
+      );
+    },
+    [removeCategory, editingCategory, closeSheet]
+  );
+
+  const handleAssign = useCallback(
+    (recipientId: number, categoryId: number) => {
+      assignCategoryToRecipient(recipientId, categoryId);
+    },
+    [assignCategoryToRecipient]
+  );
+
+  const handleToggleRuleEdit = useCallback((recipientId: number) => {
+    setEditingRuleId((prev) => (prev === recipientId ? null : recipientId));
+  }, []);
+
+  const handleAssignRuleAndClose = useCallback(
+    (recipientId: number, categoryId: number) => {
+      assignCategoryToRecipient(recipientId, categoryId);
+      setEditingRuleId(null);
+    },
+    [assignCategoryToRecipient]
+  );
+
+  const handleDeleteRule = useCallback(
+    (rule: LearnedRecipientSummary) => {
+      Alert.alert(
+        "Remove learned rule?",
+        `Stop auto-categorizing future transactions for ${rule.displayName}? Past transactions will keep their category.`,
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Remove",
+            style: "destructive",
+            onPress: () => {
+              clearLearnedRecipientCategory(rule.id);
+              setEditingRuleId((prev) => (prev === rule.id ? null : prev));
+            },
+          },
+        ]
+      );
+    },
+    [clearLearnedRecipientCategory]
+  );
+
+  const tabOptions = useMemo<readonly SegmentOption<CategoriesTab>[]>(
+    () => [
+      {
+        value: "rules",
+        label: "Queue & Rules",
+        dotTone: uncategorizedRecipients.length > 0 ? "warning" : undefined,
+      },
+      {
+        value: "manage",
+        label: `All Categories (${categories.length})`,
+      },
+    ],
+    [uncategorizedRecipients.length, categories.length]
+  );
+
+  const listItems = useMemo<CategoryListItem[]>(() => {
+    if (activeTab === "rules") {
+      const items: CategoryListItem[] = [];
+      if (uncategorizedRecipients.length > 0) {
+        items.push({
+          kind: "section",
+          key: "sec-pending",
+          title: "Needs Category",
+          tight: true,
+        });
+        for (const r of uncategorizedRecipients) {
+          items.push({
+            kind: "pending",
+            key: `pending-${r.id}`,
+            recipient: r,
+          });
+        }
+      }
+
+      items.push({
+        kind: "section",
+        key: "sec-learned",
+        title: "Learned Rules",
+        tight: uncategorizedRecipients.length === 0,
+      });
+
+      if (learnedRecipients.length === 0) {
+        items.push({ kind: "emptyLearned", key: "empty-learned" });
+      } else {
+        const len = learnedRecipients.length;
+        for (let i = 0; i < len; i += 1) {
+          const rule = learnedRecipients[i];
+          items.push({
+            kind: "learned",
+            key: `learned-${rule.id}`,
+            rule,
+            isFirst: i === 0,
+            isLast: i === len - 1,
+          });
+        }
+      }
+      return items;
+    }
+
+    if (categories.length === 0) {
+      return [{ kind: "emptyCategories", key: "empty-categories" }];
+    }
+
+    return categories.map((cat, idx) => ({
+      kind: "category",
+      key: `cat-${cat.id}`,
+      category: cat,
+      isFirst: idx === 0,
+      isLast: idx === categories.length - 1,
+    }));
+  }, [activeTab, uncategorizedRecipients, learnedRecipients, categories]);
+
+  const keyExtractor = useCallback((item: CategoryListItem) => item.key, []);
+
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<CategoryListItem>) => {
+      switch (item.kind) {
+        case "section":
+          return <SectionLabel tight={item.tight}>{item.title}</SectionLabel>;
+        case "pending":
+          return (
+            <PendingRecipientCard
+              recipient={item.recipient}
+              categories={categories}
+              onAssign={handleAssign}
+            />
+          );
+        case "emptyLearned":
+          return (
+            <SurfaceCard>
+              <Text style={[typography.body, { color: colors.textSecondary }]}>
+                No learned rules yet. Assign a category above or in a
+                transaction to auto-categorize future payments offline.
+              </Text>
+            </SurfaceCard>
+          );
+        case "learned":
+          return (
+            <LearnedRuleRow
+              rule={item.rule}
+              categories={categories}
+              isFirst={item.isFirst}
+              isLast={item.isLast}
+              isExpanded={editingRuleId === item.rule.id}
+              onToggleEdit={handleToggleRuleEdit}
+              onAssignAndClose={handleAssignRuleAndClose}
+              onDelete={handleDeleteRule}
+            />
+          );
+        case "emptyCategories":
+          return (
+            <SurfaceCard>
+              <Text style={[typography.body, { color: colors.textSecondary }]}>
+                No categories yet. Tap + New above to add a category.
+              </Text>
+            </SurfaceCard>
+          );
+        case "category":
+          return (
+            <ManageCategoryRow
+              category={item.category}
+              isFirst={item.isFirst}
+              isLast={item.isLast}
+              onEdit={handleOpenEdit}
+              onDelete={handleConfirmDelete}
+            />
+          );
+      }
+    },
+    [
+      categories,
+      colors.textSecondary,
+      editingRuleId,
+      handleAssign,
+      handleAssignRuleAndClose,
+      handleConfirmDelete,
+      handleDeleteRule,
+      handleOpenEdit,
+      handleToggleRuleEdit,
+      typography.body,
+    ]
+  );
 
   return (
     <SafeAreaView
@@ -156,7 +680,13 @@ export default function CategoriesScreen() {
     >
       <TopBar
         variant="back"
-        onBack={() => router.back()}
+        onBack={() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace("/");
+          }
+        }}
         right={
           <>
             {uncategorizedRecipients.length > 0 ? (
@@ -175,22 +705,11 @@ export default function CategoriesScreen() {
         }
       />
 
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.content,
-          {
-            paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
-          },
+      <View
+        style={[
+          styles.headerControls,
+          { paddingHorizontal: spacing.screenX },
         ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={false}
-            onRefresh={refresh}
-            tintColor={colors.textSecondary}
-          />
-        }
       >
         <Text
           style={[
@@ -203,253 +722,40 @@ export default function CategoriesScreen() {
         </Text>
 
         <SegmentedControl
-          options={[
-            {
-              value: "rules",
-              label: "Queue & Rules",
-              dotTone:
-                uncategorizedRecipients.length > 0 ? "warning" : undefined,
-            },
-            {
-              value: "manage",
-              label: `All Categories (${categories.length})`,
-            },
-          ]}
+          options={tabOptions}
           value={activeTab}
           onChange={setActiveTab}
           style={styles.tabSegment}
         />
+      </View>
 
-        {activeTab === "rules" ? (
-          <View>
-            {uncategorizedRecipients.length > 0 ? (
-              <View>
-                <SectionLabel tight>Needs Category</SectionLabel>
-                {uncategorizedRecipients.map((recipient) => (
-                  <SurfaceCard key={recipient.id} attention>
-                    <View style={styles.titleLine}>
-                      <StatusDot size={7} tone="warning" />
-                      <Text
-                        style={[
-                          styles.pendingTitle,
-                          { color: colors.text },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {recipient.displayName}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[
-                        styles.pendingSub,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      {recipient.transactionCount}{" "}
-                      {recipient.transactionCount === 1
-                        ? "transaction"
-                        : "transactions"}{" "}
-                      · {formatMinorCurrency(recipient.totalAmountMinor)}
-                    </Text>
-
-                    <View style={styles.chipWrap}>
-                      {categories.map((cat) => (
-                        <PillButton
-                          key={cat.id}
-                          label={cat.name}
-                          variant="secondary"
-                          size="sm"
-                          leadingDotColor={cat.color ?? undefined}
-                          onPress={() =>
-                            assignCategoryToRecipient(recipient.id, cat.id)
-                          }
-                        />
-                      ))}
-                    </View>
-                  </SurfaceCard>
-                ))}
-              </View>
-            ) : null}
-
-            <SectionLabel tight={uncategorizedRecipients.length === 0}>
-              Learned Rules
-            </SectionLabel>
-
-            {learnedRecipients.length === 0 ? (
-              <SurfaceCard>
-                <Text
-                  style={[typography.body, { color: colors.textSecondary }]}
-                >
-                  No learned rules yet. Assign a category above or in a
-                  transaction to auto-categorize future payments offline.
-                </Text>
-              </SurfaceCard>
-            ) : (
-              <SurfaceCard>
-                {learnedRecipients.map((rule, idx) => {
-                  const isExpanded = editingRuleId === rule.id;
-                  const isFirst = idx === 0;
-                  const isLast = idx === learnedRecipients.length - 1;
-
-                  return (
-                    <View
-                      key={rule.id}
-                      style={[
-                        styles.listRowWrapper,
-                        idx > 0 && {
-                          borderTopWidth: 1,
-                          borderTopColor: colors.separator,
-                        },
-                        isFirst && styles.firstRow,
-                        isLast && !isExpanded && styles.lastRow,
-                      ]}
-                    >
-                      <View style={styles.listRow}>
-                        <View style={styles.listRowMain}>
-                          <StatusDot
-                            size={7}
-                            color={rule.categoryColor ?? colors.success}
-                          />
-                          <View style={styles.listRowLeft}>
-                            <Text
-                              style={[
-                                typography.rowTitle,
-                                { color: colors.text },
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {rule.displayName}
-                            </Text>
-                            <Text
-                              style={[
-                                typography.rowSub,
-                                styles.rowSubGap,
-                                { color: colors.textSecondary },
-                              ]}
-                            >
-                              {rule.categoryName} · {rule.transactionCount}{" "}
-                              {rule.transactionCount === 1
-                                ? "entry"
-                                : "entries"}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.catActions}>
-                          <PillButton
-                            label={isExpanded ? "Done" : "Edit"}
-                            variant="secondary"
-                            size="sm"
-                            onPress={() =>
-                              setEditingRuleId(isExpanded ? null : rule.id)
-                            }
-                          />
-                          <PillButton
-                            label="Delete"
-                            variant="danger"
-                            size="sm"
-                            onPress={() => {
-                              clearLearnedRecipientCategory(rule.id);
-                              if (isExpanded) {
-                                setEditingRuleId(null);
-                              }
-                            }}
-                          />
-                        </View>
-                      </View>
-
-                      {isExpanded ? (
-                        <View
-                          style={[
-                            styles.ruleDrawer,
-                            { borderTopColor: colors.separator },
-                          ]}
-                        >
-                          <View style={styles.chipWrap}>
-                            {categories.map((cat) => {
-                              const selected = cat.id === rule.categoryId;
-                              return (
-                                <PillButton
-                                  key={cat.id}
-                                  label={cat.name}
-                                  variant={selected ? "primary" : "secondary"}
-                                  size="sm"
-                                  leadingDotColor={
-                                    selected
-                                      ? undefined
-                                      : (cat.color ?? undefined)
-                                  }
-                                  onPress={() => {
-                                    assignCategoryToRecipient(rule.id, cat.id);
-                                    setEditingRuleId(null);
-                                  }}
-                                />
-                              );
-                            })}
-                          </View>
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </SurfaceCard>
-            )}
-          </View>
-        ) : (
-          <SurfaceCard>
-            {categories.map((cat, idx) => {
-              const isFirst = idx === 0;
-              const isLast = idx === categories.length - 1;
-
-              return (
-                <View
-                  key={cat.id}
-                  style={[
-                    styles.listRow,
-                    styles.listRowWrapper,
-                    idx > 0 && {
-                      borderTopWidth: 1,
-                      borderTopColor: colors.separator,
-                    },
-                    isFirst && styles.firstRow,
-                    isLast && styles.lastRow,
-                  ]}
-                >
-                  <View style={styles.listRowMain}>
-                    <StatusDot
-                      size={7}
-                      color={cat.color ?? colors.textTertiary}
-                    />
-                    <View style={styles.listRowLeft}>
-                      <Text
-                        style={[typography.rowTitle, { color: colors.text }]}
-                        numberOfLines={1}
-                      >
-                        {cat.name}
-                      </Text>
-                    </View>
-                  </View>
-
-                  <View style={styles.catActions}>
-                    <PillButton
-                      label="Edit"
-                      variant="secondary"
-                      size="sm"
-                      onPress={() => handleOpenEdit(cat)}
-                    />
-                    <PillButton
-                      label="Delete"
-                      variant="danger"
-                      size="sm"
-                      onPress={() => handleConfirmDelete(cat)}
-                    />
-                  </View>
-                </View>
-              );
-            })}
-          </SurfaceCard>
-        )}
-      </ScrollView>
+      <FlatList
+        data={listItems}
+        extraData={editingRuleId}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        initialNumToRender={14}
+        maxToRenderPerBatch={12}
+        windowSize={7}
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            paddingHorizontal: spacing.screenX,
+            paddingBottom: spacing.screenBottom,
+          },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={false}
+            onRefresh={refresh}
+            tintColor={colors.textSecondary}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.card}
+          />
+        }
+      />
 
       <Modal
         visible={sheetVisible}
@@ -457,23 +763,26 @@ export default function CategoriesScreen() {
         animationType="fade"
         onRequestClose={closeSheet}
       >
-        <Pressable
-          style={[styles.backdrop, { backgroundColor: colors.backdrop }]}
-          onPress={closeSheet}
-        >
+        <View style={styles.backdrop}>
+          <Pressable
+            style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
+            onPress={closeSheet}
+            accessibilityLabel="Close category sheet"
+          />
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : undefined}
             style={styles.sheetKav}
           >
-            <Pressable
-              onPress={(e) => e.stopPropagation()}
+            <View
               style={[
                 styles.sheetPanel,
                 {
                   backgroundColor: colors.card,
                   borderTopLeftRadius: radii.sheet,
                   borderTopRightRadius: radii.sheet,
-                  paddingBottom: Math.max(insets.bottom, 22),
+                  paddingBottom:
+                    Math.max(insets.bottom, 22) +
+                    (Platform.OS === "android" ? sheetKeyboardInset : 0),
                 },
               ]}
             >
@@ -511,7 +820,12 @@ export default function CategoriesScreen() {
               <SectionLabel tight>Name</SectionLabel>
               <TextInput
                 value={nameInput}
-                onChangeText={setNameInput}
+                onChangeText={(text) => {
+                  setNameInput(text);
+                  if (sheetError) {
+                    setSheetError(null);
+                  }
+                }}
                 placeholder="e.g. Subscriptions, Fuel"
                 placeholderTextColor={colors.textTertiary}
                 returnKeyType="done"
@@ -520,7 +834,7 @@ export default function CategoriesScreen() {
                   styles.textInput,
                   {
                     backgroundColor: colors.surface,
-                    borderColor: colors.separator,
+                    borderColor: sheetError ? colors.danger : colors.separator,
                     borderRadius: radii.sm,
                     color: colors.text,
                   },
@@ -552,6 +866,12 @@ export default function CategoriesScreen() {
                 })}
               </View>
 
+              {sheetError ? (
+                <Text style={[styles.sheetError, { color: colors.danger }]}>
+                  {sheetError}
+                </Text>
+              ) : null}
+
               <PillButton
                 label={editingCategory ? "Save Changes" : "Create Category"}
                 variant="primary"
@@ -560,9 +880,9 @@ export default function CategoriesScreen() {
                 disabled={!nameInput.trim()}
                 onPress={handleSaveCategory}
               />
-            </Pressable>
+            </View>
           </KeyboardAvoidingView>
-        </Pressable>
+        </View>
       </Modal>
     </SafeAreaView>
   );
@@ -572,8 +892,11 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  content: {
+  headerControls: {
     paddingTop: 4,
+  },
+  listContent: {
+    paddingTop: 2,
   },
   heroTitle: {
     marginBottom: 12,
@@ -679,11 +1002,13 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   textInput: {
+    width: "100%",
     height: 44,
     borderWidth: 1,
     paddingHorizontal: 12,
     fontFamily: FONT_FAMILY.regular,
     fontSize: 15,
+    textAlignVertical: "center",
   },
   swatchRow: {
     flexDirection: "row",
@@ -695,5 +1020,14 @@ const styles = StyleSheet.create({
   swatch: {
     width: 28,
     height: 28,
+  },
+  sheetError: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13,
+    marginBottom: 10,
+  },
+  emptyHint: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
   },
 });

@@ -1,11 +1,4 @@
 import {
-  Inter_300Light,
-  Inter_400Regular,
-  Inter_500Medium,
-  Inter_600SemiBold,
-  Inter_700Bold,
-} from "@expo-google-fonts/inter";
-import {
   Poppins_300Light,
   Poppins_400Regular,
   Poppins_500Medium,
@@ -16,7 +9,6 @@ import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { ShareIntentProvider } from "expo-share-intent";
 import { View } from "react-native";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { ToastBanner } from "@/components/ToastBanner";
 import { ShareIntentListener } from "@/features/share-intake/ShareIntentListener";
@@ -46,11 +38,6 @@ function RootNavigator() {
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
-    Inter_300Light,
-    Inter_400Regular,
-    Inter_500Medium,
-    Inter_600SemiBold,
-    Inter_700Bold,
     Poppins_300Light,
     Poppins_400Regular,
     Poppins_500Medium,
@@ -69,11 +56,9 @@ export default function RootLayout() {
         resetOnBackground: false,
       }}
     >
-      <SafeAreaProvider>
-        <ThemeProvider>
-          <RootNavigator />
-        </ThemeProvider>
-      </SafeAreaProvider>
+      <ThemeProvider>
+        <RootNavigator />
+      </ThemeProvider>
     </ShareIntentProvider>
   );
 }
