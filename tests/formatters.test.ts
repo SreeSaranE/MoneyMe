@@ -6,6 +6,7 @@ import {
   formatMinorCurrency,
   formatShortTransactionDate,
   formatSignedAmount,
+  formatTransactionDate,
   getTimeOfDayGreeting,
   minorUnitsToEditableString,
   splitMinorCurrency,
@@ -52,5 +53,43 @@ describe("formatters", () => {
     assert.equal(getTimeOfDayGreeting(morning), "Good morning");
     assert.equal(getTimeOfDayGreeting(afternoon), "Good afternoon");
     assert.equal(getTimeOfDayGreeting(evening), "Good evening");
+  });
+
+  it("handles INR rollovers, sub-rupee/zero signs, non-INR tiers, and non-finite inputs", () => {
+    // INR rounding rollovers and threshold preservation
+    assert.equal(formatCompactInr(9_994_900), "₹99.9K");
+    assert.equal(formatCompactInr(9_995_000), "₹1L");
+    assert.equal(formatCompactInr(999_499_900), "₹99.9L");
+    assert.equal(formatCompactInr(999_500_000), "₹1Cr");
+    assert.equal(
+      formatCompactInr(9_995_000, { compactThresholdRupees: 100000 }),
+      "₹99,950"
+    );
+
+    // Zero & sub-rupee signs
+    assert.equal(formatCompactInr(0, { signed: true }), "₹0");
+    assert.equal(formatCompactInr(50), "₹0.50");
+    assert.equal(formatCompactInr(50, { signed: true }), "+₹0.50");
+    assert.equal(formatCompactInr(-50, { signed: true }), "-₹0.50");
+
+    // Non-INR K / M / B tiers and rollovers
+    assert.equal(formatCompactInr(150_000_000, { currency: "USD" }), "USD 1.5M");
+    assert.equal(formatCompactInr(99_995_000, { currency: "USD" }), "USD 1M");
+    assert.equal(
+      formatCompactInr(120_000_000_000, { currency: "USD" }),
+      "USD 1.2B"
+    );
+
+    // Non-finite / invalid-date guards
+    assert.equal(formatMinorCurrency(Number.NaN), "₹0.00");
+    assert.equal(minorUnitsToEditableString(Number.POSITIVE_INFINITY), "0.00");
+    assert.equal(formatCompactInr(Number.NaN, { signed: true }), "₹0");
+    assert.equal(formatTransactionDate(Number.NaN), "—");
+    assert.equal(formatShortTransactionDate(Number.POSITIVE_INFINITY), "—");
+    assert.ok(
+      ["Good morning", "Good afternoon", "Good evening"].includes(
+        getTimeOfDayGreeting(Number.NaN)
+      )
+    );
   });
 });

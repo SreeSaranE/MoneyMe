@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import type { TransactionWithDetails } from "@/data/db/types";
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
   listTransactions,
@@ -185,6 +186,125 @@ describe("monthly and category spending summaries", () => {
       );
       assert.equal(sections[0].data.length, 5);
       assert.equal(sections[1].data.length, 1);
+    } finally {
+      close();
+    }
+  });
+
+  it("enforces deterministic tie-breaking, exact month boundaries, and ignores future/invalid dates", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const shopping = getCategoryByName(db, "Shopping");
+      const food = getCategoryByName(db, "Food & Dining");
+      const groceries = getCategoryByName(db, "Groceries");
+      const transport = getCategoryByName(db, "Transport");
+      assert.ok(shopping && food && groceries && transport);
+
+      const decStart = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+      const decEnd = new Date(2026, 11, 31, 23, 59, 59, 999).getTime();
+      const janStart = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+
+      // Shopping: 2 txs totaling 3000 vs Food: 1 tx totaling 3000 -> Shopping wins tie despite 'S' > 'F'.
+      recordTransaction(db, {
+        amountMinor: 1500,
+        direction: "debit",
+        recipientDisplayName: "Store A",
+        occurredAt: decStart,
+        categoryIdOverride: shopping.id,
+      });
+      recordTransaction(db, {
+        amountMinor: 1500,
+        direction: "debit",
+        recipientDisplayName: "Store B",
+        occurredAt: decStart + 1000,
+        categoryIdOverride: shopping.id,
+      });
+      recordTransaction(db, {
+        amountMinor: 3000,
+        direction: "debit",
+        recipientDisplayName: "Cafe",
+        occurredAt: decStart + 2000,
+        categoryIdOverride: food.id,
+      });
+      // Equal amount (2000) & equal count (1): Groceries before Transport alphabetically.
+      recordTransaction(db, {
+        amountMinor: 2000,
+        direction: "debit",
+        recipientDisplayName: "Cab",
+        occurredAt: decEnd,
+        categoryIdOverride: transport.id,
+      });
+      recordTransaction(db, {
+        amountMinor: 2000,
+        direction: "debit",
+        recipientDisplayName: "Mart",
+        occurredAt: decStart + 3000,
+        categoryIdOverride: groceries.id,
+      });
+      // Next month exact boundary -> excluded from Dec 2026.
+      recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Jan Mart",
+        occurredAt: janStart,
+        categoryIdOverride: groceries.id,
+      });
+
+      const baseTxs = listTransactions(db);
+      const invalidTx: TransactionWithDetails = {
+        ...baseTxs[0],
+        id: 99999,
+        occurredAt: Number.NaN,
+      };
+      const withInvalid = [...baseTxs, invalidTx];
+
+      const decSummary = computeMonthlySummary(withInvalid, {
+        year: 2026,
+        month: 11,
+      });
+      assert.equal(decSummary.totalDebitMinor, 10000);
+      assert.deepEqual(
+        decSummary.categoryBreakdown.map((c) => c.categoryName),
+        ["Shopping", "Food & Dining", "Groceries", "Transport"]
+      );
+
+      const janSummary = computeMonthlySummary(withInvalid, {
+        year: 2027,
+        month: 0,
+      });
+      assert.equal(janSummary.totalDebitMinor, 5000);
+
+      // 7-day bounds on Dec 9: decStart..decEnd outside [Dec 3 00:00, Dec 10 00:00).
+      const dec2Late = new Date(2026, 11, 2, 23, 59, 59, 999).getTime();
+      const dec3Start = new Date(2026, 11, 3, 0, 0, 0, 0).getTime();
+      const dec9Late = new Date(2026, 11, 9, 23, 59, 59, 999).getTime();
+      const dec10Start = new Date(2026, 11, 10, 0, 0, 0, 0).getTime();
+
+      const sevenDay = computeLast7DaysSpend(
+        [
+          { ...baseTxs[0], id: 101, amountMinor: 900, direction: "debit", occurredAt: dec2Late },
+          { ...baseTxs[0], id: 102, amountMinor: 1100, direction: "debit", occurredAt: dec3Start },
+          { ...baseTxs[0], id: 103, amountMinor: 2200, direction: "debit", occurredAt: dec9Late },
+          { ...baseTxs[0], id: 104, amountMinor: 3300, direction: "debit", occurredAt: dec10Start },
+          invalidTx,
+        ],
+        dec9Late
+      );
+      assert.equal(sevenDay.days[0].amountMinor, 1100);
+      assert.equal(sevenDay.days[6].amountMinor, 2200);
+      assert.equal(sevenDay.totalMinor, 3300);
+
+      const available = getAvailableMonths(withInvalid, janStart);
+      assert.deepEqual(
+        available.map((m) => m.key),
+        ["2027-01", "2026-12"]
+      );
+
+      const sections = groupTransactionsByMonth(withInvalid);
+      assert.deepEqual(
+        sections.map((s) => s.key),
+        ["2027-01", "2026-12"]
+      );
     } finally {
       close();
     }

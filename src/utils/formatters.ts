@@ -25,6 +25,10 @@ export function formatIndianInteger(whole: string): string {
   return `${groupedLeading},${lastThree}`;
 }
 
+function formatCompactScaled(value: number, suffix: string): string {
+  return `${value.toFixed(1).replace(/\.0$/, "")}${suffix}`;
+}
+
 /**
  * Formats integer minor units (e.g. 125050 paise) into a currency string
  * using deterministic Indian grouping for INR (e.g. "₹1,250.50").
@@ -33,7 +37,8 @@ export function formatMinorCurrency(
   amountMinor: number,
   currency: string = "INR"
 ): string {
-  const absMinor = Math.abs(Math.trunc(amountMinor));
+  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
+  const absMinor = Math.abs(safeMinor);
   const whole = Math.floor(absMinor / 100).toString();
   const fraction = (absMinor % 100).toString().padStart(2, "0");
 
@@ -43,7 +48,7 @@ export function formatMinorCurrency(
       ? formatIndianInteger(whole)
       : whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
-  const sign = amountMinor < 0 ? "-" : "";
+  const sign = safeMinor < 0 ? "-" : "";
   return `${sign}${symbol}${grouped}.${fraction}`;
 }
 
@@ -60,7 +65,8 @@ export function formatSignedAmount(
  * Formats integer minor units for editing in a numeric TextInput ("10.00").
  */
 export function minorUnitsToEditableString(amountMinor: number): string {
-  const absMinor = Math.abs(Math.trunc(amountMinor));
+  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
+  const absMinor = Math.abs(safeMinor);
   const whole = Math.floor(absMinor / 100);
   const fraction = (absMinor % 100).toString().padStart(2, "0");
   return `${whole}.${fraction}`;
@@ -70,7 +76,13 @@ export function minorUnitsToEditableString(amountMinor: number): string {
  * Formats a Unix millisecond timestamp as "4 Dec 2026, 1:01 PM" in local time.
  */
 export function formatTransactionDate(epochMs: number): string {
+  if (!Number.isFinite(epochMs)) {
+    return "—";
+  }
   const date = new Date(epochMs);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
   const day = date.getDate();
   const month = MONTHS[date.getMonth()];
   const year = date.getFullYear();
@@ -98,20 +110,44 @@ export function formatCompactInr(
   const currency = options?.currency ?? "INR";
   const threshold = options?.compactThresholdRupees ?? 10000;
 
-  const sign =
-    amountMinor < 0 ? "-" : signed && amountMinor > 0 ? "+" : "";
+  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
+  const sign = safeMinor < 0 ? "-" : signed && safeMinor > 0 ? "+" : "";
   const symbol = currency === "INR" ? "₹" : `${currency} `;
 
-  const absMinor = Math.abs(Math.trunc(amountMinor));
+  const absMinor = Math.abs(safeMinor);
   const absRupees = absMinor / 100;
 
   let body: string;
-  if (currency === "INR" && absRupees >= 10_000_000) {
-    body = `${(absRupees / 10_000_000).toFixed(1).replace(/\.0$/, "")}Cr`;
-  } else if (currency === "INR" && absRupees >= 100_000) {
-    body = `${(absRupees / 100_000).toFixed(1).replace(/\.0$/, "")}L`;
-  } else if (absRupees >= threshold) {
-    body = `${(absRupees / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  if (absRupees >= threshold) {
+    if (currency === "INR") {
+      if (
+        absRupees >= 10_000_000 ||
+        Math.round((absRupees / 100_000) * 10) >= 1000
+      ) {
+        body = formatCompactScaled(absRupees / 10_000_000, "Cr");
+      } else if (
+        absRupees >= 100_000 ||
+        Math.round((absRupees / 1_000) * 10) >= 1000
+      ) {
+        body = formatCompactScaled(absRupees / 100_000, "L");
+      } else {
+        body = formatCompactScaled(absRupees / 1_000, "K");
+      }
+    } else if (
+      absRupees >= 1_000_000_000 ||
+      Math.round((absRupees / 1_000_000) * 10) >= 10_000
+    ) {
+      body = formatCompactScaled(absRupees / 1_000_000_000, "B");
+    } else if (
+      absRupees >= 1_000_000 ||
+      Math.round((absRupees / 1_000) * 10) >= 10_000
+    ) {
+      body = formatCompactScaled(absRupees / 1_000_000, "M");
+    } else {
+      body = formatCompactScaled(absRupees / 1_000, "K");
+    }
+  } else if (absMinor > 0 && absMinor < 100) {
+    body = `0.${String(absMinor).padStart(2, "0")}`;
   } else {
     const whole = Math.floor(absMinor / 100).toString();
     body =
@@ -145,7 +181,13 @@ export function splitMinorCurrency(
  * Formats a Unix millisecond timestamp as "4 Dec, 1:01 PM" in local time.
  */
 export function formatShortTransactionDate(epochMs: number): string {
+  if (!Number.isFinite(epochMs)) {
+    return "—";
+  }
   const date = new Date(epochMs);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
   const day = date.getDate();
   const month = MONTHS[date.getMonth()];
 
@@ -158,7 +200,8 @@ export function formatShortTransactionDate(epochMs: number): string {
 }
 
 export function getTimeOfDayGreeting(nowMs: number = Date.now()): string {
-  const hour = new Date(nowMs).getHours();
+  const safeMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const hour = new Date(safeMs).getHours();
   if (hour < 12) {
     return "Good morning";
   }

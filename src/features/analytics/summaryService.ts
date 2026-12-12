@@ -102,23 +102,33 @@ export function getAvailableMonths(
   transactions: readonly TransactionWithDetails[],
   nowMs: number = Date.now()
 ): MonthBucket[] {
-  const map = new Map<string, MonthBucket>();
-  const current = getMonthBucketFromEpoch(nowMs);
-  map.set(current.key, current);
+  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const nowDate = new Date(safeNowMs);
+  const nowYear = nowDate.getFullYear();
+  const nowMonth = nowDate.getMonth();
+
+  const seen = new Map<number, MonthBucket>();
+  seen.set(nowYear * 12 + nowMonth, buildMonthBucket(nowYear, nowMonth));
 
   for (const tx of transactions) {
-    const bucket = getMonthBucketFromEpoch(tx.occurredAt);
-    if (!map.has(bucket.key)) {
-      map.set(bucket.key, bucket);
+    if (!Number.isFinite(tx.occurredAt)) {
+      continue;
+    }
+    const d = new Date(tx.occurredAt);
+    if (Number.isNaN(d.getTime())) {
+      continue;
+    }
+    const year = d.getFullYear();
+    const month = d.getMonth();
+    const numericKey = year * 12 + month;
+    if (!seen.has(numericKey)) {
+      seen.set(numericKey, buildMonthBucket(year, month));
     }
   }
 
-  return Array.from(map.values()).sort((a, b) => {
-    if (a.year !== b.year) {
-      return b.year - a.year;
-    }
-    return b.month - a.month;
-  });
+  return Array.from(seen.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map((entry) => entry[1]);
 }
 
 /**
@@ -129,6 +139,8 @@ export function computeMonthlySummary(
   target: Pick<MonthBucket, "year" | "month">
 ): MonthlySummary {
   const bucket = buildMonthBucket(target.year, target.month);
+  const monthStartMs = new Date(target.year, target.month, 1).getTime();
+  const monthEndMs = new Date(target.year, target.month + 1, 1).getTime();
 
   let totalDebitMinor = 0;
   let totalCreditMinor = 0;
@@ -147,8 +159,11 @@ export function computeMonthlySummary(
   >();
 
   for (const tx of transactions) {
-    const d = new Date(tx.occurredAt);
-    if (d.getFullYear() !== target.year || d.getMonth() !== target.month) {
+    if (
+      !Number.isFinite(tx.occurredAt) ||
+      tx.occurredAt < monthStartMs ||
+      tx.occurredAt >= monthEndMs
+    ) {
       continue;
     }
 
@@ -180,7 +195,12 @@ export function computeMonthlySummary(
   const categoryBreakdown: CategorySpendItem[] = Array.from(
     categoryTotals.values()
   )
-    .sort((a, b) => b.amountMinor - a.amountMinor)
+    .sort(
+      (a, b) =>
+        b.amountMinor - a.amountMinor ||
+        b.transactionCount - a.transactionCount ||
+        a.categoryName.localeCompare(b.categoryName)
+    )
     .map((item) => ({
       ...item,
       percentage:
@@ -202,14 +222,6 @@ export function computeMonthlySummary(
   };
 }
 
-function toLocalDateKey(epochMs: number): string {
-  const date = new Date(epochMs);
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
 /**
  * Computes daily debit spend for the last 7 local calendar days ending on nowMs.
  */
@@ -217,40 +229,61 @@ export function computeLast7DaysSpend(
   transactions: readonly TransactionWithDetails[],
   nowMs: number = Date.now()
 ): Last7DaysSummary {
-  const anchor = new Date(nowMs);
-  anchor.setHours(0, 0, 0, 0);
+  const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const anchor = new Date(safeNowMs);
+  const anchorYear = anchor.getFullYear();
+  const anchorMonth = anchor.getMonth();
+  const anchorDate = anchor.getDate();
 
-  const dailyTotals = new Map<string, number>();
-  for (const tx of transactions) {
-    if (tx.direction !== "debit") {
-      continue;
-    }
-    const key = toLocalDateKey(tx.occurredAt);
-    dailyTotals.set(key, (dailyTotals.get(key) ?? 0) + tx.amountMinor);
-  }
-
+  const dayStarts: number[] = [];
   const days: DailySpendPoint[] = [];
-  let peakMinor = 0;
-  let totalMinor = 0;
 
   for (let offset = -6; offset <= 0; offset += 1) {
-    const d = new Date(
-      anchor.getFullYear(),
-      anchor.getMonth(),
-      anchor.getDate() + offset
-    );
-    const key = toLocalDateKey(d.getTime());
-    const amountMinor = dailyTotals.get(key) ?? 0;
-    if (amountMinor > peakMinor) {
-      peakMinor = amountMinor;
-    }
-    totalMinor += amountMinor;
+    const d = new Date(anchorYear, anchorMonth, anchorDate + offset);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const dayStr = String(d.getDate()).padStart(2, "0");
+    dayStarts.push(d.getTime());
     days.push({
-      dateKey: key,
+      dateKey: `${y}-${m}-${dayStr}`,
       dayLabel: DAY_INITIALS[d.getDay()],
-      amountMinor,
+      amountMinor: 0,
       isToday: offset === 0,
     });
+  }
+
+  const windowStartMs = dayStarts[0];
+  const windowEndMs = new Date(
+    anchorYear,
+    anchorMonth,
+    anchorDate + 1
+  ).getTime();
+
+  for (const tx of transactions) {
+    if (
+      tx.direction !== "debit" ||
+      !Number.isFinite(tx.occurredAt) ||
+      tx.occurredAt < windowStartMs ||
+      tx.occurredAt >= windowEndMs
+    ) {
+      continue;
+    }
+
+    for (let i = 6; i >= 0; i -= 1) {
+      if (tx.occurredAt >= dayStarts[i]) {
+        days[i].amountMinor += tx.amountMinor;
+        break;
+      }
+    }
+  }
+
+  let peakMinor = 0;
+  let totalMinor = 0;
+  for (const day of days) {
+    if (day.amountMinor > peakMinor) {
+      peakMinor = day.amountMinor;
+    }
+    totalMinor += day.amountMinor;
   }
 
   return { days, peakMinor, totalMinor };
@@ -263,39 +296,33 @@ export function computeLast7DaysSpend(
 export function groupTransactionsByMonth(
   transactions: readonly TransactionWithDetails[]
 ): TransactionMonthSection[] {
-  const sectionsByKey = new Map<
-    string,
-    { year: number; month: number; section: TransactionMonthSection }
-  >();
+  const sectionsByKey = new Map<number, TransactionMonthSection>();
 
   for (const tx of transactions) {
+    if (!Number.isFinite(tx.occurredAt)) {
+      continue;
+    }
     const d = new Date(tx.occurredAt);
+    if (Number.isNaN(d.getTime())) {
+      continue;
+    }
     const year = d.getFullYear();
     const month = d.getMonth();
-    const key = `${year}-${String(month + 1).padStart(2, "0")}`;
+    const numericKey = year * 12 + month;
 
-    let entry = sectionsByKey.get(key);
-    if (!entry) {
-      entry = {
-        year,
-        month,
-        section: {
-          key,
-          title: `${FULL_MONTHS[month]} ${year}`,
-          data: [],
-        },
+    let section = sectionsByKey.get(numericKey);
+    if (!section) {
+      section = {
+        key: `${year}-${String(month + 1).padStart(2, "0")}`,
+        title: `${FULL_MONTHS[month]} ${year}`,
+        data: [],
       };
-      sectionsByKey.set(key, entry);
+      sectionsByKey.set(numericKey, section);
     }
-    entry.section.data.push(tx);
+    section.data.push(tx);
   }
 
-  return Array.from(sectionsByKey.values())
-    .sort((a, b) => {
-      if (a.year !== b.year) {
-        return b.year - a.year;
-      }
-      return b.month - a.month;
-    })
-    .map((entry) => entry.section);
+  return Array.from(sectionsByKey.entries())
+    .sort((a, b) => b[0] - a[0])
+    .map((entry) => entry[1]);
 }
