@@ -1,4 +1,11 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import {
   Alert,
   FlatList,
@@ -107,14 +114,42 @@ function buildCardSliceStyle(
   };
 }
 
+const CategoryAssignChip = memo(function CategoryAssignChip({
+  recipientId,
+  category,
+  selected = false,
+  onAssign,
+}: {
+  recipientId: number;
+  category: CategoryRecord;
+  selected?: boolean;
+  onAssign: (recipientId: number, categoryId: number) => void;
+}) {
+  const handlePress = useCallback(() => {
+    onAssign(recipientId, category.id);
+  }, [onAssign, recipientId, category.id]);
+
+  return (
+    <PillButton
+      label={category.name}
+      variant={selected ? "primary" : "secondary"}
+      size="sm"
+      leadingDotColor={selected ? undefined : (category.color ?? undefined)}
+      onPress={handlePress}
+    />
+  );
+});
+
 const PendingRecipientCard = memo(function PendingRecipientCard({
   recipient,
   categories,
   onAssign,
+  onCreateCategory,
 }: {
   recipient: UncategorizedRecipientSummary;
   categories: readonly CategoryRecord[];
   onAssign: (recipientId: number, categoryId: number) => void;
+  onCreateCategory: () => void;
 }) {
   const { colors } = useTheme();
 
@@ -136,19 +171,25 @@ const PendingRecipientCard = memo(function PendingRecipientCard({
       </Text>
 
       {categories.length === 0 ? (
-        <Text style={[styles.emptyHint, { color: colors.textSecondary }]}>
-          Create a category above to assign.
-        </Text>
+        <View style={styles.emptyActionWrap}>
+          <Text style={[styles.emptyHint, { color: colors.textSecondary }]}>
+            No categories yet. Create one to categorize this recipient.
+          </Text>
+          <PillButton
+            label="+ New Category"
+            variant="primary"
+            size="sm"
+            onPress={onCreateCategory}
+          />
+        </View>
       ) : (
         <View style={styles.chipWrap}>
           {categories.map((cat) => (
-            <PillButton
+            <CategoryAssignChip
               key={cat.id}
-              label={cat.name}
-              variant="secondary"
-              size="sm"
-              leadingDotColor={cat.color ?? undefined}
-              onPress={() => onAssign(recipient.id, cat.id)}
+              recipientId={recipient.id}
+              category={cat}
+              onAssign={onAssign}
             />
           ))}
         </View>
@@ -244,21 +285,15 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
             style={[styles.ruleDrawer, { borderTopColor: colors.separator }]}
           >
             <View style={styles.chipWrap}>
-              {categories.map((cat) => {
-                const selected = cat.id === rule.categoryId;
-                return (
-                  <PillButton
-                    key={cat.id}
-                    label={cat.name}
-                    variant={selected ? "primary" : "secondary"}
-                    size="sm"
-                    leadingDotColor={
-                      selected ? undefined : (cat.color ?? undefined)
-                    }
-                    onPress={() => onAssignAndClose(rule.id, cat.id)}
-                  />
-                );
-              })}
+              {categories.map((cat) => (
+                <CategoryAssignChip
+                  key={cat.id}
+                  recipientId={rule.id}
+                  category={cat}
+                  selected={cat.id === rule.categoryId}
+                  onAssign={onAssignAndClose}
+                />
+              ))}
             </View>
           </View>
         ) : null}
@@ -359,6 +394,7 @@ export default function CategoriesScreen() {
   const editCategory = useTransactionStore((s) => s.editCategory);
   const removeCategory = useTransactionStore((s) => s.removeCategory);
   const refresh = useTransactionStore((s) => s.refresh);
+  const dismissToast = useTransactionStore((s) => s.dismissToast);
 
   const [activeTab, setActiveTab] = useState<CategoriesTab>(
     params.tab === "manage" ? "manage" : "rules"
@@ -372,6 +408,8 @@ export default function CategoriesScreen() {
   const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0]);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [sheetKeyboardInset, setSheetKeyboardInset] = useState(0);
+  const editingCategoryIdRef = useRef<number | null>(null);
+  editingCategoryIdRef.current = editingCategory?.id ?? null;
 
   useEffect(() => {
     if (params.tab === "manage") {
@@ -411,8 +449,20 @@ export default function CategoriesScreen() {
   const closeSheet = useCallback(() => {
     Keyboard.dismiss();
     setSheetVisible(false);
-    setSheetError(null);
   }, []);
+
+  useEffect(() => {
+    if (sheetVisible) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      setEditingCategory(null);
+      setNameInput("");
+      setSelectedColor(COLOR_SWATCHES[0]);
+      setSheetError(null);
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [sheetVisible]);
 
   const handleOpenCreate = useCallback(() => {
     setEditingCategory(null);
@@ -458,10 +508,11 @@ export default function CategoriesScreen() {
     if (ok) {
       closeSheet();
     } else {
-      setSheetError(
+      const message =
         useTransactionStore.getState().toast?.message ??
-          "Could not save category."
-      );
+        "Could not save category.";
+      dismissToast();
+      setSheetError(message);
     }
   };
 
@@ -478,7 +529,7 @@ export default function CategoriesScreen() {
             onPress: () => {
               if (
                 removeCategory(category.id) &&
-                editingCategory?.id === category.id
+                editingCategoryIdRef.current === category.id
               ) {
                 closeSheet();
               }
@@ -487,7 +538,7 @@ export default function CategoriesScreen() {
         ]
       );
     },
-    [removeCategory, editingCategory, closeSheet]
+    [removeCategory, closeSheet]
   );
 
   const handleAssign = useCallback(
@@ -615,6 +666,7 @@ export default function CategoriesScreen() {
               recipient={item.recipient}
               categories={categories}
               onAssign={handleAssign}
+              onCreateCategory={handleOpenCreate}
             />
           );
         case "emptyLearned":
@@ -641,10 +693,17 @@ export default function CategoriesScreen() {
           );
         case "emptyCategories":
           return (
-            <SurfaceCard>
+            <SurfaceCard style={styles.emptyCategoriesCard}>
               <Text style={[typography.body, { color: colors.textSecondary }]}>
-                No categories yet. Tap + New above to add a category.
+                No categories yet. Create your first category to start
+                organizing transactions.
               </Text>
+              <PillButton
+                label="+ New Category"
+                variant="primary"
+                size="md"
+                onPress={handleOpenCreate}
+              />
             </SurfaceCard>
           );
         case "category":
@@ -667,6 +726,7 @@ export default function CategoriesScreen() {
       handleAssignRuleAndClose,
       handleConfirmDelete,
       handleDeleteRule,
+      handleOpenCreate,
       handleOpenEdit,
       handleToggleRuleEdit,
       typography.body,
@@ -1029,5 +1089,13 @@ const styles = StyleSheet.create({
   emptyHint: {
     fontFamily: FONT_FAMILY.regular,
     fontSize: 12.5,
+  },
+  emptyActionWrap: {
+    gap: 10,
+    alignItems: "flex-start",
+  },
+  emptyCategoriesCard: {
+    gap: 12,
+    alignItems: "flex-start",
   },
 });

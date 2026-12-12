@@ -32,37 +32,35 @@ export default function SettingsScreen() {
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
   const showToast = useTransactionStore((s) => s.showToast);
 
-  const [isExporting, setIsExporting] = useState(false);
-  const [isPicking, setIsPicking] = useState(false);
-  const [isRestoring, setIsRestoring] = useState(false);
+  type BusyOperation = "export" | "pick" | "restore" | "confirm-replace" | null;
+  const [busyOp, setBusyOp] = useState<BusyOperation>(null);
   const [pendingRestore, setPendingRestore] = useState<PickedBackupFile | null>(
     null
   );
 
-  const isExportingRef = useRef(false);
-  const isPickingRef = useRef(false);
-  const isRestoringRef = useRef(false);
+  const isBusyRef = useRef(false);
+  const isBusy = busyOp !== null;
 
   const handleExport = async () => {
-    if (isExportingRef.current) {
+    if (isBusyRef.current) {
       return;
     }
-    isExportingRef.current = true;
-    setIsExporting(true);
+    isBusyRef.current = true;
+    setBusyOp("export");
     try {
       await exportBackup();
     } finally {
-      isExportingRef.current = false;
-      setIsExporting(false);
+      isBusyRef.current = false;
+      setBusyOp(null);
     }
   };
 
   const handlePickRestoreFile = async () => {
-    if (isPickingRef.current || isRestoringRef.current) {
+    if (isBusyRef.current) {
       return;
     }
-    isPickingRef.current = true;
-    setIsPicking(true);
+    isBusyRef.current = true;
+    setBusyOp("pick");
     try {
       const picked = await pickBackupJsonFile();
       if (picked) {
@@ -72,59 +70,72 @@ export default function SettingsScreen() {
       const message = err instanceof Error ? err.message : String(err);
       showToast("error", message);
     } finally {
-      isPickingRef.current = false;
-      setIsPicking(false);
+      isBusyRef.current = false;
+      setBusyOp(null);
     }
   };
 
   const handleRestoreMerge = () => {
-    if (!pendingRestore || isRestoringRef.current) {
+    if (!pendingRestore || isBusyRef.current) {
       return;
     }
-    isRestoringRef.current = true;
-    setIsRestoring(true);
+    isBusyRef.current = true;
+    setBusyOp("restore");
     try {
       const res = restoreBackup(pendingRestore.backup, "merge");
       if (res) {
         setPendingRestore(null);
       }
     } finally {
-      isRestoringRef.current = false;
-      setIsRestoring(false);
+      isBusyRef.current = false;
+      setBusyOp(null);
     }
   };
 
   const handleRestoreReplace = () => {
-    if (!pendingRestore || isRestoringRef.current) {
+    if (!pendingRestore || isBusyRef.current) {
       return;
     }
+    isBusyRef.current = true;
+    setBusyOp("confirm-replace");
     const backupToRestore = pendingRestore.backup;
+    let resolved = false;
+    const release = () => {
+      if (resolved) {
+        return;
+      }
+      resolved = true;
+      isBusyRef.current = false;
+      setBusyOp(null);
+    };
+
     Alert.alert(
       "Replace all local data?",
       "This will permanently delete your current local transactions, categories, and learned rules before restoring the backup file.",
       [
-        { text: "Cancel", style: "cancel" },
+        { text: "Cancel", style: "cancel", onPress: release },
         {
           text: "Replace All",
           style: "destructive",
           onPress: () => {
-            if (isRestoringRef.current) {
+            if (resolved) {
               return;
             }
-            isRestoringRef.current = true;
-            setIsRestoring(true);
+            resolved = true;
+            setBusyOp("restore");
             try {
               const res = restoreBackup(backupToRestore, "replace");
               if (res) {
                 setPendingRestore(null);
               }
             } finally {
-              isRestoringRef.current = false;
-              setIsRestoring(false);
+              isBusyRef.current = false;
+              setBusyOp(null);
             }
           },
         },
-      ]
+      ],
+      { cancelable: true, onDismiss: release }
     );
   };
 
@@ -190,11 +201,13 @@ export default function SettingsScreen() {
           </Text>
 
           <PillButton
-            label={isExporting ? "Preparing Backup..." : "Export JSON Backup"}
+            label={
+              busyOp === "export" ? "Preparing Backup..." : "Export JSON Backup"
+            }
             variant="primary"
             size="lg"
             fullWidth
-            disabled={isExporting}
+            disabled={isBusy}
             onPress={handleExport}
           />
 
@@ -203,7 +216,7 @@ export default function SettingsScreen() {
             variant="outline"
             size="md"
             fullWidth
-            disabled={isPicking || isRestoring}
+            disabled={isBusy}
             onPress={handlePickRestoreFile}
           />
 
@@ -227,7 +240,7 @@ export default function SettingsScreen() {
                 variant="primary"
                 size="md"
                 fullWidth
-                disabled={isRestoring}
+                disabled={isBusy}
                 onPress={handleRestoreMerge}
               />
 
@@ -236,7 +249,7 @@ export default function SettingsScreen() {
                 variant="danger"
                 size="md"
                 fullWidth
-                disabled={isRestoring}
+                disabled={isBusy}
                 onPress={handleRestoreReplace}
               />
 
@@ -245,7 +258,7 @@ export default function SettingsScreen() {
                 variant="ghost"
                 size="sm"
                 fullWidth
-                disabled={isRestoring}
+                disabled={isBusy}
                 onPress={() => setPendingRestore(null)}
               />
             </SurfaceCard>

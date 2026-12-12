@@ -1,3 +1,4 @@
+import { memo } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -32,7 +33,7 @@ export interface PillButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export function PillButton({
+export const PillButton = memo(function PillButton({
   label,
   onPress,
   variant = "primary",
@@ -126,7 +127,7 @@ export function PillButton({
       </Text>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   base: {

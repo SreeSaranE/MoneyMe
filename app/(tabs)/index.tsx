@@ -127,7 +127,7 @@ export default function DashboardScreen() {
           />
         }
       >
-        {initError ? (
+        {!initialized && initError ? (
           <SurfaceCard attention style={styles.emptyCard}>
             <Text style={[typography.rowTitle, { color: colors.text }]}>
               Database unavailable
@@ -148,95 +148,120 @@ export default function DashboardScreen() {
               onPress={bootstrap}
             />
           </SurfaceCard>
-        ) : null}
-
-        <SectionLabel tight style={styles.kpiLabel}>
-          {`Spent · ${monthSummary.month.label}`}
-        </SectionLabel>
-
-        <Text style={[typography.heroKpi, { color: colors.text }]}>
-          {spentParts.wholePart}
-          <Text
-            style={[
-              typography.heroKpiDecimals,
-              { color: colors.textSecondary },
-            ]}
-          >
-            {spentParts.decimalPart}
-          </Text>
-        </Text>
-
-        <View style={styles.chipsRow}>
-          <MetricChip
-            dotTone="success"
-            value={formatCompactInr(monthSummary.totalCreditMinor, {
-              compactThresholdRupees: 100000,
-            })}
-            label="received"
-          />
-          <MetricChip
-            labelFirst
-            label="Net Flow"
-            value={formatCompactInr(monthSummary.netMinor, {
-              signed: true,
-              compactThresholdRupees: 1000,
-            })}
-            valueColor={
-              monthSummary.netMinor > 0
-                ? colors.success
-                : monthSummary.netMinor < 0
-                  ? colors.danger
-                  : colors.textSecondary
-            }
-          />
-        </View>
-
-        <SevenDayChart summary={last7Days} />
-
-        <SectionLabel>Recent Activity</SectionLabel>
-
-        {!initialized && !initError && recentTransactions.length === 0 ? (
+        ) : !initialized ? (
           <SurfaceCard style={styles.emptyCard}>
             <Text style={[typography.body, { color: colors.textSecondary }]}>
               Loading transactions...
             </Text>
           </SurfaceCard>
-        ) : recentTransactions.length === 0 ? (
-          <SurfaceCard style={styles.emptyCard}>
-            <Text style={[typography.rowTitle, { color: colors.text }]}>
-              No transactions yet
-            </Text>
-            <Text
-              style={[
-                typography.body,
-                styles.emptyBody,
-                { color: colors.textSecondary },
-              ]}
-            >
-              Share any Google Pay receipt screenshot to MoneyMe or tap + below
-              to record an entry offline.
-            </Text>
-            <PillButton
-              label="Open Share Probe"
-              variant="secondary"
-              size="md"
-              onPress={() => router.push("/probe")}
-            />
-          </SurfaceCard>
         ) : (
-          <SurfaceCard>
-            {recentTransactions.map((tx, idx) => (
-              <TransactionRow
-                key={tx.id}
-                transaction={tx}
-                onPress={handleOpenEdit}
-                debitRed
-                showTopDivider={idx > 0}
-                isFirst={idx === 0}
-                isLast={idx === recentTransactions.length - 1}
+          <>
+            {initError ? (
+              <SurfaceCard attention style={styles.emptyCard}>
+                <Text style={[typography.rowTitle, { color: colors.text }]}>
+                  Database unavailable
+                </Text>
+                <Text
+                  style={[
+                    typography.body,
+                    styles.emptyBody,
+                    { color: colors.textSecondary },
+                  ]}
+                >
+                  {initError}
+                </Text>
+                <PillButton
+                  label="Retry"
+                  variant="primary"
+                  size="md"
+                  onPress={handleRefresh}
+                />
+              </SurfaceCard>
+            ) : null}
+
+            <SectionLabel tight style={styles.kpiLabel}>
+              {`Spent · ${monthSummary.month.label}`}
+            </SectionLabel>
+
+            <Text style={[typography.heroKpi, { color: colors.text }]}>
+              {spentParts.wholePart}
+              <Text
+                style={[
+                  typography.heroKpiDecimals,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                {spentParts.decimalPart}
+              </Text>
+            </Text>
+
+            <View style={styles.chipsRow}>
+              <MetricChip
+                dotTone="success"
+                value={formatCompactInr(monthSummary.totalCreditMinor, {
+                  compactThresholdRupees: 100000,
+                })}
+                label="received"
               />
-            ))}
-          </SurfaceCard>
+              <MetricChip
+                labelFirst
+                label="Net Flow"
+                value={formatCompactInr(monthSummary.netMinor, {
+                  signed: true,
+                  compactThresholdRupees: 1000,
+                })}
+                valueColor={
+                  monthSummary.netMinor > 0
+                    ? colors.success
+                    : monthSummary.netMinor < 0
+                      ? colors.danger
+                      : colors.textSecondary
+                }
+              />
+            </View>
+
+            <SevenDayChart summary={last7Days} />
+
+            <SectionLabel>Recent Activity</SectionLabel>
+
+            {recentTransactions.length === 0 ? (
+              <SurfaceCard style={styles.emptyCard}>
+                <Text style={[typography.rowTitle, { color: colors.text }]}>
+                  No transactions yet
+                </Text>
+                <Text
+                  style={[
+                    typography.body,
+                    styles.emptyBody,
+                    { color: colors.textSecondary },
+                  ]}
+                >
+                  Share any Google Pay receipt screenshot to MoneyMe or tap +
+                  below to record an entry offline.
+                </Text>
+                <PillButton
+                  label="Open Share Probe"
+                  variant="secondary"
+                  size="md"
+                  onPress={() => router.push("/probe")}
+                />
+              </SurfaceCard>
+            ) : (
+              <SurfaceCard>
+                {recentTransactions.map((tx, idx) => (
+                  <TransactionRow
+                    key={tx.id}
+                    transaction={tx}
+                    onPress={handleOpenEdit}
+                    debitRed
+                    showTopDivider={idx > 0}
+                    isFirst={idx === 0}
+                    isLast={idx === recentTransactions.length - 1}
+                  />
+                ))}
+              </SurfaceCard>
+            )}
+          </>
         )}
       </ScrollView>
     </SafeAreaView>
