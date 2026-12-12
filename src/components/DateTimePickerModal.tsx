@@ -341,6 +341,7 @@ export function DateTimePickerModal({
   const reduceMotionRef = useRef(reduceMotion);
   const touchStartRef = useRef({ x: DIAL_CENTER, y: DIAL_CENTER });
   const isDraggingRef = useRef(false);
+  const isAwaitingStopRef = useRef(false);
   const didTouchDialRef = useRef(false);
   const autoAdvanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentAngleRef = useRef(initialHourDeg);
@@ -417,7 +418,9 @@ export function DateTimePickerModal({
   }, [angleAnim]);
 
   const syncAngleOnGrab = useCallback(() => {
+    isAwaitingStopRef.current = true;
     angleAnim.stopAnimation((stoppedVal) => {
+      isAwaitingStopRef.current = false;
       if (
         isDraggingRef.current &&
         typeof stoppedVal === "number" &&
@@ -477,6 +480,7 @@ export function DateTimePickerModal({
       clearAutoAdvanceTimer();
       stopDragLoop();
       isDraggingRef.current = false;
+      isAwaitingStopRef.current = false;
       didTouchDialRef.current = false;
 
       const resetDate = new Date(initialEpochMs);
@@ -505,6 +509,7 @@ export function DateTimePickerModal({
       clearAutoAdvanceTimer();
       stopDragLoop();
       isDraggingRef.current = false;
+      isAwaitingStopRef.current = false;
       didTouchDialRef.current = false;
       angleAnim.stopAnimation();
     }
@@ -631,6 +636,7 @@ export function DateTimePickerModal({
   const finishGesture = useCallback(
     (isRelease: boolean) => {
       isDraggingRef.current = false;
+      isAwaitingStopRef.current = false;
       stopDragLoop();
 
       if (reduceMotionRef.current) {
@@ -717,7 +723,6 @@ export function DateTimePickerModal({
         }
 
         applyDragPointRef.current(locationX, locationY);
-        startDragLoop();
       },
       onPanResponderMove: (_, gesture) => {
         const x = touchStartRef.current.x + gesture.dx;
@@ -746,11 +751,14 @@ export function DateTimePickerModal({
               useNativeDriver: true,
             }).start();
           }
-          startDragLoop();
         }
 
         applyDragPointRef.current(x, y);
-        if (isDraggingRef.current && dragRafRef.current === null) {
+        if (
+          isDraggingRef.current &&
+          !isAwaitingStopRef.current &&
+          dragRafRef.current === null
+        ) {
           startDragLoop();
         }
       },

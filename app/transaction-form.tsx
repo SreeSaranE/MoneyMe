@@ -1,5 +1,4 @@
 import {
-  memo,
   useCallback,
   useEffect,
   useMemo,
@@ -10,12 +9,11 @@ import {
 import {
   Alert,
   BackHandler,
-  Image,
   Keyboard,
+  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
@@ -30,16 +28,15 @@ import {
   type RecipientSelection,
 } from "@/components/RecipientPickerModal";
 import {
-  ChevronIcon,
-  CloseIcon,
-  PillButton,
-  PlusIcon,
-  SearchIcon,
-  SectionLabel,
-  StatusDot,
-  SurfaceCard,
-  TopBar,
-} from "@/components/ui";
+  AccountStep,
+  AmountStep,
+  DetailsStep,
+  PartyStep,
+  type FormStep,
+  type OpenDrawer,
+  type ProductDraft,
+} from "@/components/transaction-form";
+import { CloseIcon, PillButton, TopBar } from "@/components/ui";
 import {
   TRANSACTION_ACCOUNTS,
   type TransactionProduct,
@@ -50,146 +47,14 @@ import type { TransactionDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
-  formatMinorCurrency,
-  formatTransactionDate,
-} from "@/utils/formatters";
-import {
-  NUMPAD_KEYS,
   applyNumpadKey,
-  formatNumpadBuffer,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
   sanitizeProductAmountInput,
 } from "@/utils/numpadUtils";
 
-type OpenDrawer = "account" | "category" | null;
-type FormStep = "amount" | "from" | "to" | "details";
-
-interface ProductDraft {
-  id: number;
-  name: string;
-  amount: string;
-}
-
-const ACCOUNT_META: Record<
-  string,
-  { badge: string; isGpayTone: boolean }
-> = {
-  GPay: { badge: "G", isGpayTone: true },
-  "UPI Lite": { badge: "U", isGpayTone: true },
-  PhonePe: { badge: "P", isGpayTone: false },
-  Cash: { badge: "₹", isGpayTone: false },
-  "HDFC Bank": { badge: "H", isGpayTone: false },
-  Card: { badge: "C", isGpayTone: false },
-};
-
 const EMPTY_RECIPIENTS: RecipientSummary[] = [];
 const EMPTY_ACCOUNTS: readonly string[] = [];
-
-const ProductRowItem = memo(function ProductRowItem({
-  item,
-  onUpdate,
-  onRemove,
-  onFocusField,
-  registerNameRef,
-  registerAmountRef,
-  onFocusAmount,
-}: {
-  item: ProductDraft;
-  onUpdate: (id: number, field: "name" | "amount", value: string) => void;
-  onRemove: (id: number) => void;
-  onFocusField: () => void;
-  registerNameRef: (
-    id: number,
-    node: ComponentRef<typeof TextInput> | null
-  ) => void;
-  registerAmountRef: (
-    id: number,
-    node: ComponentRef<typeof TextInput> | null
-  ) => void;
-  onFocusAmount: (id: number) => void;
-}) {
-  const { colors, radii } = useTheme();
-  const handleNameRef = useCallback(
-    (node: ComponentRef<typeof TextInput> | null) =>
-      registerNameRef(item.id, node),
-    [item.id, registerNameRef]
-  );
-  const handleAmountRef = useCallback(
-    (node: ComponentRef<typeof TextInput> | null) =>
-      registerAmountRef(item.id, node),
-    [item.id, registerAmountRef]
-  );
-
-  return (
-    <View style={styles.productRow}>
-      <TextInput
-        ref={handleNameRef}
-        value={item.name}
-        onChangeText={(text) => onUpdate(item.id, "name", text)}
-        placeholder="Product"
-        placeholderTextColor={colors.textTertiary}
-        returnKeyType="next"
-        onSubmitEditing={() => onFocusAmount(item.id)}
-        onFocus={onFocusField}
-        style={[
-          styles.productInput,
-          styles.productNameInput,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.separator,
-            borderRadius: radii.sm,
-            color: colors.text,
-          },
-        ]}
-      />
-      <TextInput
-        ref={handleAmountRef}
-        value={item.amount}
-        onChangeText={(text) => onUpdate(item.id, "amount", text)}
-        placeholder="Amount"
-        placeholderTextColor={colors.textTertiary}
-        keyboardType="decimal-pad"
-        returnKeyType="done"
-        onFocus={onFocusField}
-        style={[
-          styles.productInput,
-          styles.productAmountInput,
-          {
-            backgroundColor: colors.surface,
-            borderColor: colors.separator,
-            borderRadius: radii.sm,
-            color: colors.text,
-          },
-        ]}
-      />
-      <Pressable
-        onPress={() => onRemove(item.id)}
-        accessibilityLabel="Remove product"
-        style={({ pressed }) => [
-          styles.removeProductBtn,
-          {
-            backgroundColor: pressed ? colors.borderStrong : colors.surface,
-            borderColor: colors.separator,
-            borderRadius: radii.pill,
-          },
-        ]}
-      >
-        <CloseIcon size={11} color={colors.textTertiary} />
-      </Pressable>
-    </View>
-  );
-});
-
-function formatBigAmount(
-  amountMinor: number,
-  direction: TransactionDirection,
-  currency: string = "INR"
-): string {
-  const formatted = formatMinorCurrency(amountMinor, currency);
-  const clean = amountMinor % 100 === 0 ? formatted.slice(0, -3) : formatted;
-  return direction === "credit" ? `+${clean}` : clean;
-}
 
 export default function TransactionFormScreen() {
   const params = useLocalSearchParams<{ id?: string; mode?: string }>();
@@ -209,6 +74,9 @@ export default function TransactionFormScreen() {
   const categories = useTransactionStore((s) => s.categories);
   const recipients = useTransactionStore((s) => s.recipients);
   const pendingFallback = useTransactionStore((s) => s.pendingFallback);
+  const pendingFallbackQueueLength = useTransactionStore(
+    (s) => s.pendingFallbackQueue.length
+  );
   const addManualTransaction = useTransactionStore(
     (s) => s.addManualTransaction
   );
@@ -216,6 +84,9 @@ export default function TransactionFormScreen() {
   const removeTransaction = useTransactionStore((s) => s.removeTransaction);
   const clearPendingFallback = useTransactionStore(
     (s) => s.clearPendingFallback
+  );
+  const clearAllPendingFallbacks = useTransactionStore(
+    (s) => s.clearAllPendingFallbacks
   );
 
   const existingTx = useMemo(() => {
@@ -280,20 +151,43 @@ export default function TransactionFormScreen() {
   const [recipientModalOpen, setRecipientModalOpen] = useState<boolean>(false);
   const [dtModalOpen, setDtModalOpen] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [keyboardInset, setKeyboardInset] = useState<number>(0);
 
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const baseHeightRef = useRef<number>(0);
-  const currentHeightRef = useRef<number>(0);
-  const isKeyboardOpenRef = useRef<boolean>(false);
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedEditIdRef = useRef<number | null>(existingTx?.id ?? null);
   const isSubmittingRef = useRef<boolean>(false);
   const isDeletingRef = useRef<boolean>(false);
   const isFallbackRef = useRef<boolean>(isFallback);
   const fallbackHandledRef = useRef<boolean>(false);
+  const rememberTouchedRef = useRef<boolean>(false);
   isFallbackRef.current = isFallback;
+
+  const resetCreateForm = useCallback(() => {
+    setStep("amount");
+    setDirection("debit");
+    setAmountMinor(0);
+    setAmountBuf("");
+    setAccount("GPay");
+    setCounterparty("");
+    setPartyQuery("");
+    setSelectedCategoryId(null);
+    setCategoryAutoApplied(false);
+    setRememberForRecipient(false);
+    rememberTouchedRef.current = false;
+    setOccurredAt(Date.now());
+    setDescription("");
+    setProducts([]);
+    setAutoFocusProductId(null);
+    setOpenDrawer(null);
+    setNumpadOpen(false);
+    setRecipientModalOpen(false);
+    setDtModalOpen(false);
+    setValidationError(null);
+    isSubmittingRef.current = false;
+    isDeletingRef.current = false;
+    fallbackHandledRef.current = false;
+  }, []);
 
   useEffect(() => {
     if (existingTx !== null && hydratedEditIdRef.current !== existingTx.id) {
@@ -308,6 +202,7 @@ export default function TransactionFormScreen() {
       setSelectedCategoryId(existingTx.categoryId);
       setCategoryAutoApplied(false);
       setRememberForRecipient(false);
+      rememberTouchedRef.current = false;
       setOccurredAt(existingTx.occurredAt);
       setDescription(existingTx.description ?? "");
       setProducts(
@@ -330,29 +225,9 @@ export default function TransactionFormScreen() {
 
     if (!hasEditingParam && hydratedEditIdRef.current !== null) {
       hydratedEditIdRef.current = null;
-      setStep("amount");
-      setDirection("debit");
-      setAmountMinor(0);
-      setAmountBuf("");
-      setAccount("GPay");
-      setCounterparty("");
-      setPartyQuery("");
-      setSelectedCategoryId(null);
-      setCategoryAutoApplied(false);
-      setRememberForRecipient(false);
-      setOccurredAt(Date.now());
-      setDescription("");
-      setProducts([]);
-      setAutoFocusProductId(null);
-      setOpenDrawer(null);
-      setNumpadOpen(false);
-      setRecipientModalOpen(false);
-      setDtModalOpen(false);
-      setValidationError(null);
-      isSubmittingRef.current = false;
-      isDeletingRef.current = false;
+      resetCreateForm();
     }
-  }, [hasEditingParam, editingId, existingTx]);
+  }, [hasEditingParam, editingId, existingTx, resetCreateForm]);
 
   const selectedCategory = useMemo(
     () => categories.find((c) => c.id === selectedCategoryId) ?? null,
@@ -360,10 +235,6 @@ export default function TransactionFormScreen() {
   );
   const validCategoryId = selectedCategory?.id ?? null;
 
-  const accountMeta = ACCOUNT_META[account] ?? {
-    badge: (account[0] || "A").toUpperCase(),
-    isGpayTone: false,
-  };
   const monogram = (counterparty.trim()[0] || "?").toUpperCase();
   const isCredit = direction === "credit";
   const isStepAmountValid = (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0;
@@ -381,11 +252,6 @@ export default function TransactionFormScreen() {
         : null,
     [recipients, normalizedCounterparty]
   );
-
-  const isRecipientSelected = (r: RecipientSummary): boolean =>
-    normalizedCounterparty
-      ? r.normalizedName === normalizedCounterparty
-      : counterparty.trim().toLowerCase() === r.displayName.toLowerCase();
 
   const frequentRecipients = useMemo(() => {
     if (isEditMode) {
@@ -499,30 +365,46 @@ export default function TransactionFormScreen() {
     return !recipients.some((r) => r.displayName.toLowerCase() === lower);
   }, [isEditMode, counterparty, normalizedCounterparty, recipients]);
 
-  const handleSelectRecipient = (selection: RecipientSelection) => {
-    setCounterparty(selection.displayName);
-    if (selection.isExisting && selection.categoryId !== null) {
-      setSelectedCategoryId(selection.categoryId);
-      setCategoryAutoApplied(true);
-    } else {
-      if (categoryAutoApplied) {
-        setSelectedCategoryId(null);
+  const handleSelectRecipient = useCallback(
+    (selection: RecipientSelection) => {
+      setCounterparty(selection.displayName);
+      if (selection.isExisting && selection.categoryId !== null) {
+        setSelectedCategoryId(selection.categoryId);
+        setCategoryAutoApplied(true);
+      } else {
+        setSelectedCategoryId((prev) => (categoryAutoApplied ? null : prev));
+        setCategoryAutoApplied(false);
       }
-      setCategoryAutoApplied(false);
-    }
-    setRememberForRecipient(false);
-    setRecipientModalOpen(false);
-    setPartyQuery("");
-    setValidationError(null);
-  };
+      setRememberForRecipient(false);
+      rememberTouchedRef.current = false;
+      setRecipientModalOpen(false);
+      setPartyQuery("");
+      setValidationError(null);
+    },
+    [categoryAutoApplied]
+  );
 
-  const handlePickRecipientItem = (r: RecipientSummary) => {
-    handleSelectRecipient({
-      displayName: r.displayName,
-      categoryId: r.categoryId,
-      isExisting: true,
-    });
-  };
+  const handlePickRecipientItem = useCallback(
+    (r: RecipientSummary) => {
+      handleSelectRecipient({
+        displayName: r.displayName,
+        categoryId: r.categoryId,
+        isExisting: true,
+      });
+    },
+    [handleSelectRecipient]
+  );
+
+  const handleSelectCustomRecipient = useCallback(
+    (displayName: string) => {
+      handleSelectRecipient({
+        displayName,
+        categoryId: null,
+        isExisting: false,
+      });
+    },
+    [handleSelectRecipient]
+  );
 
   const navigateExit = useCallback(() => {
     if (router.canGoBack()) {
@@ -532,21 +414,38 @@ export default function TransactionFormScreen() {
     }
   }, []);
 
-  const handleCancel = useCallback(() => {
-    if (isFallback && !fallbackHandledRef.current) {
+  const finishCurrentFallback = useCallback(() => {
+    clearPendingFallback();
+    const remaining = useTransactionStore.getState().pendingFallbackQueue.length;
+    if (remaining > 0) {
+      resetCreateForm();
+    } else {
       fallbackHandledRef.current = true;
-      clearPendingFallback();
+      navigateExit();
+    }
+  }, [clearPendingFallback, resetCreateForm, navigateExit]);
+
+  const handleDiscardAllFallbacks = useCallback(() => {
+    fallbackHandledRef.current = true;
+    clearAllPendingFallbacks();
+    navigateExit();
+  }, [clearAllPendingFallbacks, navigateExit]);
+
+  const handleCancel = useCallback(() => {
+    if (isFallback) {
+      finishCurrentFallback();
+      return;
     }
     navigateExit();
-  }, [isFallback, clearPendingFallback, navigateExit]);
+  }, [isFallback, finishCurrentFallback, navigateExit]);
 
   useEffect(() => {
     return () => {
       if (isFallbackRef.current && !fallbackHandledRef.current) {
-        clearPendingFallback();
+        clearAllPendingFallbacks();
       }
     };
-  }, [clearPendingFallback]);
+  }, [clearAllPendingFallbacks]);
 
   const handlePromptCancel = useCallback(() => {
     const hasInput =
@@ -561,25 +460,36 @@ export default function TransactionFormScreen() {
       handleCancel();
       return;
     }
-    Alert.alert(
-      "Cancel transaction?",
-      "Discard this unsaved transaction?",
-      [
+    if (isFallback && pendingFallbackQueueLength > 1) {
+      Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
         { text: "Keep Editing", style: "cancel" },
+        { text: "Skip This", onPress: handleCancel },
         {
-          text: "Discard",
+          text: "Discard All",
           style: "destructive",
-          onPress: handleCancel,
+          onPress: handleDiscardAllFallbacks,
         },
-      ]
-    );
+      ]);
+      return;
+    }
+    Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
+      { text: "Keep Editing", style: "cancel" },
+      {
+        text: "Discard",
+        style: "destructive",
+        onPress: handleCancel,
+      },
+    ]);
   }, [
     amountBuf,
     counterparty,
     partyQuery,
     description,
     products,
+    isFallback,
+    pendingFallbackQueueLength,
     handleCancel,
+    handleDiscardAllFallbacks,
   ]);
 
   const handleBack = useCallback(() => {
@@ -641,7 +551,23 @@ export default function TransactionFormScreen() {
     }
   };
 
-  const handleAmountNext = () => {
+  const handleNumpadKeyPress = useCallback(
+    (k: string) => {
+      const next = applyNumpadKey(amountBuf, k);
+      setValidationError(null);
+      setAmountBuf(next);
+      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+    },
+    [amountBuf]
+  );
+
+  const handleNumpadBackspaceLongPress = useCallback(() => {
+    setValidationError(null);
+    setAmountBuf("");
+    setAmountMinor(0);
+  }, []);
+
+  const handleAmountNext = useCallback(() => {
     const parsed = parseNumpadBufferToMinor(amountBuf);
     if (parsed === null || parsed <= 0) {
       setValidationError("Enter a positive amount.");
@@ -650,9 +576,48 @@ export default function TransactionFormScreen() {
     setAmountMinor(parsed);
     setValidationError(null);
     setStep("from");
-  };
+  }, [amountBuf]);
 
-  const handlePartyNext = (nextStep: "to" | "details") => {
+  const handleGoToAmount = useCallback(() => {
+    setValidationError(null);
+    setStep("amount");
+  }, []);
+
+  const handleGoToFrom = useCallback(() => {
+    setValidationError(null);
+    setStep("from");
+  }, []);
+
+  const handleSelectAccount = useCallback((src: string) => {
+    setAccount(src);
+    setValidationError(null);
+    setOpenDrawer(null);
+  }, []);
+
+  const handleChangePartyQuery = useCallback((text: string) => {
+    setPartyQuery(text);
+    setValidationError(null);
+  }, []);
+
+  const handleClearPartyQuery = useCallback(() => {
+    setPartyQuery("");
+  }, []);
+
+  const handleClearCustomCounterparty = useCallback(() => {
+    setCounterparty("");
+    setCategoryAutoApplied(false);
+    setRememberForRecipient(false);
+    rememberTouchedRef.current = false;
+  }, []);
+
+  const handleAccountStepNext = useCallback(() => {
+    Keyboard.dismiss();
+    setValidationError(null);
+    setStep(step === "from" ? "to" : "details");
+  }, [step]);
+
+  const handlePartyStepNext = useCallback(() => {
+    const nextStep: FormStep = step === "from" ? "to" : "details";
     let resolved = counterparty.trim();
     if (trimmedPartyQuery) {
       const matched = recipients.find(
@@ -679,6 +644,7 @@ export default function TransactionFormScreen() {
         setCategoryAutoApplied(false);
       }
       setRememberForRecipient(false);
+      rememberTouchedRef.current = false;
       setPartyQuery("");
     }
     if (!resolved) {
@@ -690,44 +656,55 @@ export default function TransactionFormScreen() {
     Keyboard.dismiss();
     setValidationError(null);
     setStep(nextStep);
-  };
+  }, [
+    step,
+    counterparty,
+    trimmedPartyQuery,
+    recipients,
+    normalizedPartyQuery,
+    categoryAutoApplied,
+    isCredit,
+  ]);
 
-  const handleAddProduct = () => {
+  const handleToggleDrawer = useCallback((drawer: "account" | "category") => {
+    setOpenDrawer((prev) => (prev === drawer ? null : drawer));
+  }, []);
+
+  const handleChangeRememberForRecipient = useCallback((value: boolean) => {
+    rememberTouchedRef.current = true;
+    setRememberForRecipient(value);
+  }, []);
+
+  const handleSelectCategory = useCallback(
+    (categoryId: number | null) => {
+      setSelectedCategoryId(categoryId);
+      setCategoryAutoApplied(false);
+      if (categoryId === null) {
+        setRememberForRecipient(false);
+      } else if (!rememberTouchedRef.current) {
+        setRememberForRecipient(!matchedRecipient?.categoryId);
+      }
+      setOpenDrawer(null);
+    },
+    [matchedRecipient]
+  );
+
+  const handleOpenNumpad = useCallback(() => {
+    setNumpadOpen(true);
+  }, []);
+
+  const handleOpenRecipientModal = useCallback(() => {
+    setRecipientModalOpen(true);
+  }, []);
+
+  const handleOpenDateTimeModal = useCallback(() => {
+    setDtModalOpen(true);
+  }, []);
+
+  const handleAddProduct = useCallback(() => {
     const nextId = nextProductIdRef.current++;
     setProducts((prev) => [...prev, { id: nextId, name: "", amount: "" }]);
     setAutoFocusProductId(nextId);
-  };
-
-  useEffect(() => {
-    let rafId: number | null = null;
-    const cancelRaf = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-    };
-    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
-      isKeyboardOpenRef.current = true;
-      cancelRaf();
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        const shrunk = Math.max(
-          0,
-          baseHeightRef.current - currentHeightRef.current
-        );
-        setKeyboardInset(Math.max(0, e.endCoordinates.height - shrunk));
-      });
-    });
-    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
-      isKeyboardOpenRef.current = false;
-      cancelRaf();
-      setKeyboardInset(0);
-    });
-    return () => {
-      cancelRaf();
-      showSub.remove();
-      hideSub.remove();
-    };
   }, []);
 
   useEffect(() => {
@@ -805,7 +782,7 @@ export default function TransactionFormScreen() {
     setAutoFocusProductId((prev) => (prev === id ? null : prev));
   }, []);
 
-  const handleSave = () => {
+  const handleSave = useCallback(() => {
     if (isSubmittingRef.current) {
       return;
     }
@@ -825,7 +802,7 @@ export default function TransactionFormScreen() {
     const cleanProducts: TransactionProduct[] = products
       .map((item) => ({
         name: item.name.trim(),
-        amount: item.amount.trim(),
+        amount: item.amount.trim().replace(/\.$/, ""),
       }))
       .filter((item) => item.name.length > 0 || item.amount.length > 0);
 
@@ -874,17 +851,36 @@ export default function TransactionFormScreen() {
     });
 
     if (ok) {
-      if (isFallback && !fallbackHandledRef.current) {
-        fallbackHandledRef.current = true;
-        clearPendingFallback();
+      if (isFallback) {
+        finishCurrentFallback();
+      } else {
+        navigateExit();
       }
-      navigateExit();
     } else {
       isSubmittingRef.current = false;
     }
-  };
+  }, [
+    amountMinor,
+    description,
+    products,
+    isEditMode,
+    existingTx,
+    editTransaction,
+    direction,
+    occurredAt,
+    validCategoryId,
+    rememberForRecipient,
+    account,
+    navigateExit,
+    counterparty,
+    isCredit,
+    addManualTransaction,
+    isFallback,
+    pendingFallback,
+    finishCurrentFallback,
+  ]);
 
-  const handleDelete = () => {
+  const handleDelete = useCallback(() => {
     if (!existingTx) {
       return;
     }
@@ -911,279 +907,13 @@ export default function TransactionFormScreen() {
         },
       ]
     );
-  };
-
-  const renderAccountRow = (label: string) => (
-    <View>
-      <View style={styles.transferRow}>
-        <Text style={[styles.transferLabel, { color: colors.textSecondary }]}>
-          {label}
-        </Text>
-        <Pressable
-          onPress={() =>
-            setOpenDrawer((prev) => (prev === "account" ? null : "account"))
-          }
-          style={({ pressed }) => [
-            styles.partyTrigger,
-            {
-              borderRadius: radii.sm,
-              backgroundColor: pressed ? colors.surface : "transparent",
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.partyAvatar,
-              {
-                borderRadius: radii.pill,
-                backgroundColor: accountMeta.isGpayTone
-                  ? colors.gpayBg
-                  : colors.surface,
-                borderWidth: accountMeta.isGpayTone ? 0 : 1,
-                borderColor: colors.separator,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.partyAvatarText,
-                {
-                  color: accountMeta.isGpayTone ? colors.gpayText : colors.text,
-                },
-              ]}
-            >
-              {accountMeta.badge}
-            </Text>
-          </View>
-          <Text style={[styles.partyName, { color: colors.text }]}>
-            {account}
-          </Text>
-          <ChevronIcon size={12} color={colors.textTertiary} direction="down" />
-        </Pressable>
-      </View>
-
-      {openDrawer === "account" ? (
-        <View
-          style={[
-            styles.inlineDrawer,
-            {
-              backgroundColor: colors.surface,
-              borderRadius: radii.md,
-            },
-          ]}
-        >
-          <View style={styles.chipWrap}>
-            {TRANSACTION_ACCOUNTS.map((src) => {
-              const active = src === account;
-              return (
-                <PillButton
-                  key={src}
-                  label={src}
-                  variant={active ? "primary" : "card"}
-                  size="sm"
-                  style={
-                    active
-                      ? undefined
-                      : {
-                        backgroundColor: colors.card,
-                        borderWidth: 1,
-                        borderColor: colors.separator,
-                      }
-                  }
-                  onPress={() => {
-                    setAccount(src);
-                    setOpenDrawer(null);
-                  }}
-                />
-              );
-            })}
-          </View>
-        </View>
-      ) : null}
-    </View>
-  );
-
-  const renderAccountChip = (src: string, onTray: boolean) => {
-    const active = src === account;
-    const meta = ACCOUNT_META[src] ?? {
-      badge: (src[0] || "A").toUpperCase(),
-      isGpayTone: false,
-    };
-    return (
-      <Pressable
-        key={src}
-        onPress={() => {
-          setAccount(src);
-          setValidationError(null);
-        }}
-        style={({ pressed }) => [
-          styles.tagCard,
-          {
-            backgroundColor: active
-              ? colors.accentSoft
-              : pressed
-                ? onTray
-                  ? colors.bg
-                  : colors.surface
-                : colors.card,
-            borderColor: active ? colors.accent : colors.separator,
-            borderRadius: radii.md,
-          },
-        ]}
-      >
-        <View
-          style={[
-            styles.tagAvatar,
-            {
-              borderRadius: radii.sm,
-              backgroundColor: active
-                ? colors.accent
-                : meta.isGpayTone
-                  ? colors.gpayBg
-                  : colors.surface,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              styles.tagAvatarText,
-              {
-                color: active
-                  ? colors.onAccent
-                  : meta.isGpayTone
-                    ? colors.gpayText
-                    : colors.text,
-              },
-            ]}
-          >
-            {meta.badge}
-          </Text>
-        </View>
-        <Text
-          style={[
-            styles.tagLabel,
-            { color: active ? colors.accent : colors.text },
-          ]}
-        >
-          {src}
-        </Text>
-      </Pressable>
-    );
-  };
-
-  const renderCounterpartyRow = (label: string, placeholder: string) => (
-    <View style={styles.transferRow}>
-      <Text style={[styles.transferLabel, { color: colors.textSecondary }]}>
-        {label}
-      </Text>
-      {isEditMode ? (
-        <View style={styles.partyReadonlyWrap}>
-          <View
-            style={[
-              styles.partyAvatar,
-              {
-                borderRadius: radii.pill,
-                backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.separator,
-              },
-            ]}
-          >
-            <Text style={[styles.partyAvatarText, { color: colors.text }]}>
-              {monogram}
-            </Text>
-          </View>
-          <Text
-            style={[styles.readonlyParty, { color: colors.text }]}
-            numberOfLines={1}
-          >
-            {counterparty}
-          </Text>
-        </View>
-      ) : (
-        <Pressable
-          onPress={() => setRecipientModalOpen(true)}
-          accessibilityLabel={`Select ${label}`}
-          style={({ pressed }) => [
-            styles.partyTrigger,
-            {
-              borderRadius: radii.sm,
-              backgroundColor: pressed ? colors.surface : "transparent",
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.partyAvatar,
-              {
-                borderRadius: radii.pill,
-                backgroundColor: colors.surface,
-                borderWidth: 1,
-                borderColor: colors.separator,
-              },
-            ]}
-          >
-            <Text style={[styles.partyAvatarText, { color: colors.text }]}>
-              {monogram}
-            </Text>
-          </View>
-          <Text
-            style={[
-              styles.partyName,
-              !counterparty.trim() && styles.partyPlaceholder,
-              {
-                color: counterparty.trim() ? colors.text : colors.textTertiary,
-              },
-            ]}
-            numberOfLines={1}
-          >
-            {counterparty.trim() || placeholder}
-          </Text>
-          <ChevronIcon
-            size={12}
-            color={colors.textTertiary}
-            direction="right"
-          />
-        </Pressable>
-      )}
-    </View>
-  );
+  }, [existingTx, removeTransaction, navigateExit]);
 
   const symbol = currency === "INR" ? "₹" : `${currency} `;
   const amountPrefix = isCredit ? `+${symbol}` : symbol;
-
-  const renderFallbackCard = (compact: boolean) => {
-    if (!isFallback || !pendingFallback) {
-      return null;
-    }
-    return (
-      <SurfaceCard attention style={styles.fallbackCard}>
-        <View style={styles.fallbackTitleRow}>
-          <StatusDot size={7} tone="warning" />
-          <Text style={[styles.fallbackTitle, { color: colors.warning }]}>
-            Shared image did not match GPay format
-          </Text>
-        </View>
-        <Text
-          style={[styles.fallbackReason, { color: colors.textSecondary }]}
-        >
-          {pendingFallback.rawTitle
-            ? `Received title: "${pendingFallback.rawTitle}"`
-            : pendingFallback.reason}
-        </Text>
-        {pendingFallback.imageUri ? (
-          <Image
-            source={{ uri: pendingFallback.imageUri }}
-            style={[
-              compact ? styles.fallbackImageCompact : styles.fallbackImage,
-              { backgroundColor: colors.surface },
-            ]}
-            resizeMode="contain"
-          />
-        ) : null}
-      </SurfaceCard>
-    );
-  };
+  const activeFallback = isFallback ? pendingFallback : null;
+  const isAccountStep =
+    (step === "from" && !isCredit) || (step === "to" && isCredit);
 
   if (hasEditingParam && existingTx === null && !isDeletingRef.current) {
     return (
@@ -1230,13 +960,6 @@ export default function TransactionFormScreen() {
     <SafeAreaView
       style={[styles.screen, { backgroundColor: colors.bg }]}
       edges={["top", "bottom"]}
-      onLayout={(e) => {
-        const h = e.nativeEvent.layout.height;
-        currentHeightRef.current = h;
-        if (!isKeyboardOpenRef.current) {
-          baseHeightRef.current = h;
-        }
-      }}
     >
       <TopBar
         variant="back"
@@ -1340,988 +1063,118 @@ export default function TransactionFormScreen() {
         </View>
       ) : null}
 
-      {step === "amount" ? (
-        <View
-          style={[styles.stepContainer, { paddingHorizontal: spacing.screenX }]}
-        >
-          {renderFallbackCard(true)}
-
-          <View style={styles.amountStepCenter}>
-            <Text style={[styles.stepEyebrow, { color: colors.textTertiary }]}>
-              Enter Amount
-            </Text>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.55}
-              style={[
-                styles.amountStepDisplay,
-                { color: isCredit ? colors.success : colors.text },
-              ]}
-            >
-              {amountPrefix}
-              {formatNumpadBuffer(amountBuf)}
-            </Text>
-            {validationError ? (
-              <Text style={[styles.errorText, { color: colors.danger }]}>
-                {validationError}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={styles.numpadBottom}>
-            <View style={styles.numpadGrid}>
-              {NUMPAD_KEYS.map((k) => (
-                <Pressable
-                  key={k}
-                  onPress={() => {
-                    setValidationError(null);
-                    setAmountBuf((prev) => {
-                      const next = applyNumpadKey(prev, k);
-                      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
-                      return next;
-                    });
-                  }}
-                  onLongPress={
-                    k === "⌫"
-                      ? () => {
-                        setValidationError(null);
-                        setAmountBuf("");
-                        setAmountMinor(0);
-                      }
-                      : undefined
-                  }
-                  style={({ pressed }) => [
-                    styles.numpadKey,
-                    {
-                      backgroundColor: pressed
-                        ? colors.borderStrong
-                        : colors.card,
-                      borderColor: colors.separator,
-                      borderRadius: radii.md,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.numpadKeyText, { color: colors.text }]}>
-                    {k}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-            <PillButton
-              label="Next"
-              variant="primary"
-              size="lg"
-              fullWidth
-              disabled={!isStepAmountValid}
-              onPress={handleAmountNext}
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoid}
+        behavior="padding"
+        enabled={step !== "amount"}
+      >
+        {step === "amount" ? (
+          <AmountStep
+            fallback={activeFallback}
+            fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+            amountPrefix={amountPrefix}
+            amountBuf={amountBuf}
+            isCredit={isCredit}
+            isStepAmountValid={isStepAmountValid}
+            validationError={validationError}
+            onKeyPress={handleNumpadKeyPress}
+            onBackspaceLongPress={handleNumpadBackspaceLongPress}
+            onNext={handleAmountNext}
+          />
+        ) : step === "from" || step === "to" ? (
+          isAccountStep ? (
+            <AccountStep
+              step={step}
+              fallback={activeFallback}
+              fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+              direction={direction}
+              amountMinor={amountMinor}
+              currency={currency}
+              account={account}
+              counterparty={counterparty}
+              frequentAccounts={frequentAccounts}
+              otherAccounts={otherAccounts}
+              validationError={validationError}
+              onGoToAmount={handleGoToAmount}
+              onGoToFrom={handleGoToFrom}
+              onSelectAccount={handleSelectAccount}
+              onNext={handleAccountStepNext}
             />
-          </View>
-        </View>
-      ) : step === "from" || step === "to" ? (
-        (() => {
-          const isAccountStep =
-            (step === "from" && !isCredit) || (step === "to" && isCredit);
-          const nextStep: FormStep = step === "from" ? "to" : "details";
-          const stepTitle = step === "from" ? "From" : "To";
-
-          return (
-            <View
-              style={[
-                styles.stepContainer,
-                {
-                  paddingHorizontal: spacing.screenX,
-                  paddingBottom:
-                    !isAccountStep && keyboardInset > 0
-                      ? keyboardInset + 12
-                      : 18,
-                },
-              ]}
-            >
-              {renderFallbackCard(true)}
-
-              <View style={styles.stepSummaryRow}>
-                <Pressable
-                  onPress={() => {
-                    setValidationError(null);
-                    setStep("amount");
-                  }}
-                  style={({ pressed }) => [
-                    styles.summaryChip,
-                    {
-                      backgroundColor: pressed ? colors.surface : colors.card,
-                      borderColor: colors.separator,
-                      borderRadius: radii.pill,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.summaryChipText,
-                      { color: isCredit ? colors.success : colors.text },
-                    ]}
-                  >
-                    {formatBigAmount(amountMinor, direction, currency)}
-                  </Text>
-                </Pressable>
-                {step === "to" ? (
-                  <Pressable
-                    onPress={() => {
-                      setValidationError(null);
-                      setStep("from");
-                    }}
-                    style={({ pressed }) => [
-                      styles.summaryChip,
-                      {
-                        backgroundColor: pressed ? colors.surface : colors.card,
-                        borderColor: colors.separator,
-                        borderRadius: radii.pill,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.summaryChipText,
-                        { color: colors.textSecondary },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      From: {isCredit ? counterparty : account}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-
-              <Text style={[styles.stepHeading, { color: colors.text }]}>
-                {stepTitle}
-              </Text>
-
-              {isAccountStep ? (
-                frequentAccounts.length > 0 ? (
-                  <View style={styles.partyStepBody}>
-                    <ScrollView
-                      style={styles.partyListScrollView}
-                      showsVerticalScrollIndicator={false}
-                      contentContainerStyle={styles.partyListScroll}
-                    >
-                      {otherAccounts.length > 0 ? (
-                        <View style={styles.partySection}>
-                          <SectionLabel tight>More</SectionLabel>
-                          <View style={styles.tagGrid}>
-                            {otherAccounts.map((src) =>
-                              renderAccountChip(src, false)
-                            )}
-                          </View>
-                        </View>
-                      ) : null}
-                    </ScrollView>
-
-                    <View
-                      style={[
-                        styles.bottomPickerTray,
-                        styles.frequentBottomSection,
-                        {
-                          backgroundColor: colors.surface,
-                          borderColor: colors.borderStrong,
-                          borderRadius: radii.card,
-                          marginBottom: 28,
-                        },
-                      ]}
-                    >
-                      <SectionLabel tight style={styles.trayLabel}>
-                        Frequently Used
-                      </SectionLabel>
-                      <View style={styles.tagGrid}>
-                        {frequentAccounts.map((src) =>
-                          renderAccountChip(src, true)
-                        )}
-                      </View>
-                    </View>
-                  </View>
-                ) : (
-                  <ScrollView
-                    style={styles.tagStepScrollView}
-                    showsVerticalScrollIndicator={false}
-                    contentContainerStyle={styles.tagStepScroll}
-                  >
-                    <View
-                      style={[
-                        styles.bottomPickerTray,
-                        {
-                          backgroundColor: colors.surface,
-                          borderColor: colors.borderStrong,
-                          borderRadius: radii.card,
-                        },
-                      ]}
-                    >
-                      <SectionLabel tight style={styles.trayLabel}>
-                        Accounts
-                      </SectionLabel>
-                      <View style={styles.tagGrid}>
-                        {TRANSACTION_ACCOUNTS.map((src) =>
-                          renderAccountChip(src, true)
-                        )}
-                      </View>
-                    </View>
-                  </ScrollView>
-                )
-              ) : (
-                <View style={styles.partyStepBody}>
-                  <View
-                    style={[
-                      styles.partySearchBox,
-                      {
-                        backgroundColor: colors.card,
-                        borderColor: colors.separator,
-                        borderRadius: radii.md,
-                      },
-                    ]}
-                  >
-                    <SearchIcon size={15} color={colors.textTertiary} />
-                    <TextInput
-                      value={partyQuery}
-                      onChangeText={(text) => {
-                        setPartyQuery(text);
-                        setValidationError(null);
-                      }}
-                      placeholder={
-                        isCredit
-                          ? "Search or add sender..."
-                          : "Search or add recipient..."
-                      }
-                      placeholderTextColor={colors.textTertiary}
-                      autoCapitalize="words"
-                      returnKeyType="done"
-                      onSubmitEditing={
-                        trimmedPartyQuery
-                          ? () => {
-                            const matched = recipients.find(
-                              (r) => r.normalizedName === normalizedPartyQuery
-                            );
-                            if (matched) {
-                              handlePickRecipientItem(matched);
-                            } else {
-                              handleSelectRecipient({
-                                displayName: trimmedPartyQuery,
-                                categoryId: null,
-                                isExisting: false,
-                              });
-                            }
-                          }
-                          : undefined
-                      }
-                      style={[styles.partySearchInput, { color: colors.text }]}
-                    />
-                    {partyQuery.length > 0 ? (
-                      <Pressable
-                        onPress={() => setPartyQuery("")}
-                        accessibilityLabel="Clear search"
-                        hitSlop={8}
-                      >
-                        <CloseIcon size={13} color={colors.textSecondary} />
-                      </Pressable>
-                    ) : null}
-                  </View>
-
-                  <ScrollView
-                    style={styles.partyListScrollView}
-                    showsVerticalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    keyboardDismissMode="on-drag"
-                    contentContainerStyle={styles.partyListScroll}
-                  >
-                    {isCustomCounterparty ? (
-                      <View style={styles.partySection}>
-                        <SectionLabel tight>Selected</SectionLabel>
-                        <View style={styles.tagGrid}>
-                          <Pressable
-                            onPress={() => {
-                              setCounterparty("");
-                              setCategoryAutoApplied(false);
-                              setRememberForRecipient(false);
-                            }}
-                            style={({ pressed }) => [
-                              styles.tagCard,
-                              {
-                                backgroundColor: colors.accentSoft,
-                                borderColor: colors.accent,
-                                borderRadius: radii.md,
-                                opacity: pressed ? 0.85 : 1,
-                              },
-                            ]}
-                          >
-                            <View
-                              style={[
-                                styles.tagAvatar,
-                                {
-                                  borderRadius: radii.sm,
-                                  backgroundColor: colors.accent,
-                                },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.tagAvatarText,
-                                  { color: colors.onAccent },
-                                ]}
-                              >
-                                {monogram}
-                              </Text>
-                            </View>
-                            <Text
-                              style={[styles.tagLabel, { color: colors.accent }]}
-                              numberOfLines={1}
-                            >
-                              {counterparty.trim()}
-                            </Text>
-                            <CloseIcon size={10} color={colors.accent} />
-                          </Pressable>
-                        </View>
-                      </View>
-                    ) : null}
-
-                    {trimmedPartyQuery && !hasExactPartyMatch ? (
-                      <Pressable
-                        onPress={() =>
-                          handleSelectRecipient({
-                            displayName: trimmedPartyQuery,
-                            categoryId: null,
-                            isExisting: false,
-                          })
-                        }
-                        style={({ pressed }) => [
-                          styles.createPartyRow,
-                          {
-                            backgroundColor: colors.accentSoft,
-                            borderColor: colors.accent,
-                            borderRadius: radii.md,
-                            opacity: pressed ? 0.85 : 1,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.createPartyText,
-                            { color: colors.accent },
-                          ]}
-                          numberOfLines={1}
-                        >
-                          + Add "{trimmedPartyQuery}"
-                        </Text>
-                        <Text
-                          style={[
-                            styles.createPartyBadge,
-                            { color: colors.accent },
-                          ]}
-                        >
-                          New
-                        </Text>
-                      </Pressable>
-                    ) : null}
-
-                    {otherRecipients.length > 0 ? (
-                      <View style={styles.partySection}>
-                        <SectionLabel tight>
-                          {trimmedPartyQuery
-                            ? "Matches"
-                            : frequentRecipients.length > 0
-                              ? "More"
-                              : "All"}
-                        </SectionLabel>
-                        <View style={styles.tagGrid}>
-                          {otherRecipients.map((r) => {
-                            const active = isRecipientSelected(r);
-                            return (
-                              <Pressable
-                                key={r.id}
-                                onPress={() => handlePickRecipientItem(r)}
-                                style={({ pressed }) => [
-                                  styles.tagCard,
-                                  {
-                                    backgroundColor: active
-                                      ? colors.accentSoft
-                                      : pressed
-                                        ? colors.surface
-                                        : colors.card,
-                                    borderColor: active
-                                      ? colors.accent
-                                      : colors.separator,
-                                    borderRadius: radii.md,
-                                  },
-                                ]}
-                              >
-                                <View
-                                  style={[
-                                    styles.tagAvatar,
-                                    {
-                                      borderRadius: radii.sm,
-                                      backgroundColor: active
-                                        ? colors.accent
-                                        : colors.surface,
-                                    },
-                                  ]}
-                                >
-                                  <Text
-                                    style={[
-                                      styles.tagAvatarText,
-                                      {
-                                        color: active
-                                          ? colors.onAccent
-                                          : colors.text,
-                                      },
-                                    ]}
-                                  >
-                                    {(r.displayName[0] || "?").toUpperCase()}
-                                  </Text>
-                                </View>
-                                <Text
-                                  style={[
-                                    styles.tagLabel,
-                                    {
-                                      color: active
-                                        ? colors.accent
-                                        : colors.text,
-                                    },
-                                  ]}
-                                  numberOfLines={1}
-                                >
-                                  {r.displayName}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      </View>
-                    ) : !trimmedPartyQuery && frequentRecipients.length === 0 ? (
-                      <Text
-                        style={[
-                          styles.emptyPartyHint,
-                          { color: colors.textSecondary },
-                        ]}
-                      >
-                        No saved{" "}
-                        {isCredit ? "senders" : "recipients"} yet. Type a name
-                        above to add one.
-                      </Text>
-                    ) : null}
-                  </ScrollView>
-
-                  {!trimmedPartyQuery && frequentRecipients.length > 0 ? (
-                    <View
-                      style={[
-                        styles.bottomPickerTray,
-                        styles.frequentBottomSection,
-                        {
-                          backgroundColor: colors.surface,
-                          borderColor: colors.borderStrong,
-                          borderRadius: radii.card,
-                          marginBottom: keyboardInset > 0 ? 8 : 28,
-                        },
-                      ]}
-                    >
-                      <SectionLabel tight style={styles.trayLabel}>
-                        Frequently Used
-                      </SectionLabel>
-                      <View style={styles.tagGrid}>
-                        {frequentRecipients.map((r) => {
-                          const active = isRecipientSelected(r);
-                          return (
-                            <Pressable
-                              key={r.id}
-                              onPress={() => handlePickRecipientItem(r)}
-                              style={({ pressed }) => [
-                                styles.tagCard,
-                                {
-                                  backgroundColor: active
-                                    ? colors.accentSoft
-                                    : pressed
-                                      ? colors.bg
-                                      : colors.card,
-                                  borderColor: active
-                                    ? colors.accent
-                                    : colors.separator,
-                                  borderRadius: radii.md,
-                                },
-                              ]}
-                            >
-                              <View
-                                style={[
-                                  styles.tagAvatar,
-                                  {
-                                    borderRadius: radii.sm,
-                                    backgroundColor: active
-                                      ? colors.accent
-                                      : colors.surface,
-                                  },
-                                ]}
-                              >
-                                <Text
-                                  style={[
-                                    styles.tagAvatarText,
-                                    {
-                                      color: active
-                                        ? colors.onAccent
-                                        : colors.text,
-                                    },
-                                  ]}
-                                >
-                                  {(r.displayName[0] || "?").toUpperCase()}
-                                </Text>
-                              </View>
-                              <Text
-                                style={[
-                                  styles.tagLabel,
-                                  {
-                                    color: active
-                                      ? colors.accent
-                                      : colors.text,
-                                  },
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {r.displayName}
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    </View>
-                  ) : null}
-                </View>
-              )}
-
-              <View style={styles.stepFooter}>
-                {validationError ? (
-                  <Text style={[styles.errorText, { color: colors.danger }]}>
-                    {validationError}
-                  </Text>
-                ) : null}
-                <PillButton
-                  label="Next"
-                  variant="primary"
-                  size="lg"
-                  fullWidth
-                  onPress={() => {
-                    if (isAccountStep) {
-                      Keyboard.dismiss();
-                      setValidationError(null);
-                      setStep(nextStep);
-                    } else {
-                      handlePartyNext(nextStep);
-                    }
-                  }}
-                />
-              </View>
-            </View>
-          );
-        })()
-      ) : (
-        <ScrollView
-          ref={scrollViewRef}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          contentContainerStyle={[
-            styles.scrollContent,
-            {
-              paddingHorizontal: spacing.screenX,
-              paddingBottom: keyboardInset > 0 ? keyboardInset + 24 : 24,
-            },
-          ]}
-        >
-          {renderFallbackCard(false)}
-
-          {/* Tappable Amount */}
-          <View style={styles.amountSection}>
-            <Pressable
-              onPress={() => setNumpadOpen(true)}
-              accessibilityLabel="Enter amount manually"
-              style={({ pressed }) => [
-                styles.amountTrigger,
-                {
-                  borderRadius: radii.md,
-                  backgroundColor: pressed ? colors.surface : "transparent",
-                },
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                adjustsFontSizeToFit
-                minimumFontScale={0.55}
-                style={[
-                  styles.amountText,
-                  { color: isCredit ? colors.success : colors.text },
-                ]}
-              >
-                {formatBigAmount(amountMinor, direction, currency)}
-              </Text>
-            </Pressable>
-            <Text style={[styles.amountHint, { color: colors.textTertiary }]}>
-              Tap amount to edit
-            </Text>
-          </View>
-
-          {/* Taller Dashed From / To Card */}
-          <View
-            style={[
-              styles.transferCard,
-              {
-                borderColor: colors.borderStrong,
-                borderRadius: radii.md,
-                backgroundColor: colors.card,
-              },
-            ]}
-          >
-            {isCredit ? (
-              <>
-                {renderCounterpartyRow("From", "Select sender")}
-                <View
-                  style={[
-                    styles.transferDivider,
-                    { backgroundColor: colors.separator },
-                  ]}
-                />
-                {renderAccountRow("To")}
-              </>
-            ) : (
-              <>
-                {renderAccountRow("From")}
-                <View
-                  style={[
-                    styles.transferDivider,
-                    { backgroundColor: colors.separator },
-                  ]}
-                />
-                {renderCounterpartyRow("To", "Select recipient")}
-              </>
-            )}
-          </View>
-
-          {/* Detail Rows: Category, Date & Time, Note, Products */}
-          <View
-            style={[
-              styles.detailList,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.separator,
-                borderRadius: radii.md,
-              },
-            ]}
-          >
-            <View style={styles.detailRow}>
-              <Text
-                style={[styles.detailKey, { color: colors.textSecondary }]}
-              >
-                Category
-              </Text>
-              <Pressable
-                onPress={() =>
-                  setOpenDrawer((prev) =>
-                    prev === "category" ? null : "category"
-                  )
-                }
-                style={({ pressed }) => [
-                  styles.detailValBtn,
-                  {
-                    borderRadius: radii.sm,
-                    backgroundColor: pressed ? colors.surface : "transparent",
-                  },
-                ]}
-              >
-                <StatusDot
-                  size={7}
-                  color={
-                    selectedCategory?.color ??
-                    (validCategoryId === null
-                      ? colors.warning
-                      : colors.textTertiary)
-                  }
-                />
-                <Text
-                  style={[styles.detailValText, { color: colors.text }]}
-                  numberOfLines={1}
-                >
-                  {selectedCategory?.name ?? "Uncategorized"}
-                </Text>
-                {categoryAutoApplied && selectedCategory ? (
-                  <View
-                    style={[
-                      styles.autoBadge,
-                      {
-                        backgroundColor: colors.successSoft,
-                        borderRadius: radii.pill,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[styles.autoBadgeText, { color: colors.success }]}
-                    >
-                      Auto
-                    </Text>
-                  </View>
-                ) : null}
-                <ChevronIcon
-                  size={12}
-                  color={colors.textTertiary}
-                  direction="right"
-                />
-              </Pressable>
-            </View>
-
-            {openDrawer === "category" ? (
-              <View
-                style={[
-                  styles.inlineDrawer,
-                  {
-                    backgroundColor: colors.surface,
-                    borderRadius: radii.md,
-                  },
-                ]}
-              >
-                <View style={styles.chipWrap}>
-                  <PillButton
-                    label="Uncategorized"
-                    variant={validCategoryId === null ? "primary" : "card"}
-                    size="sm"
-                    style={
-                      validCategoryId === null
-                        ? undefined
-                        : {
-                          backgroundColor: colors.card,
-                          borderWidth: 1,
-                          borderColor: colors.separator,
-                        }
-                    }
-                    leadingDotColor={
-                      validCategoryId === null ? undefined : colors.warning
-                    }
-                    onPress={() => {
-                      setSelectedCategoryId(null);
-                      setCategoryAutoApplied(false);
-                      setRememberForRecipient(false);
-                      setOpenDrawer(null);
-                    }}
-                  />
-                  {categories.map((cat) => {
-                    const active = validCategoryId === cat.id;
-                    return (
-                      <PillButton
-                        key={cat.id}
-                        label={cat.name}
-                        variant={active ? "primary" : "card"}
-                        size="sm"
-                        style={
-                          active
-                            ? undefined
-                            : {
-                              backgroundColor: colors.card,
-                              borderWidth: 1,
-                              borderColor: colors.separator,
-                            }
-                        }
-                        leadingDotColor={
-                          active ? undefined : (cat.color ?? undefined)
-                        }
-                        onPress={() => {
-                          setSelectedCategoryId(cat.id);
-                          setCategoryAutoApplied(false);
-                          setRememberForRecipient(!matchedRecipient?.categoryId);
-                          setOpenDrawer(null);
-                        }}
-                      />
-                    );
-                  })}
-                </View>
-              </View>
-            ) : null}
-
-            {selectedCategory !== null && counterparty.trim().length > 0 ? (
-              <View
-                style={[
-                  styles.rememberMini,
-                  { borderTopColor: colors.separator },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.rememberMiniText,
-                    { color: colors.textSecondary },
-                  ]}
-                  numberOfLines={1}
-                >
-                  Remember for {counterparty.trim()}
-                </Text>
-                <Switch
-                  value={rememberForRecipient}
-                  onValueChange={setRememberForRecipient}
-                  trackColor={{
-                    false: colors.separator,
-                    true: colors.accent,
-                  }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-            ) : null}
-
-            <View
-              style={[
-                styles.detailRow,
-                {
-                  borderTopWidth: 1,
-                  borderTopColor: colors.separator,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.detailKey, { color: colors.textSecondary }]}
-              >
-                Date &amp; Time
-              </Text>
-              <Pressable
-                onPress={() => setDtModalOpen(true)}
-                style={({ pressed }) => [
-                  styles.detailValBtn,
-                  {
-                    borderRadius: radii.sm,
-                    backgroundColor: pressed ? colors.surface : "transparent",
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.detailValText,
-                    styles.tabular,
-                    { color: colors.text },
-                  ]}
-                >
-                  {formatTransactionDate(occurredAt)}
-                </Text>
-                <ChevronIcon
-                  size={12}
-                  color={colors.textTertiary}
-                  direction="right"
-                />
-              </Pressable>
-            </View>
-
-            <Pressable
-              onPress={() => noteInputRef.current?.focus()}
-              style={[
-                styles.detailRow,
-                {
-                  borderTopWidth: 1,
-                  borderTopColor: colors.separator,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.detailKey, { color: colors.textSecondary }]}
-              >
-                Note
-              </Text>
-              <TextInput
-                ref={noteInputRef}
-                value={description}
-                onChangeText={setDescription}
-                placeholder="Add a note..."
-                placeholderTextColor={colors.textTertiary}
-                returnKeyType="done"
-                onFocus={scrollToBottom}
-                style={[
-                  styles.noteInput,
-                  !description.trim() && styles.notePlaceholder,
-                  { color: colors.text },
-                ]}
-              />
-            </Pressable>
-
-            <View
-              style={[
-                styles.detailRow,
-                {
-                  borderTopWidth: 1,
-                  borderTopColor: colors.separator,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.detailKey, { color: colors.textSecondary }]}
-              >
-                Products
-              </Text>
-              <Pressable
-                onPress={handleAddProduct}
-                accessibilityLabel="Add product"
-                style={({ pressed }) => [
-                  styles.addProductBtn,
-                  {
-                    backgroundColor: pressed
-                      ? colors.borderStrong
-                      : colors.surface,
-                    borderColor: colors.separator,
-                    borderRadius: radii.pill,
-                  },
-                ]}
-              >
-                <PlusIcon size={14} color={colors.text} strokeWidth={2} />
-              </Pressable>
-            </View>
-
-            {products.length > 0 ? (
-              <View style={styles.productsList}>
-                {products.map((item) => (
-                  <ProductRowItem
-                    key={item.id}
-                    item={item}
-                    onUpdate={handleUpdateProduct}
-                    onRemove={handleRemoveProduct}
-                    onFocusField={scrollToBottom}
-                    registerNameRef={registerProductNameRef}
-                    registerAmountRef={registerProductAmountRef}
-                    onFocusAmount={focusProductAmount}
-                  />
-                ))}
-              </View>
-            ) : null}
-          </View>
-
-          <View style={styles.bottomActions}>
-            {validationError ? (
-              <Text style={[styles.errorText, { color: colors.danger }]}>
-                {validationError}
-              </Text>
-            ) : null}
-
-            <PillButton
-              label={isEditMode ? "Save Changes" : "Confirm"}
-              variant="primary"
-              size="lg"
-              fullWidth
-              onPress={handleSave}
+          ) : (
+            <PartyStep
+              step={step}
+              fallback={activeFallback}
+              fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+              direction={direction}
+              amountMinor={amountMinor}
+              currency={currency}
+              account={account}
+              counterparty={counterparty}
+              monogram={monogram}
+              partyQuery={partyQuery}
+              trimmedPartyQuery={trimmedPartyQuery}
+              normalizedPartyQuery={normalizedPartyQuery}
+              normalizedCounterparty={normalizedCounterparty}
+              recipients={recipients}
+              frequentRecipients={frequentRecipients}
+              otherRecipients={otherRecipients}
+              isCustomCounterparty={isCustomCounterparty}
+              hasExactPartyMatch={hasExactPartyMatch}
+              validationError={validationError}
+              onGoToAmount={handleGoToAmount}
+              onGoToFrom={handleGoToFrom}
+              onChangePartyQuery={handleChangePartyQuery}
+              onClearPartyQuery={handleClearPartyQuery}
+              onClearCustomCounterparty={handleClearCustomCounterparty}
+              onPickRecipientItem={handlePickRecipientItem}
+              onSelectCustomRecipient={handleSelectCustomRecipient}
+              onNext={handlePartyStepNext}
             />
-
-            {isEditMode ? (
-              <PillButton
-                label="Delete Transaction"
-                variant="dangerText"
-                size="md"
-                fullWidth
-                onPress={handleDelete}
-                style={styles.deleteBtn}
-              />
-            ) : (
-              <PillButton
-                label="Cancel Transaction"
-                variant="dangerText"
-                size="md"
-                fullWidth
-                onPress={handlePromptCancel}
-                style={styles.deleteBtn}
-              />
-            )}
-          </View>
-        </ScrollView>
-      )}
+          )
+        ) : (
+          <DetailsStep
+            scrollViewRef={scrollViewRef}
+            noteInputRef={noteInputRef}
+            fallback={activeFallback}
+            fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+            isEditMode={isEditMode}
+            direction={direction}
+            amountMinor={amountMinor}
+            currency={currency}
+            account={account}
+            counterparty={counterparty}
+            monogram={monogram}
+            openDrawer={openDrawer}
+            categories={categories}
+            selectedCategory={selectedCategory}
+            validCategoryId={validCategoryId}
+            categoryAutoApplied={categoryAutoApplied}
+            rememberForRecipient={rememberForRecipient}
+            occurredAt={occurredAt}
+            description={description}
+            products={products}
+            validationError={validationError}
+            onOpenNumpad={handleOpenNumpad}
+            onToggleDrawer={handleToggleDrawer}
+            onSelectAccount={handleSelectAccount}
+            onOpenRecipientModal={handleOpenRecipientModal}
+            onSelectCategory={handleSelectCategory}
+            onChangeRememberForRecipient={handleChangeRememberForRecipient}
+            onOpenDateTimeModal={handleOpenDateTimeModal}
+            onChangeDescription={setDescription}
+            onScrollToBottom={scrollToBottom}
+            onAddProduct={handleAddProduct}
+            onUpdateProduct={handleUpdateProduct}
+            onRemoveProduct={handleRemoveProduct}
+            registerProductNameRef={registerProductNameRef}
+            registerProductAmountRef={registerProductAmountRef}
+            onFocusProductAmount={focusProductAmount}
+            onSave={handleSave}
+            onDelete={handleDelete}
+            onPromptCancel={handlePromptCancel}
+          />
+        )}
+      </KeyboardAvoidingView>
 
       {numpadOpen ? (
         <AmountNumpadModal
@@ -2367,6 +1220,9 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
+  keyboardAvoid: {
+    flex: 1,
+  },
   topBarRight: {
     flexDirection: "row",
     alignItems: "center",
@@ -2392,39 +1248,6 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12,
   },
-  scrollContent: {
-    flexGrow: 1,
-    paddingTop: 6,
-  },
-  fallbackCard: {
-    gap: 6,
-    marginBottom: 10,
-  },
-  fallbackTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-  },
-  fallbackTitle: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12.5,
-  },
-  fallbackReason: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
-  },
-  fallbackImage: {
-    width: "100%",
-    height: 140,
-    borderRadius: 10,
-    marginTop: 4,
-  },
-  fallbackImageCompact: {
-    width: "100%",
-    height: 96,
-    borderRadius: 10,
-    marginTop: 4,
-  },
   missingStateWrap: {
     flex: 1,
     alignItems: "center",
@@ -2445,11 +1268,6 @@ const styles = StyleSheet.create({
   missingBtn: {
     minWidth: 140,
   },
-  stepContainer: {
-    flex: 1,
-    paddingTop: 8,
-    paddingBottom: 18,
-  },
   progressRow: {
     flexDirection: "row",
     gap: 6,
@@ -2459,394 +1277,5 @@ const styles = StyleSheet.create({
   progressBar: {
     flex: 1,
     height: 3,
-  },
-  amountStepCenter: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingBottom: 16,
-  },
-  stepEyebrow: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 11,
-    textTransform: "uppercase",
-    letterSpacing: 0.7,
-    marginBottom: 8,
-  },
-  amountStepDisplay: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 48,
-    letterSpacing: -1.6,
-    lineHeight: 54,
-    fontVariant: ["tabular-nums"],
-  },
-  numpadBottom: {
-    gap: 14,
-  },
-  numpadGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    rowGap: 10,
-  },
-  numpadKey: {
-    width: "31.8%",
-    height: 54,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  numpadKeyText: {
-    fontFamily: FONT_FAMILY.medium,
-    fontSize: 21,
-    fontVariant: ["tabular-nums"],
-  },
-  stepSummaryRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    marginBottom: 12,
-  },
-  summaryChip: {
-    borderWidth: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 11,
-    maxWidth: "100%",
-  },
-  summaryChipText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12.5,
-    fontVariant: ["tabular-nums"],
-  },
-  stepHeading: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 22,
-    letterSpacing: -0.5,
-    marginBottom: 14,
-  },
-  tagStepScrollView: {
-    flex: 1,
-  },
-  tagStepScroll: {
-    flexGrow: 1,
-    justifyContent: "flex-end",
-    paddingBottom: 28,
-  },
-  bottomPickerTray: {
-    borderWidth: 1,
-    padding: 14,
-    gap: 10,
-  },
-  trayLabel: {
-    marginTop: 0,
-    marginBottom: 0,
-  },
-  tagGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  tagCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    paddingVertical: 9,
-    paddingHorizontal: 13,
-    maxWidth: "100%",
-  },
-  tagAvatar: {
-    width: 24,
-    height: 24,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  tagAvatarText: {
-    fontFamily: FONT_FAMILY.bold,
-    fontSize: 11,
-  },
-  tagLabel: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 13.5,
-    flexShrink: 1,
-  },
-  partyStepBody: {
-    flex: 1,
-    minHeight: 0,
-  },
-  partySearchBox: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    borderWidth: 1,
-    height: 44,
-    paddingHorizontal: 12,
-    marginBottom: 14,
-  },
-  partySearchInput: {
-    flex: 1,
-    height: 42,
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 14,
-    paddingVertical: 0,
-    textAlignVertical: "center",
-  },
-  partyListScrollView: {
-    flex: 1,
-  },
-  partyListScroll: {
-    paddingBottom: 16,
-    gap: 14,
-  },
-  partySection: {
-    gap: 8,
-  },
-  frequentBottomSection: {
-    marginTop: 8,
-  },
-  createPartyRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
-  },
-  createPartyText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
-    flex: 1,
-  },
-  createPartyBadge: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 11,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  emptyPartyHint: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 13.5,
-    paddingVertical: 12,
-  },
-  stepFooter: {
-    paddingTop: 12,
-  },
-  amountSection: {
-    alignItems: "center",
-    paddingTop: 12,
-    paddingBottom: 18,
-  },
-  amountTrigger: {
-    paddingVertical: 4,
-    paddingHorizontal: 16,
-    marginTop: 4,
-    maxWidth: "100%",
-  },
-  amountText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 42,
-    letterSpacing: -1.4,
-    lineHeight: 48,
-    fontVariant: ["tabular-nums"],
-  },
-  amountHint: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 11,
-    marginTop: 2,
-  },
-  transferCard: {
-    borderWidth: 1,
-    borderStyle: "dashed",
-    paddingVertical: 6,
-    paddingHorizontal: 14,
-    marginBottom: 14,
-  },
-  transferRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
-    minHeight: 54,
-  },
-  transferDivider: {
-    height: 1,
-  },
-  transferLabel: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 13.5,
-    flexShrink: 0,
-  },
-  partyTrigger: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    marginRight: -8,
-    maxWidth: "74%",
-  },
-  partyReadonlyWrap: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-    minWidth: 0,
-  },
-  partyAvatar: {
-    width: 26,
-    height: 26,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  partyAvatarText: {
-    fontFamily: FONT_FAMILY.bold,
-    fontSize: 11,
-  },
-  partyName: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
-    flexShrink: 1,
-  },
-  partyPlaceholder: {
-    fontFamily: FONT_FAMILY.medium,
-  },
-  readonlyParty: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
-    textAlign: "right",
-    flexShrink: 1,
-  },
-  detailList: {
-    borderWidth: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-    marginBottom: 14,
-  },
-  detailRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    minHeight: 48,
-    paddingVertical: 4,
-  },
-  detailKey: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 13.5,
-    flexShrink: 0,
-  },
-  detailValBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 7,
-    paddingVertical: 6,
-    paddingHorizontal: 8,
-    marginRight: -8,
-    maxWidth: "68%",
-  },
-  detailValText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
-    flexShrink: 1,
-  },
-  noteInput: {
-    flex: 1,
-    height: 40,
-    textAlign: "right",
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
-    paddingVertical: 0,
-    textAlignVertical: "center",
-  },
-  notePlaceholder: {
-    fontFamily: FONT_FAMILY.medium,
-  },
-  addProductBtn: {
-    width: 30,
-    height: 30,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  productsList: {
-    gap: 8,
-    paddingBottom: 6,
-  },
-  productRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  productInput: {
-    height: 40,
-    borderWidth: 1,
-    paddingHorizontal: 10,
-    paddingVertical: 0,
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 13.5,
-    textAlignVertical: "center",
-  },
-  productNameInput: {
-    flex: 1,
-  },
-  productAmountInput: {
-    width: 100,
-    fontVariant: ["tabular-nums"],
-  },
-  removeProductBtn: {
-    width: 28,
-    height: 28,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  autoBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  autoBadgeText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 10,
-  },
-  tabular: {
-    fontVariant: ["tabular-nums"],
-  },
-  inlineDrawer: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginTop: 4,
-    marginBottom: 8,
-  },
-  chipWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  rememberMini: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 8,
-    minHeight: 44,
-    paddingVertical: 6,
-    borderTopWidth: 1,
-  },
-  rememberMiniText: {
-    flex: 1,
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
-  },
-  bottomActions: {
-    marginTop: "auto",
-    paddingTop: 8,
-  },
-  errorText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 13,
-    marginBottom: 8,
-  },
-  deleteBtn: {
-    marginTop: 6,
   },
 });
