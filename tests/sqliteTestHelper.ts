@@ -16,6 +16,7 @@ export interface TestDatabaseHandle {
 export function createTestDatabase(options?: {
   seed?: boolean;
   nowMs?: number;
+  migrate?: boolean;
 }): TestDatabaseHandle {
   const raw = new DatabaseSync(":memory:");
   let txDepth = 0;
@@ -53,19 +54,23 @@ export function createTestDatabase(options?: {
     withTransactionSync<T>(fn: () => T): T {
       const isOuter = txDepth === 0;
       const savepoint = `sp_${txDepth}`;
+      raw.exec(isOuter ? "BEGIN" : `SAVEPOINT ${savepoint}`);
       txDepth += 1;
 
-      raw.exec(isOuter ? "BEGIN" : `SAVEPOINT ${savepoint}`);
       try {
         const result = fn();
         raw.exec(isOuter ? "COMMIT" : `RELEASE SAVEPOINT ${savepoint}`);
         return result;
       } catch (err) {
-        raw.exec(
-          isOuter
-            ? "ROLLBACK"
-            : `ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`
-        );
+        try {
+          raw.exec(
+            isOuter
+              ? "ROLLBACK"
+              : `ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`
+          );
+        } catch {
+          // Preserve original error if SQLite already rolled back.
+        }
         throw err;
       } finally {
         txDepth -= 1;
@@ -74,9 +79,11 @@ export function createTestDatabase(options?: {
   };
 
   executor.execSync("PRAGMA foreign_keys = ON;");
-  runMigrations(executor);
-  if (options?.seed !== false) {
-    seedDefaultCategories(executor, options?.nowMs ?? 1796369482000);
+  if (options?.migrate !== false) {
+    runMigrations(executor);
+    if (options?.seed !== false) {
+      seedDefaultCategories(executor, options?.nowMs ?? 1796369482000);
+    }
   }
 
   return {

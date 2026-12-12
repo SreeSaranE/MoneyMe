@@ -53,10 +53,18 @@ export function getCategoryByName(
   const row = db.getFirstSync<CategoryRow>(
     `SELECT id, name, color, icon, is_default, created_at
      FROM categories
-     WHERE lower(name) = lower(?)`,
+     WHERE lower(name) = lower(?)
+     ORDER BY id ASC`,
     [trimmed]
   );
-  return row ? mapCategoryRow(row) : null;
+  if (row) {
+    return mapCategoryRow(row);
+  }
+  const lower = trimmed.toLowerCase();
+  return (
+    listCategories(db).find((cat) => cat.name.trim().toLowerCase() === lower) ??
+    null
+  );
 }
 
 export function createCategory(
@@ -72,12 +80,17 @@ export function createCategory(
   if (!trimmedName) {
     throw new Error("Category name cannot be empty");
   }
+  if (getCategoryByName(db, trimmedName)) {
+    throw new Error(`Category "${trimmedName}" already exists`);
+  }
 
+  const color = input.color?.trim() ? input.color.trim() : null;
+  const icon = input.icon?.trim() ? input.icon.trim() : null;
   const createdAt = input.createdAt ?? Date.now();
   const result = db.runSync(
     `INSERT INTO categories (name, color, icon, is_default, created_at)
      VALUES (?, ?, ?, 0, ?)`,
-    [trimmedName, input.color ?? null, input.icon ?? null, createdAt]
+    [trimmedName, color, icon, createdAt]
   );
 
   const created = getCategoryById(db, result.lastInsertRowId);
@@ -106,9 +119,23 @@ export function updateCategory(
   if (!nextName) {
     throw new Error("Category name cannot be empty");
   }
+  const duplicate = getCategoryByName(db, nextName);
+  if (duplicate && duplicate.id !== id) {
+    throw new Error(`Category "${nextName}" already exists`);
+  }
 
-  const nextColor = patch.color !== undefined ? patch.color : existing.color;
-  const nextIcon = patch.icon !== undefined ? patch.icon : existing.icon;
+  const nextColor =
+    patch.color !== undefined
+      ? patch.color?.trim()
+        ? patch.color.trim()
+        : null
+      : existing.color;
+  const nextIcon =
+    patch.icon !== undefined
+      ? patch.icon?.trim()
+        ? patch.icon.trim()
+        : null
+      : existing.icon;
 
   db.runSync(
     `UPDATE categories

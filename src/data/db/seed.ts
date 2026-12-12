@@ -18,17 +18,34 @@ export const DEFAULT_CATEGORIES: readonly DefaultCategorySeed[] = [
   { name: "Other", color: "#64748B", icon: "tag" },
 ];
 
+const DEFAULT_CATEGORIES_SEEDED_KEY = "default_categories_seeded";
+
 /**
- * Seeds default categories idempotently. Existing categories are preserved.
+ * Seeds default categories idempotently. Existing categories are preserved,
+ * and once seeded, deleting all categories will not re-seed on next launch.
  */
 export function seedDefaultCategories(
   db: SqliteExecutor,
   nowMs: number = Date.now()
 ): void {
+  const seededFlag = db.getFirstSync<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key = ?",
+    [DEFAULT_CATEGORIES_SEEDED_KEY]
+  );
+  if (seededFlag?.value === "1") {
+    return;
+  }
+
   const existing = db.getFirstSync<{ count: number }>(
     "SELECT COUNT(*) AS count FROM categories"
   );
   if ((existing?.count ?? 0) > 0) {
+    db.runSync(
+      `INSERT INTO app_settings (key, value)
+       VALUES (?, '1')
+       ON CONFLICT(key) DO UPDATE SET value = '1'`,
+      [DEFAULT_CATEGORIES_SEEDED_KEY]
+    );
     return;
   }
 
@@ -40,5 +57,11 @@ export function seedDefaultCategories(
         [category.name, category.color, category.icon, nowMs]
       );
     }
+    db.runSync(
+      `INSERT INTO app_settings (key, value)
+       VALUES (?, '1')
+       ON CONFLICT(key) DO UPDATE SET value = '1'`,
+      [DEFAULT_CATEGORIES_SEEDED_KEY]
+    );
   });
 }

@@ -1,6 +1,7 @@
 import type { RecipientRecord, SqliteExecutor } from "@/data/db/types";
 import {
   cleanRecipientDisplayName,
+  isValidTimestampMs,
   normalizeRecipientName,
 } from "@/features/parser/normalizer";
 
@@ -30,6 +31,14 @@ export interface RecipientSummary extends RecipientRecord {
   transactionCount: number;
 }
 
+export interface RecipientStatsSnapshot {
+  recipients: RecipientSummary[];
+  uncategorizedRecipients: UncategorizedRecipientSummary[];
+  learnedRecipients: LearnedRecipientSummary[];
+  pendingRecipientCount: number;
+  pendingTransactionCount: number;
+}
+
 interface UncategorizedRecipientRow extends RecipientRow {
   transaction_count: number;
   total_amount_minor: number;
@@ -46,6 +55,15 @@ interface RecipientSummaryRow extends RecipientRow {
   category_name: string | null;
   category_color: string | null;
   transaction_count: number;
+}
+
+interface RecipientStatsSnapshotRow extends RecipientRow {
+  category_name: string | null;
+  category_color: string | null;
+  category_icon: string | null;
+  transaction_count: number;
+  uncategorized_count: number;
+  uncategorized_total_minor: number;
 }
 
 function mapRecipientRow(row: RecipientRow): RecipientRecord {
@@ -91,6 +109,10 @@ export function upsertRecipient(
     seenAtMs: number;
   }
 ): RecipientRecord {
+  if (!isValidTimestampMs(input.seenAtMs)) {
+    throw new Error("Recipient seenAtMs must be a valid epoch timestamp");
+  }
+
   const cleanedDisplay = cleanRecipientDisplayName(input.displayName);
   const normalizedName = normalizeRecipientName(cleanedDisplay);
 
@@ -100,16 +122,23 @@ export function upsertRecipient(
 
   const existing = getRecipientByNormalizedName(db, normalizedName);
   if (existing) {
-    const nextLastSeen = Math.max(existing.lastSeenAt, input.seenAtMs);
-    db.runSync(
-      `UPDATE recipients
-       SET display_name = ?, last_seen_at = ?
-       WHERE id = ?`,
-      [cleanedDisplay, nextLastSeen, existing.id]
-    );
+    const isNewerOrSame = input.seenAtMs >= existing.lastSeenAt;
+    const nextLastSeen = isNewerOrSame ? input.seenAtMs : existing.lastSeenAt;
+    const nextDisplay = isNewerOrSame ? cleanedDisplay : existing.displayName;
+    if (
+      nextLastSeen !== existing.lastSeenAt ||
+      nextDisplay !== existing.displayName
+    ) {
+      db.runSync(
+        `UPDATE recipients
+         SET display_name = ?, last_seen_at = ?
+         WHERE id = ?`,
+        [nextDisplay, nextLastSeen, existing.id]
+      );
+    }
     return {
       ...existing,
-      displayName: cleanedDisplay,
+      displayName: nextDisplay,
       lastSeenAt: nextLastSeen,
     };
   }
@@ -142,7 +171,6 @@ export function listUncategorizedRecipients(
      FROM recipients r
      INNER JOIN transactions t
        ON t.recipient_id = r.id AND t.category_id IS NULL
-     WHERE r.category_id IS NULL
      GROUP BY r.id
      ORDER BY r.last_seen_at DESC`
   );
@@ -211,6 +239,72 @@ export function listRecipientsWithStats(
     categoryColor: row.category_color,
     transactionCount: row.transaction_count,
   }));
+}
+
+export function getRecipientStatsSnapshot(
+  db: SqliteExecutor
+): RecipientStatsSnapshot {
+  const rows = db.getAllSync<RecipientStatsSnapshotRow>(
+    `SELECT
+       r.id,
+       r.normalized_name,
+       r.display_name,
+       r.category_id,
+       r.last_seen_at,
+       c.name AS category_name,
+       c.color AS category_color,
+       c.icon AS category_icon,
+       COUNT(t.id) AS transaction_count,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.category_id IS NULL THEN 1 ELSE 0 END), 0) AS uncategorized_count,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.category_id IS NULL THEN t.amount_minor ELSE 0 END), 0) AS uncategorized_total_minor
+     FROM recipients r
+     LEFT JOIN categories c ON c.id = r.category_id
+     LEFT JOIN transactions t ON t.recipient_id = r.id
+     GROUP BY r.id
+     ORDER BY r.last_seen_at DESC, transaction_count DESC`
+  );
+
+  const recipients: RecipientSummary[] = [];
+  const uncategorizedRecipients: UncategorizedRecipientSummary[] = [];
+  const learnedRecipients: LearnedRecipientSummary[] = [];
+  let pendingTransactionCount = 0;
+
+  for (const row of rows) {
+    const base = mapRecipientRow(row);
+    recipients.push({
+      ...base,
+      categoryName: row.category_name,
+      categoryColor: row.category_color,
+      transactionCount: row.transaction_count,
+    });
+
+    if (row.uncategorized_count > 0) {
+      pendingTransactionCount += row.uncategorized_count;
+      uncategorizedRecipients.push({
+        ...base,
+        transactionCount: row.uncategorized_count,
+        totalAmountMinor: row.uncategorized_total_minor,
+      });
+    }
+
+    if (row.category_id !== null && row.category_name !== null) {
+      learnedRecipients.push({
+        ...base,
+        categoryName: row.category_name,
+        categoryColor: row.category_color,
+        categoryIcon: row.category_icon,
+        transactionCount: row.transaction_count,
+      });
+    }
+  }
+
+  return {
+    recipients,
+    uncategorizedRecipients,
+    learnedRecipients,
+    pendingRecipientCount: uncategorizedRecipients.length,
+    pendingTransactionCount,
+  };
 }
 
 /**

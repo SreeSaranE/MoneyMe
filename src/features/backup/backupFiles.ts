@@ -10,6 +10,8 @@ import {
   type MoneyMeBackupV1,
 } from "./backupService";
 
+export const MAX_BACKUP_FILE_BYTES = 10 * 1024 * 1024;
+
 export interface ExportFileResult {
   fileName: string;
   uri: string;
@@ -27,16 +29,16 @@ export interface PickedBackupFile {
 export async function exportBackupToFile(
   db: SqliteExecutor
 ): Promise<ExportFileResult> {
+  const canShare = await Sharing.isAvailableAsync();
+  if (!canShare) {
+    throw new Error("Native file sharing is unavailable on this device.");
+  }
+
   const fileName = buildBackupFileName();
   const payload = serializeBackup(db);
   const file = new File(Paths.cache, fileName);
 
   await file.write(payload);
-
-  const canShare = await Sharing.isAvailableAsync();
-  if (!canShare) {
-    throw new Error("Native file sharing is unavailable on this device.");
-  }
 
   await Sharing.shareAsync(file.uri, {
     mimeType: "application/json",
@@ -64,11 +66,25 @@ export async function pickBackupJsonFile(): Promise<PickedBackupFile | null> {
 
   const asset = result.assets[0];
   const file = new File(asset.uri);
-  const rawJson = await file.text();
-  const backup = parseAndValidateBackup(rawJson);
+  try {
+    const sizeBytes =
+      typeof asset.size === "number" ? asset.size : (file.size ?? 0);
+    if (sizeBytes > MAX_BACKUP_FILE_BYTES) {
+      throw new Error("Backup file is too large (max 10 MB).");
+    }
 
-  return {
-    fileName: asset.name ?? "backup.json",
-    backup,
-  };
+    const rawJson = await file.text();
+    const backup = parseAndValidateBackup(rawJson);
+
+    return {
+      fileName: asset.name ?? "backup.json",
+      backup,
+    };
+  } finally {
+    try {
+      file.delete();
+    } catch {
+      // Ignore cache cleanup errors.
+    }
+  }
 }

@@ -81,6 +81,60 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 4,
+    name: "indexes_and_category_uniqueness",
+    up(db) {
+      // Collapse any legacy case-insensitive duplicate categories before adding unique index.
+      const rows = db.getAllSync<{ id: number; name: string }>(
+        "SELECT id, name FROM categories ORDER BY id ASC"
+      );
+      const canonicalByLower = new Map<string, number>();
+      for (const row of rows) {
+        const key = row.name.trim().toLowerCase();
+        const canonicalId = canonicalByLower.get(key);
+        if (canonicalId !== undefined) {
+          db.runSync(
+            "UPDATE transactions SET category_id = ? WHERE category_id = ?",
+            [canonicalId, row.id]
+          );
+          db.runSync(
+            "UPDATE recipients SET category_id = ? WHERE category_id = ?",
+            [canonicalId, row.id]
+          );
+          db.runSync("DELETE FROM categories WHERE id = ?", [row.id]);
+        } else {
+          canonicalByLower.set(key, row.id);
+        }
+      }
+
+      db.execSync(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_name_nocase
+          ON categories (lower(name));
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_occurred_at_id
+          ON transactions (occurred_at DESC, id DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_category_occurred
+          ON transactions (category_id, occurred_at DESC, id DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_recipients_last_seen_at
+          ON recipients (last_seen_at DESC);
+      `);
+
+      // Mark already-populated databases as seeded so deleting all categories does not resurrect defaults.
+      const existingCount = db.getFirstSync<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM categories"
+      );
+      if ((existingCount?.count ?? 0) > 0) {
+        db.runSync(
+          `INSERT INTO app_settings (key, value)
+           VALUES ('default_categories_seeded', '1')
+           ON CONFLICT(key) DO UPDATE SET value = '1'`
+        );
+      }
+    },
+  },
 ];
 
 export function getSchemaVersion(db: SqliteExecutor): number {

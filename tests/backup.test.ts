@@ -7,7 +7,9 @@ import {
   listCategories,
 } from "@/data/repositories/categoryRepository";
 import {
+  getRecipientByNormalizedName,
   listLearnedRecipients,
+  listUncategorizedRecipients,
 } from "@/data/repositories/recipientRepository";
 import {
   getAppSettings,
@@ -15,6 +17,7 @@ import {
   setThemeMode,
 } from "@/data/repositories/settingsRepository";
 import {
+  countUncategorizedTransactions,
   listTransactions,
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
@@ -273,6 +276,160 @@ describe("offline JSON backup and restore", () => {
     } finally {
       source.close();
       target.close();
+    }
+  });
+
+  it("rejects out-of-range/float timestamps and invalid fields during backup validation", () => {
+    const wrapTx = (txOverride: Record<string, unknown>) =>
+      JSON.stringify({
+        app: "MoneyMe",
+        schemaVersion: 1,
+        data: {
+          categories: [],
+          recipients: [],
+          transactions: [
+            {
+              amountMinor: 1000,
+              direction: "debit",
+              recipientDisplayName: "Shop",
+              occurredAt: 1796369482000,
+              fingerprint: "fp1",
+              ...txOverride,
+            },
+          ],
+        },
+      });
+
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ occurredAt: 1e20 })),
+      /Invalid transaction occurredAt/
+    );
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ occurredAt: 1796369482000.5 })),
+      /Invalid transaction occurredAt/
+    );
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ createdAt: -1 })),
+      /Invalid transaction createdAt/
+    );
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ direction: "other" })),
+      /Invalid transaction direction/
+    );
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ fingerprint: "  " })),
+      /Invalid transaction fingerprint/
+    );
+  });
+
+  it("backfills local uncategorized transactions, preserves newer display names, normalizes whitespace, and deduplicates Unicode categories on restore", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      createCategory(db, { name: "Café", color: "#9333EA" });
+      recordTransaction(db, {
+        amountMinor: 2500,
+        direction: "debit",
+        recipientDisplayName: "K M Stores",
+        occurredAt: 1796400000000,
+      });
+
+      const backup = parseAndValidateBackup(
+        JSON.stringify({
+          app: "MoneyMe",
+          schemaVersion: 1,
+          exportedAt: "2026-12-01T00:00:00.000Z",
+          data: {
+            categories: [
+              {
+                name: "CAFÉ",
+                color: "",
+                icon: "",
+                isDefault: false,
+                createdAt: 1796300000000,
+              },
+            ],
+            recipients: [
+              {
+                normalizedName: "k  m  stores",
+                displayName: "To K  M  STORES",
+                categoryName: "CAFÉ",
+                lastSeenAt: 1796300000000,
+              },
+              {
+                normalizedName: "k m stores",
+                displayName: "K M STORES DUP",
+                categoryName: null,
+                lastSeenAt: 1796300000000,
+              },
+            ],
+            transactions: [
+              {
+                amountMinor: 1200,
+                currency: "inr",
+                direction: "debit",
+                recipientNormalizedName: "To  k  m  stores",
+                recipientDisplayName: "Paid to k m stores",
+                categoryName: "CAFÉ",
+                occurredAt: 1796300000000,
+                fingerprint: "v1:1796300000|1200|debit|k m stores",
+                rawShareTitle: null,
+                source: "manual",
+                createdAt: 1796300000000,
+              },
+              {
+                amountMinor: 1200,
+                currency: "INR",
+                direction: "debit",
+                recipientNormalizedName: "k m stores",
+                recipientDisplayName: "K M Stores",
+                categoryName: "CAFÉ",
+                occurredAt: 1796300000000,
+                fingerprint: "v1:1796300000|1200|debit|k m stores",
+                rawShareTitle: null,
+                source: "manual",
+                createdAt: 1796300000000,
+              },
+            ],
+          },
+        })
+      );
+
+      const res = restoreBackupSnapshot(db, backup, { mode: "merge" });
+      assert.equal(res.categoriesAdded, 0); // Unicode "CAFÉ" matched local "Café"
+      assert.equal(res.recipientsUpserted, 1); // Duplicate normalized recipient counted once
+      assert.equal(res.transactionsImported, 1);
+      assert.equal(res.transactionsSkipped, 1); // Duplicate fp within backup skipped
+
+      // Local uncategorized tx was backfilled when recipient learned "Café" from backup.
+      assert.equal(countUncategorizedTransactions(db), 0);
+      assert.equal(listUncategorizedRecipients(db).length, 0);
+
+      // Newer local display name and timestamp were preserved over older backup.
+      const rec = getRecipientByNormalizedName(db, "k m stores");
+      assert.equal(rec?.displayName, "K M Stores");
+      assert.equal(rec?.lastSeenAt, 1796400000000);
+      assert.ok(rec?.categoryId !== null);
+
+      // In replace mode, duplicate recipient entries in same backup do not wipe learned category.
+      const replaceTarget = createTestDatabase();
+      try {
+        const repRes = restoreBackupSnapshot(replaceTarget.db, backup, {
+          mode: "replace",
+        });
+        assert.equal(repRes.recipientsUpserted, 1);
+        const repRec = getRecipientByNormalizedName(
+          replaceTarget.db,
+          "k m stores"
+        );
+        assert.ok(repRec?.categoryId !== null);
+        // Empty color "" in backup fell back to default non-empty "#64748B".
+        const cafeCat = getCategoryByName(replaceTarget.db, "CAFÉ");
+        assert.equal(cafeCat?.color, "#64748B");
+      } finally {
+        replaceTarget.close();
+      }
+    } finally {
+      close();
     }
   });
 });

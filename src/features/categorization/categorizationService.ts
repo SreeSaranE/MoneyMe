@@ -3,12 +3,10 @@ import { getCategoryById } from "@/data/repositories/categoryRepository";
 import {
   assignRecipientCategory,
   getRecipientByNormalizedName,
-  listLearnedRecipients,
-  listUncategorizedRecipients,
+  getRecipientStatsSnapshot,
   type LearnedRecipientSummary,
   type UncategorizedRecipientSummary,
 } from "@/data/repositories/recipientRepository";
-import { countUncategorizedTransactions } from "@/data/repositories/transactionRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
 
 export interface CategorizationQueueSnapshot {
@@ -27,15 +25,13 @@ export interface LearnRecipientCategoryResult {
 export function getCategorizationQueue(
   db: SqliteExecutor
 ): CategorizationQueueSnapshot {
-  const uncategorizedRecipients = listUncategorizedRecipients(db);
-  const learnedRecipients = listLearnedRecipients(db);
-  const pendingTransactionCount = countUncategorizedTransactions(db);
+  const stats = getRecipientStatsSnapshot(db);
 
   return {
-    uncategorizedRecipients,
-    learnedRecipients,
-    pendingRecipientCount: uncategorizedRecipients.length,
-    pendingTransactionCount,
+    uncategorizedRecipients: stats.uncategorizedRecipients,
+    learnedRecipients: stats.learnedRecipients,
+    pendingRecipientCount: stats.pendingRecipientCount,
+    pendingTransactionCount: stats.pendingTransactionCount,
   };
 }
 

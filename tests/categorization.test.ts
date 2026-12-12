@@ -3,6 +3,14 @@ import { describe, it } from "node:test";
 
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
+  getRecipientStatsSnapshot,
+  listLearnedRecipients,
+  listRecipientsWithStats,
+  listUncategorizedRecipients,
+  upsertRecipient,
+} from "@/data/repositories/recipientRepository";
+import {
+  countUncategorizedTransactions,
   listTransactions,
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
@@ -188,6 +196,96 @@ describe("smart memory-based auto-categorization", () => {
         () => learnRecipientCategory(db, { recipientId: 1, categoryId: 999 }),
         /Category 999 not found/
       );
+    } finally {
+      close();
+    }
+  });
+
+  it("matches single-query getRecipientStatsSnapshot against individual recipient queries", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const emptySnap = getRecipientStatsSnapshot(db);
+      assert.deepEqual(emptySnap, {
+        recipients: [],
+        uncategorizedRecipients: [],
+        learnedRecipients: [],
+        pendingRecipientCount: 0,
+        pendingTransactionCount: 0,
+      });
+
+      const groceries = getCategoryByName(db, "Groceries");
+      const transport = getCategoryByName(db, "Transport");
+      assert.ok(groceries && transport);
+
+      // Learned recipient with one categorized and one explicit uncategorized tx.
+      const km1 = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796369000000,
+        categoryIdOverride: groceries.id,
+      });
+      assert.equal(km1.status, "created");
+      if (km1.status !== "created") return;
+      learnRecipientCategory(db, {
+        recipientId: km1.recipient.id,
+        categoryId: groceries.id,
+      });
+      recordTransaction(db, {
+        amountMinor: 2500,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796369100000,
+        categoryIdOverride: null,
+      });
+
+      // Pure uncategorized recipient with multiple transactions.
+      recordTransaction(db, {
+        amountMinor: 4000,
+        direction: "debit",
+        recipientDisplayName: "Swiggy",
+        occurredAt: 1796369200000,
+      });
+      recordTransaction(db, {
+        amountMinor: 3500,
+        direction: "debit",
+        recipientDisplayName: "Swiggy",
+        occurredAt: 1796369300000,
+      });
+
+      // Learned recipient with all transactions categorized.
+      const uber = recordTransaction(db, {
+        amountMinor: 1800,
+        direction: "debit",
+        recipientDisplayName: "Uber",
+        occurredAt: 1796369400000,
+      });
+      assert.equal(uber.status, "created");
+      if (uber.status !== "created") return;
+      learnRecipientCategory(db, {
+        recipientId: uber.recipient.id,
+        categoryId: transport.id,
+      });
+
+      // Zero-transaction recipient.
+      upsertRecipient(db, {
+        displayName: "Zero Tx Shop",
+        seenAtMs: 1796368000000,
+      });
+
+      const snap = getRecipientStatsSnapshot(db);
+      assert.deepEqual(snap.recipients, listRecipientsWithStats(db));
+      assert.deepEqual(
+        snap.uncategorizedRecipients,
+        listUncategorizedRecipients(db)
+      );
+      assert.deepEqual(snap.learnedRecipients, listLearnedRecipients(db));
+      assert.equal(snap.pendingRecipientCount, snap.uncategorizedRecipients.length);
+      assert.equal(
+        snap.pendingTransactionCount,
+        countUncategorizedTransactions(db)
+      );
+      assert.equal(snap.pendingTransactionCount, 3);
     } finally {
       close();
     }

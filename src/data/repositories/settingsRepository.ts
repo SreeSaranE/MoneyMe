@@ -33,8 +33,17 @@ export function setSetting(
 }
 
 export function getAppSettings(db: SqliteExecutor): AppSettings {
-  const rawTheme = getSetting(db, THEME_MODE_KEY);
-  const rawName = getSetting(db, DISPLAY_NAME_KEY);
+  const rows = db.getAllSync<{ key: string; value: string }>(
+    "SELECT key, value FROM app_settings WHERE key IN (?, ?)",
+    [THEME_MODE_KEY, DISPLAY_NAME_KEY]
+  );
+  const byKey = new Map<string, string>();
+  for (const row of rows) {
+    byKey.set(row.key, row.value);
+  }
+
+  const rawTheme = byKey.get(THEME_MODE_KEY) ?? null;
+  const rawName = byKey.get(DISPLAY_NAME_KEY) ?? null;
 
   return {
     themeMode: isThemePreference(rawTheme) ? rawTheme : "system",

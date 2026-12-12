@@ -4,7 +4,6 @@ import { create } from "zustand";
 import { getDatabase } from "@/data/db/client";
 import type {
   CategoryRecord,
-  ThemePreference,
   TransactionProduct,
   TransactionWithDetails,
 } from "@/data/db/types";
@@ -16,11 +15,6 @@ import {
   updateCategory,
 } from "@/data/repositories/categoryRepository";
 import {
-  getAppSettings,
-  setDisplayName as persistDisplayName,
-  setThemeMode as persistThemeMode,
-} from "@/data/repositories/settingsRepository";
-import {
   exportBackupToFile,
 } from "@/features/backup/backupFiles";
 import {
@@ -29,8 +23,9 @@ import {
   type RestoreBackupResult,
   type RestoreMode,
 } from "@/features/backup/backupService";
+import type { SqliteExecutor } from "@/data/db/types";
 import {
-  listRecipientsWithStats,
+  getRecipientStatsSnapshot,
   type LearnedRecipientSummary,
   type RecipientSummary,
   type UncategorizedRecipientSummary,
@@ -43,7 +38,6 @@ import {
 } from "@/data/repositories/transactionRepository";
 import {
   forgetRecipientCategory,
-  getCategorizationQueue,
   learnRecipientCategory,
 } from "@/features/categorization/categorizationService";
 import {
@@ -52,7 +46,7 @@ import {
 } from "@/features/categorization/notifications";
 import type { TransactionDirection } from "@/features/parser/types";
 import {
-  processIncomingShareIntent,
+  processIncomingShareIntentBatch,
   type ShareIntakeOutcome,
 } from "@/features/share-intake/processShareIntent";
 import { formatMinorCurrency } from "@/utils/formatters";
@@ -97,6 +91,7 @@ export interface UpdateTransactionInput {
 
 interface TransactionStoreState {
   initialized: boolean;
+  initError: string | null;
   transactions: TransactionWithDetails[];
   categories: CategoryRecord[];
   uncategorizedCount: number;
@@ -104,11 +99,10 @@ interface TransactionStoreState {
   learnedRecipients: LearnedRecipientSummary[];
   recipients: RecipientSummary[];
   pendingRecipientCount: number;
-  themeMode: ThemePreference;
-  displayName: string;
   toast: ToastMessage | null;
   lastRawSharePayload: ShareIntent | null;
   pendingFallback: PendingShareFallback | null;
+  pendingFallbackQueue: PendingShareFallback[];
 
   bootstrap: () => void;
   refresh: () => void;
@@ -132,8 +126,6 @@ interface TransactionStoreState {
   showToast: (tone: ToastTone, message: string) => void;
   dismissToast: () => void;
   clearPendingFallback: () => void;
-  setThemeMode: (mode: ThemePreference) => void;
-  setDisplayName: (name: string) => void;
 }
 
 let toastSequence = 1;
@@ -143,26 +135,43 @@ function nextToast(tone: ToastTone, message: string): ToastMessage {
   return { id: toastSequence, tone, message };
 }
 
-function readSnapshot() {
-  const db = getDatabase();
-  const queue = getCategorizationQueue(db);
-  const settings = getAppSettings(db);
+function readRecipientSlice(db: SqliteExecutor) {
+  const stats = getRecipientStatsSnapshot(db);
+  return {
+    uncategorizedCount: stats.pendingTransactionCount,
+    uncategorizedRecipients: stats.uncategorizedRecipients,
+    learnedRecipients: stats.learnedRecipients,
+    recipients: stats.recipients,
+    pendingRecipientCount: stats.pendingRecipientCount,
+  };
+}
 
+function readLedgerSnapshot(db: SqliteExecutor) {
   return {
     transactions: listTransactions(db),
+    ...readRecipientSlice(db),
+  };
+}
+
+function readCategoriesAndLedgerSnapshot(db: SqliteExecutor) {
+  return {
     categories: listCategories(db),
-    uncategorizedCount: queue.pendingTransactionCount,
-    uncategorizedRecipients: queue.uncategorizedRecipients,
-    learnedRecipients: queue.learnedRecipients,
-    recipients: listRecipientsWithStats(db),
-    pendingRecipientCount: queue.pendingRecipientCount,
-    themeMode: settings.themeMode,
-    displayName: settings.displayName,
+    transactions: listTransactions(db),
+    ...readRecipientSlice(db),
+  };
+}
+
+function readFullSnapshot(db: SqliteExecutor) {
+  return {
+    categories: listCategories(db),
+    transactions: listTransactions(db),
+    ...readRecipientSlice(db),
   };
 }
 
 export const useTransactionStore = create<TransactionStoreState>((set, get) => ({
   initialized: false,
+  initError: null,
   transactions: [],
   categories: [],
   uncategorizedCount: 0,
@@ -170,26 +179,28 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
   learnedRecipients: [],
   recipients: [],
   pendingRecipientCount: 0,
-  themeMode: "system",
-  displayName: "",
   toast: null,
   lastRawSharePayload: null,
   pendingFallback: null,
+  pendingFallbackQueue: [],
 
   bootstrap() {
     if (get().initialized) {
       return;
     }
     try {
-      const snapshot = readSnapshot();
+      const db = getDatabase();
+      const snapshot = readFullSnapshot(db);
       set({
         initialized: true,
+        initError: null,
         ...snapshot,
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       set({
-        initialized: true,
+        initialized: false,
+        initError: message,
         toast: nextToast("error", `Database init failed: ${message}`),
       });
     }
@@ -197,79 +208,165 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
 
   refresh() {
     try {
-      const snapshot = readSnapshot();
-      set(snapshot);
+      const db = getDatabase();
+      const snapshot = readFullSnapshot(db);
+      set({
+        initialized: true,
+        initError: null,
+        ...snapshot,
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      set({ toast: nextToast("error", `Failed to refresh: ${message}`) });
+      set({
+        initError: message,
+        toast: nextToast("error", `Failed to refresh: ${message}`),
+      });
     }
   },
 
   handleIncomingShare(shareIntent) {
-    set({ lastRawSharePayload: shareIntent });
-
     try {
       const db = getDatabase();
-      const outcome = processIncomingShareIntent(db, shareIntent);
+      const outcomes = processIncomingShareIntentBatch(db, shareIntent);
 
-      if (outcome.kind === "created") {
-        const snapshot = readSnapshot();
-        const amountLabel = formatMinorCurrency(
-          outcome.transaction.amountMinor,
-          outcome.transaction.currency
-        );
-        const prep = outcome.transaction.direction === "credit" ? "from" : "to";
-        const suffix = outcome.needsCategorization
-          ? " · needs category"
-          : outcome.transaction.categoryName
-            ? ` · ${outcome.transaction.categoryName}`
-            : "";
+      const created = outcomes.filter(
+        (o): o is Extract<ShareIntakeOutcome, { kind: "created" }> =>
+          o.kind === "created"
+      );
+      const duplicates = outcomes.filter(
+        (o): o is Extract<ShareIntakeOutcome, { kind: "duplicate" }> =>
+          o.kind === "duplicate"
+      );
+      const unmatched = outcomes.filter(
+        (o): o is Extract<ShareIntakeOutcome, { kind: "unmatched" }> =>
+          o.kind === "unmatched"
+      );
+
+      const newFallbacks: PendingShareFallback[] = unmatched.map((u) => ({
+        rawTitle: u.rawTitle,
+        reason: u.reason,
+        imageUri: u.imageUri,
+      }));
+      const nextQueue = [...get().pendingFallbackQueue, ...newFallbacks];
+
+      if (created.length > 0) {
+        const snapshot = readLedgerSnapshot(db);
+        let message: string;
+        if (outcomes.length === 1) {
+          const single = created[0];
+          const amountLabel = formatMinorCurrency(
+            single.transaction.amountMinor,
+            single.transaction.currency
+          );
+          const prep = single.transaction.direction === "credit" ? "from" : "to";
+          const suffix = single.needsCategorization
+            ? " · needs category"
+            : single.transaction.categoryName
+              ? ` · ${single.transaction.categoryName}`
+              : "";
+          message = `Saved ${amountLabel} ${prep} ${single.transaction.recipientDisplayName}${suffix}`;
+        } else {
+          const parts = [
+            `Saved ${created.length} transaction${created.length === 1 ? "" : "s"}`,
+          ];
+          if (duplicates.length > 0) {
+            parts.push(`${duplicates.length} duplicate`);
+          }
+          if (unmatched.length > 0) {
+            parts.push(`${unmatched.length} need manual entry`);
+          }
+          message = parts.join(" · ");
+        }
 
         set({
           ...snapshot,
-          pendingFallback: null,
+          lastRawSharePayload: shareIntent,
+          pendingFallbackQueue: nextQueue,
+          pendingFallback: nextQueue[0] ?? null,
           toast: nextToast(
-            "success",
-            `Saved ${amountLabel} ${prep} ${outcome.transaction.recipientDisplayName}${suffix}`
+            unmatched.length > 0 ? "warning" : "success",
+            message
           ),
         });
 
-        if (outcome.needsCategorization) {
+        const latestUncat = created.find((o) => o.needsCategorization);
+        if (latestUncat) {
           void notifyUncategorizedRecipients(
             snapshot.pendingRecipientCount,
-            outcome.recipient.displayName
+            latestUncat.recipient.displayName
           );
         }
 
-        return outcome;
+        return unmatched[0] ?? created[0];
       }
 
-      if (outcome.kind === "duplicate") {
-        const amountLabel = formatMinorCurrency(
-          outcome.transaction.amountMinor,
-          outcome.transaction.currency
-        );
+      if (unmatched.length > 0) {
         set({
+          lastRawSharePayload: shareIntent,
+          pendingFallbackQueue: nextQueue,
+          pendingFallback: nextQueue[0] ?? null,
           toast: nextToast(
-            "info",
-            `Already recorded: ${amountLabel} (${outcome.transaction.recipientDisplayName})`
+            "warning",
+            unmatched.length === 1
+              ? "Could not auto-read shared screenshot. Enter details manually."
+              : `Could not auto-read ${unmatched.length} shared items. Enter details manually.`
           ),
         });
-        return outcome;
+        return unmatched[0];
       }
 
-      set({
-        pendingFallback: {
-          rawTitle: outcome.rawTitle,
-          reason: outcome.reason,
-          imageUri: outcome.imageUri,
+      if (duplicates.length === 1) {
+        const dup = duplicates[0];
+        const amountLabel = formatMinorCurrency(
+          dup.transaction.amountMinor,
+          dup.transaction.currency
+        );
+        set({
+          lastRawSharePayload: shareIntent,
+          toast: nextToast(
+            "info",
+            `Already recorded: ${amountLabel} (${dup.transaction.recipientDisplayName})`
+          ),
+        });
+        return dup;
+      }
+
+      const firstDup = duplicates[0];
+      if (firstDup) {
+        set({
+          lastRawSharePayload: shareIntent,
+          toast: nextToast(
+            "info",
+            `Already recorded ${duplicates.length} transactions.`
+          ),
+        });
+        return firstDup;
+      }
+
+      const emptyFallback: ShareIntakeOutcome = {
+        kind: "unmatched",
+        rawTitle: "",
+        reason: "No shared content found.",
+        imageUri: null,
+      };
+      const fallbackQueue = [
+        ...get().pendingFallbackQueue,
+        {
+          rawTitle: emptyFallback.rawTitle,
+          reason: emptyFallback.reason,
+          imageUri: emptyFallback.imageUri,
         },
+      ];
+      set({
+        lastRawSharePayload: shareIntent,
+        pendingFallbackQueue: fallbackQueue,
+        pendingFallback: fallbackQueue[0] ?? null,
         toast: nextToast(
           "warning",
           "Could not auto-read shared screenshot. Enter details manually."
         ),
       });
-      return outcome;
+      return emptyFallback;
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const fallback: ShareIntakeOutcome = {
@@ -278,12 +375,18 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         reason: message,
         imageUri: shareIntent.files?.[0]?.path ?? null,
       };
-      set({
-        pendingFallback: {
+      const nextQueue: PendingShareFallback[] = [
+        ...get().pendingFallbackQueue,
+        {
           rawTitle: "",
           reason: message,
           imageUri: fallback.imageUri,
         },
+      ];
+      set({
+        lastRawSharePayload: shareIntent,
+        pendingFallbackQueue: nextQueue,
+        pendingFallback: nextQueue[0] ?? null,
         toast: nextToast("error", `Share intake error: ${message}`),
       });
       return fallback;
@@ -293,18 +396,33 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
   addManualTransaction(input) {
     try {
       const db = getDatabase();
-      const result = recordTransaction(db, {
-        amountMinor: input.amountMinor,
-        direction: input.direction,
-        recipientDisplayName: input.recipientDisplayName,
-        occurredAt: input.occurredAt,
-        // Passing undefined when null lets known recipients inherit their learned category.
-        categoryIdOverride: input.categoryId ?? undefined,
-        rawShareTitle: input.rawShareTitle ?? null,
-        source: "manual",
-        account: input.account,
-        description: input.description,
-        products: input.products,
+      const result = db.withTransactionSync(() => {
+        const recorded = recordTransaction(db, {
+          amountMinor: input.amountMinor,
+          direction: input.direction,
+          recipientDisplayName: input.recipientDisplayName,
+          occurredAt: input.occurredAt,
+          // Explicit null saves as Uncategorized; undefined inherits learned category.
+          categoryIdOverride: input.categoryId,
+          rawShareTitle: input.rawShareTitle ?? null,
+          source: "manual",
+          account: input.account,
+          description: input.description,
+          products: input.products,
+        });
+
+        if (
+          recorded.status === "created" &&
+          input.rememberForRecipient &&
+          input.categoryId !== null
+        ) {
+          learnRecipientCategory(db, {
+            recipientId: recorded.recipient.id,
+            categoryId: input.categoryId,
+          });
+        }
+
+        return recorded;
       });
 
       if (result.status === "duplicate") {
@@ -314,21 +432,16 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         return false;
       }
 
-      if (input.rememberForRecipient && input.categoryId !== null) {
-        learnRecipientCategory(db, {
-          recipientId: result.recipient.id,
-          categoryId: input.categoryId,
-        });
+      const snapshot = readLedgerSnapshot(db);
+      if (snapshot.pendingRecipientCount === 0) {
+        void clearUncategorizedNotification();
       }
-
-      const snapshot = readSnapshot();
       const amountLabel = formatMinorCurrency(
         result.transaction.amountMinor,
         result.transaction.currency
       );
       set({
         ...snapshot,
-        pendingFallback: null,
         toast: nextToast(
           "success",
           `Added ${amountLabel} (${result.transaction.recipientDisplayName})`
@@ -345,32 +458,39 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
   editTransaction(id, patch) {
     try {
       const db = getDatabase();
-      const updated = updateTransaction(db, id, {
-        amountMinor: patch.amountMinor,
-        direction: patch.direction,
-        occurredAt: patch.occurredAt,
-        categoryId: patch.categoryId,
-        account: patch.account,
-        description: patch.description,
-        products: patch.products,
+      const updated = db.withTransactionSync(() => {
+        const nextTx = updateTransaction(db, id, {
+          amountMinor: patch.amountMinor,
+          direction: patch.direction,
+          occurredAt: patch.occurredAt,
+          categoryId: patch.categoryId,
+          account: patch.account,
+          description: patch.description,
+          products: patch.products,
+        });
+        if (!nextTx) {
+          return null;
+        }
+
+        if (
+          patch.rememberForRecipient &&
+          patch.categoryId !== undefined &&
+          patch.categoryId !== null
+        ) {
+          learnRecipientCategory(db, {
+            recipientId: nextTx.recipientId,
+            categoryId: patch.categoryId,
+          });
+        }
+
+        return nextTx;
       });
       if (!updated) {
         set({ toast: nextToast("error", "Transaction not found.") });
         return false;
       }
 
-      if (
-        patch.rememberForRecipient &&
-        patch.categoryId !== undefined &&
-        patch.categoryId !== null
-      ) {
-        learnRecipientCategory(db, {
-          recipientId: updated.recipientId,
-          categoryId: patch.categoryId,
-        });
-      }
-
-      const snapshot = readSnapshot();
+      const snapshot = readLedgerSnapshot(db);
       if (snapshot.pendingRecipientCount === 0) {
         void clearUncategorizedNotification();
       }
@@ -401,7 +521,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         return false;
       }
 
-      const snapshot = readSnapshot();
+      const snapshot = readLedgerSnapshot(db);
       if (snapshot.pendingRecipientCount === 0) {
         void clearUncategorizedNotification();
       }
@@ -421,7 +541,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
     try {
       const db = getDatabase();
       const learned = learnRecipientCategory(db, { recipientId, categoryId });
-      const snapshot = readSnapshot();
+      const snapshot = readLedgerSnapshot(db);
 
       if (snapshot.pendingRecipientCount === 0) {
         void clearUncategorizedNotification();
@@ -456,7 +576,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         return false;
       }
 
-      const snapshot = readSnapshot();
+      const snapshot = readRecipientSlice(db);
       set({
         ...snapshot,
         toast: nextToast(
@@ -491,9 +611,8 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         name: trimmed,
         color: input.color ?? "#64748B",
       });
-      const snapshot = readSnapshot();
       set({
-        ...snapshot,
+        categories: listCategories(db),
         toast: nextToast("success", `Added category "${created.name}".`),
       });
       return true;
@@ -528,7 +647,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         return false;
       }
 
-      const snapshot = readSnapshot();
+      const snapshot = readCategoriesAndLedgerSnapshot(db);
       set({
         ...snapshot,
         toast: nextToast("success", `Updated category "${updated.name}".`),
@@ -550,7 +669,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         return false;
       }
 
-      const snapshot = readSnapshot();
+      const snapshot = readCategoriesAndLedgerSnapshot(db);
       set({
         ...snapshot,
         toast: nextToast("info", "Category deleted."),
@@ -582,7 +701,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
     try {
       const db = getDatabase();
       const result = restoreBackupSnapshot(db, backup, { mode });
-      const snapshot = readSnapshot();
+      const snapshot = readFullSnapshot(db);
       if (snapshot.pendingRecipientCount === 0) {
         void clearUncategorizedNotification();
       }
@@ -610,28 +729,10 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
   },
 
   clearPendingFallback() {
-    set({ pendingFallback: null });
-  },
-
-  setThemeMode(mode) {
-    try {
-      const db = getDatabase();
-      const saved = persistThemeMode(db, mode);
-      set({ themeMode: saved });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      set({ toast: nextToast("error", `Failed to save theme: ${message}`) });
-    }
-  },
-
-  setDisplayName(name) {
-    try {
-      const db = getDatabase();
-      const saved = persistDisplayName(db, name);
-      set({ displayName: saved });
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      set({ toast: nextToast("error", `Failed to save name: ${message}`) });
-    }
+    const [, ...rest] = get().pendingFallbackQueue;
+    set({
+      pendingFallbackQueue: rest,
+      pendingFallback: rest[0] ?? null,
+    });
   },
 }));
