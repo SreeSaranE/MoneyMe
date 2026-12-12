@@ -255,7 +255,7 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
   it("persists account and description with GPay defaults in migration v2", () => {
     const { db, close } = createTestDatabase();
     try {
-      assert.equal(getSchemaVersion(db), 2);
+      assert.ok(getSchemaVersion(db) >= 2);
 
       const first = recordTransaction(db, {
         amountMinor: 5000,
@@ -287,6 +287,63 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
       });
       assert.equal(updated?.account, "Cash");
       assert.equal(updated?.description, null);
+    } finally {
+      close();
+    }
+  });
+
+  it("persists, updates, and safely parses products in migration v3", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      assert.equal(getSchemaVersion(db), 3);
+
+      const emptyTx = recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Tea Stall",
+        occurredAt: 1796369482000,
+      });
+      assert.equal(emptyTx.status, "created");
+      if (emptyTx.status !== "created") return;
+      assert.deepEqual(emptyTx.transaction.products, []);
+
+      const withProducts = recordTransaction(db, {
+        amountMinor: 15000,
+        direction: "debit",
+        recipientDisplayName: "Supermarket",
+        occurredAt: 1796373082000,
+        products: [
+          { name: "  Milk  ", amount: " 60 " },
+          { name: "   ", amount: "  " },
+          { name: "Bread", amount: "" },
+        ],
+      });
+      assert.equal(withProducts.status, "created");
+      if (withProducts.status !== "created") return;
+      assert.deepEqual(withProducts.transaction.products, [
+        { name: "Milk", amount: "60" },
+        { name: "Bread", amount: "" },
+      ]);
+
+      const updated = updateTransaction(db, withProducts.transaction.id, {
+        products: [{ name: "Butter", amount: "90" }],
+      });
+      assert.deepEqual(updated?.products, [{ name: "Butter", amount: "90" }]);
+
+      const cleared = updateTransaction(db, withProducts.transaction.id, {
+        products: [],
+      });
+      assert.deepEqual(cleared?.products, []);
+
+      // Malformed JSON in products column should safely parse as [].
+      db.runSync("UPDATE transactions SET products = ? WHERE id = ?", [
+        "{not-valid-json",
+        withProducts.transaction.id,
+      ]);
+      const reloaded = listTransactions(db).find(
+        (t) => t.id === withProducts.transaction.id
+      );
+      assert.deepEqual(reloaded?.products, []);
     } finally {
       close();
     }

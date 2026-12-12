@@ -53,11 +53,15 @@ export default function TransactionsScreen() {
       const recipient = tx.recipientDisplayName.toLowerCase();
       const account = tx.account.toLowerCase();
       const desc = (tx.description ?? "").toLowerCase();
+      const hasMatchingProduct = tx.products.some((p) =>
+        p.name.toLowerCase().includes(query)
+      );
       return (
         recipient.includes(query) ||
         cat.includes(query) ||
         account.includes(query) ||
-        desc.includes(query)
+        desc.includes(query) ||
+        hasMatchingProduct
       );
     });
   }, [transactions, searchQuery, directionFilter]);

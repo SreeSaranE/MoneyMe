@@ -206,6 +206,10 @@ describe("offline JSON backup and restore", () => {
         occurredAt: 1796369482000,
         account: "UPI Lite",
         description: "Morning commute",
+        products: [
+          { name: "Token", amount: "30" },
+          { name: "Water", amount: "12" },
+        ],
       });
 
       const roundTripped = parseAndValidateBackup(serializeBackup(source.db));
@@ -214,8 +218,12 @@ describe("offline JSON backup and restore", () => {
         roundTripped.data.transactions[0].description,
         "Morning commute"
       );
+      assert.deepEqual(roundTripped.data.transactions[0].products, [
+        { name: "Token", amount: "30" },
+        { name: "Water", amount: "12" },
+      ]);
 
-      // Legacy v1 JSON without account/description
+      // Legacy v1 JSON without account/description/products
       const legacyJson = JSON.stringify({
         app: "MoneyMe",
         schemaVersion: 1,
@@ -243,6 +251,7 @@ describe("offline JSON backup and restore", () => {
       const legacyParsed = parseAndValidateBackup(legacyJson);
       assert.equal(legacyParsed.data.transactions[0].account, "GPay");
       assert.equal(legacyParsed.data.transactions[0].description, null);
+      assert.deepEqual(legacyParsed.data.transactions[0].products, []);
 
       setThemeMode(target.db, "dark");
       setDisplayName(target.db, "Saran");
@@ -252,6 +261,10 @@ describe("offline JSON backup and restore", () => {
       assert.equal(restoredTxs.length, 1);
       assert.equal(restoredTxs[0].account, "UPI Lite");
       assert.equal(restoredTxs[0].description, "Morning commute");
+      assert.deepEqual(restoredTxs[0].products, [
+        { name: "Token", amount: "30" },
+        { name: "Water", amount: "12" },
+      ]);
 
       assert.deepEqual(getAppSettings(target.db), {
         themeMode: "dark",

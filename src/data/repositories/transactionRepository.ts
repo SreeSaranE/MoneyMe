@@ -2,6 +2,7 @@ import type {
   RecipientRecord,
   SqliteBindValue,
   SqliteExecutor,
+  TransactionProduct,
   TransactionRecord,
   TransactionSource,
   TransactionWithDetails,
@@ -26,6 +27,7 @@ interface TransactionRow {
   source: TransactionSource;
   account: string;
   description: string | null;
+  products: string | null;
   created_at: number;
 }
 
@@ -48,6 +50,7 @@ export interface RecordTransactionInput {
   source?: TransactionSource;
   account?: string;
   description?: string | null;
+  products?: TransactionProduct[];
   categoryIdOverride?: number | null;
   createdAt?: number;
 }
@@ -64,6 +67,59 @@ export type RecordTransactionResult =
       transaction: TransactionWithDetails;
     };
 
+export function normalizeProducts(
+  products?: readonly TransactionProduct[] | null
+): TransactionProduct[] {
+  if (!products || products.length === 0) {
+    return [];
+  }
+  const normalized: TransactionProduct[] = [];
+  for (const item of products) {
+    const name = item.name.trim();
+    const amount = item.amount.trim();
+    if (!name && !amount) {
+      continue;
+    }
+    normalized.push({ name, amount });
+  }
+  return normalized;
+}
+
+export function serializeProducts(
+  products?: readonly TransactionProduct[] | null
+): string | null {
+  const normalized = normalizeProducts(products);
+  return normalized.length > 0 ? JSON.stringify(normalized) : null;
+}
+
+export function parseProducts(
+  raw: string | null | undefined
+): TransactionProduct[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const items: TransactionProduct[] = [];
+    for (const entry of parsed) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+        continue;
+      }
+      const record = entry as Record<string, unknown>;
+      items.push({
+        name: typeof record.name === "string" ? record.name : "",
+        amount: typeof record.amount === "string" ? record.amount : "",
+      });
+    }
+    return normalizeProducts(items);
+  } catch {
+    return [];
+  }
+}
+
 function mapTransactionRow(row: TransactionRow): TransactionRecord {
   return {
     id: row.id,
@@ -78,6 +134,7 @@ function mapTransactionRow(row: TransactionRow): TransactionRecord {
     source: row.source,
     account: row.account,
     description: row.description,
+    products: parseProducts(row.products),
     createdAt: row.created_at,
   };
 }
@@ -109,6 +166,7 @@ const TRANSACTION_DETAILS_SELECT = `
     t.source,
     t.account,
     t.description,
+    t.products,
     t.created_at,
     r.display_name AS recipient_display_name,
     r.normalized_name AS recipient_normalized_name,
@@ -191,6 +249,7 @@ export function recordTransaction(
     const description = input.description?.trim()
       ? input.description.trim()
       : null;
+    const productsJson = serializeProducts(input.products);
 
     const createdAt = input.createdAt ?? Date.now();
     const insertResult = db.runSync(
@@ -206,8 +265,9 @@ export function recordTransaction(
          source,
          account,
          description,
+         products,
          created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.amountMinor,
         input.currency ?? "INR",
@@ -220,6 +280,7 @@ export function recordTransaction(
         input.source ?? "gpay_share",
         account,
         description,
+        productsJson,
         createdAt,
       ]
     );
@@ -291,6 +352,7 @@ export function updateTransaction(
     categoryId?: number | null;
     account?: string;
     description?: string | null;
+    products?: TransactionProduct[];
   }
 ): TransactionWithDetails | null {
   const existing = getTransactionById(db, id);
@@ -320,10 +382,14 @@ export function updateTransaction(
         ? patch.description.trim()
         : null
       : existing.description;
+  const nextProductsJson =
+    patch.products !== undefined
+      ? serializeProducts(patch.products)
+      : serializeProducts(existing.products);
 
   db.runSync(
     `UPDATE transactions
-     SET amount_minor = ?, direction = ?, occurred_at = ?, category_id = ?, account = ?, description = ?
+     SET amount_minor = ?, direction = ?, occurred_at = ?, category_id = ?, account = ?, description = ?, products = ?
      WHERE id = ?`,
     [
       nextAmount,
@@ -332,6 +398,7 @@ export function updateTransaction(
       nextCategoryId,
       nextAccount,
       nextDescription,
+      nextProductsJson,
       id,
     ]
   );

@@ -62,6 +62,11 @@ export interface RecipientRecord {
   lastSeenAt: number;
 }
 
+export interface TransactionProduct {
+  name: string;
+  amount: string;
+}
+
 export interface TransactionRecord {
   id: number;
   amountMinor: number;
@@ -75,6 +80,7 @@ export interface TransactionRecord {
   source: TransactionSource;
   account: string;
   description: string | null;
+  products: TransactionProduct[];
   createdAt: number;
 }
 

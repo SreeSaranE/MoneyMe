@@ -1,5 +1,6 @@
 import type {
   SqliteExecutor,
+  TransactionProduct,
   TransactionSource,
 } from "@/data/db/types";
 import {
@@ -13,6 +14,8 @@ import {
 import {
   findTransactionByFingerprint,
   listTransactions,
+  normalizeProducts,
+  serializeProducts,
 } from "@/data/repositories/transactionRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
 import type { TransactionDirection } from "@/features/parser/types";
@@ -47,6 +50,7 @@ export interface BackupTransactionEntry {
   source: TransactionSource;
   account?: string;
   description?: string | null;
+  products?: TransactionProduct[];
   createdAt: number;
 }
 
@@ -125,6 +129,7 @@ export function exportBackupSnapshot(
       source: tx.source,
       account: tx.account,
       description: tx.description,
+      products: tx.products,
       createdAt: tx.createdAt,
     })
   );
@@ -276,6 +281,19 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
       const source: TransactionSource =
         item.source === "manual" ? "manual" : "gpay_share";
 
+      const rawProducts: TransactionProduct[] = [];
+      if (Array.isArray(item.products)) {
+        for (const p of item.products) {
+          if (isObject(p)) {
+            rawProducts.push({
+              name: typeof p.name === "string" ? p.name : "",
+              amount: typeof p.amount === "string" ? p.amount : "",
+            });
+          }
+        }
+      }
+      const products = normalizeProducts(rawProducts);
+
       return {
         amountMinor: item.amountMinor,
         currency:
@@ -306,6 +324,7 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
           typeof item.description === "string" && item.description.trim()
             ? item.description.trim()
             : null,
+        products,
         createdAt:
           typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
             ? item.createdAt
@@ -447,8 +466,9 @@ export function restoreBackupSnapshot(
            source,
            account,
            description,
+           products,
            created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           tx.amountMinor,
           tx.currency,
@@ -461,6 +481,7 @@ export function restoreBackupSnapshot(
           tx.source,
           tx.account ?? "GPay",
           tx.description ?? null,
+          serializeProducts(tx.products),
           tx.createdAt,
         ]
       );

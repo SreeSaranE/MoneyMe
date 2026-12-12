@@ -5,6 +5,7 @@ import { getDatabase } from "@/data/db/client";
 import type {
   CategoryRecord,
   ThemePreference,
+  TransactionProduct,
   TransactionWithDetails,
 } from "@/data/db/types";
 import {
@@ -80,6 +81,7 @@ export interface ManualTransactionInput {
   rawShareTitle?: string | null;
   account?: string;
   description?: string | null;
+  products?: TransactionProduct[];
 }
 
 export interface UpdateTransactionInput {
@@ -90,6 +92,7 @@ export interface UpdateTransactionInput {
   rememberForRecipient?: boolean;
   account?: string;
   description?: string | null;
+  products?: TransactionProduct[];
 }
 
 interface TransactionStoreState {
@@ -301,6 +304,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         source: "manual",
         account: input.account,
         description: input.description,
+        products: input.products,
       });
 
       if (result.status === "duplicate") {
@@ -348,6 +352,7 @@ export const useTransactionStore = create<TransactionStoreState>((set, get) => (
         categoryId: patch.categoryId,
         account: patch.account,
         description: patch.description,
+        products: patch.products,
       });
       if (!updated) {
         set({ toast: nextToast("error", "Transaction not found.") });

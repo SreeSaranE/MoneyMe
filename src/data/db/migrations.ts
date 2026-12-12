@@ -72,6 +72,15 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 3,
+    name: "transaction_products",
+    up(db) {
+      db.execSync(`
+        ALTER TABLE transactions ADD COLUMN products TEXT;
+      `);
+    },
+  },
 ];
 
 export function getSchemaVersion(db: SqliteExecutor): number {
