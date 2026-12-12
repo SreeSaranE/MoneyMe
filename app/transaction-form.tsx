@@ -1,9 +1,6 @@
 import {
-  forwardRef,
-  memo,
   useCallback,
   useEffect,
-  useImperativeHandle,
   useMemo,
   useRef,
   useState,
@@ -11,21 +8,29 @@ import {
 } from "react";
 import {
   Alert,
+  BackHandler,
   Image,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { AmountNumpadModal } from "@/components/AmountNumpadModal";
-import { AmountRuler } from "@/components/AmountRuler";
+import {
+  AmountNumpadModal,
+  NUMPAD_KEYS,
+  applyNumpadKey,
+  formatNumpadBuffer,
+  minorToNumpadBuffer,
+  parseNumpadBufferToMinor,
+} from "@/components/AmountNumpadModal";
 import { DateTimePickerModal } from "@/components/DateTimePickerModal";
-import { NoteInputModal } from "@/components/NoteInputModal";
 import {
   RecipientPickerModal,
   type RecipientSelection,
@@ -35,9 +40,18 @@ import {
   ChevronIcon,
   CloseIcon,
   PillButton,
+  PlusIcon,
+  SearchIcon,
+  SectionLabel,
   StatusDot,
+  TopBar,
 } from "@/components/ui";
-import { TRANSACTION_ACCOUNTS } from "@/data/db/types";
+import {
+  TRANSACTION_ACCOUNTS,
+  type TransactionProduct,
+} from "@/data/db/types";
+import type { RecipientSummary } from "@/data/repositories/recipientRepository";
+import { normalizeRecipientName } from "@/features/parser/normalizer";
 import type { TransactionDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -47,9 +61,13 @@ import {
 } from "@/utils/formatters";
 
 type OpenDrawer = "account" | "category" | null;
+type FormStep = "amount" | "from" | "to" | "details";
 
-const MAX_AMOUNT_MINOR = 50_000_000;
-const QUICK_ADD_RUPEES = [50, 100, 500] as const;
+interface ProductDraft {
+  id: number;
+  name: string;
+  amount: string;
+}
 
 const ACCOUNT_META: Record<
   string,
@@ -72,42 +90,12 @@ function formatBigAmount(
   return direction === "credit" ? `+${clean}` : clean;
 }
 
-interface AmountDisplayHandle {
-  setLiveMinor: (minor: number) => void;
-}
-
-const AmountDisplay = memo(
-  forwardRef<
-    AmountDisplayHandle,
-    {
-      amountMinor: number;
-      direction: TransactionDirection;
-      color: string;
-    }
-  >(function AmountDisplay({ amountMinor, direction, color }, ref) {
-    const [displayMinor, setDisplayMinor] = useState(amountMinor);
-
-    useEffect(() => {
-      setDisplayMinor(amountMinor);
-    }, [amountMinor]);
-
-    useImperativeHandle(ref, () => ({ setLiveMinor: setDisplayMinor }), []);
-
-    return (
-      <Text style={[styles.amountText, { color }]}>
-        {formatBigAmount(displayMinor, direction)}
-      </Text>
-    );
-  })
-);
-
 export default function TransactionFormScreen() {
   const params = useLocalSearchParams<{ id?: string; mode?: string }>();
   const editingId = params.id ? Number(params.id) : null;
   const isFallback = params.mode === "fallback";
 
-  const { colors, radii } = useTheme();
-  const insets = useSafeAreaInsets();
+  const { colors, radii, spacing } = useTheme();
 
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
@@ -131,16 +119,23 @@ export default function TransactionFormScreen() {
 
   const isEditMode = existingTx !== null;
 
+  const [step, setStep] = useState<FormStep>(
+    isEditMode ? "details" : "amount"
+  );
   const [direction, setDirection] = useState<TransactionDirection>(
     existingTx?.direction ?? "debit"
   );
   const [amountMinor, setAmountMinor] = useState<number>(
-    existingTx ? existingTx.amountMinor : isFallback ? 0 : 10000
+    existingTx ? existingTx.amountMinor : 0
+  );
+  const [amountBuf, setAmountBuf] = useState<string>(() =>
+    minorToNumpadBuffer(existingTx ? existingTx.amountMinor : 0)
   );
   const [account, setAccount] = useState<string>(existingTx?.account ?? "GPay");
   const [counterparty, setCounterparty] = useState<string>(
     existingTx?.recipientDisplayName ?? ""
   );
+  const [partyQuery, setPartyQuery] = useState<string>("");
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     existingTx?.categoryId ?? null
   );
@@ -155,21 +150,35 @@ export default function TransactionFormScreen() {
   const [description, setDescription] = useState<string>(
     existingTx?.description ?? ""
   );
+  const nextProductIdRef = useRef<number>(1);
+  const [products, setProducts] = useState<ProductDraft[]>(() =>
+    (existingTx?.products ?? []).map((item) => ({
+      id: nextProductIdRef.current++,
+      name: item.name,
+      amount: item.amount,
+    }))
+  );
+  const [autoFocusProductId, setAutoFocusProductId] = useState<number | null>(
+    null
+  );
+  const productNameRefs = useRef<Map<number, ComponentRef<typeof TextInput>>>(
+    new Map()
+  );
+  const productAmountRefs = useRef<Map<number, ComponentRef<typeof TextInput>>>(
+    new Map()
+  );
   const [openDrawer, setOpenDrawer] = useState<OpenDrawer>(null);
   const [numpadOpen, setNumpadOpen] = useState<boolean>(false);
   const [recipientModalOpen, setRecipientModalOpen] = useState<boolean>(false);
   const [dtModalOpen, setDtModalOpen] = useState<boolean>(false);
-  const [noteModalOpen, setNoteModalOpen] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+  const [keyboardInset, setKeyboardInset] = useState<number>(0);
+  const [isKeyboardOpen, setIsKeyboardOpen] = useState<boolean>(false);
 
   const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const amountDisplayRef = useRef<AmountDisplayHandle>(null);
-  const liveAmountRef = useRef<number>(amountMinor);
-  liveAmountRef.current = amountMinor;
-
-  const handleRulerDragStateChange = useCallback((dragging: boolean) => {
-    scrollViewRef.current?.setNativeProps({ scrollEnabled: !dragging });
-  }, []);
+  const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const baseHeightRef = useRef<number>(0);
+  const currentHeightRef = useRef<number>(0);
 
   const selectedCategory = useMemo(
     () => categories.find((c) => c.id === selectedCategoryId) ?? null,
@@ -182,48 +191,245 @@ export default function TransactionFormScreen() {
   };
   const monogram = (counterparty.trim()[0] || "?").toUpperCase();
   const isCredit = direction === "credit";
+  const isStepAmountValid = (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0;
 
-  const handleLiveAmountChange = useCallback((nextMinor: number) => {
-    liveAmountRef.current = nextMinor;
-    amountDisplayRef.current?.setLiveMinor(nextMinor);
-  }, []);
+  const trimmedPartyQuery = partyQuery.trim();
+  const lowerPartyQuery = trimmedPartyQuery.toLowerCase();
+  const normalizedPartyQuery = normalizeRecipientName(trimmedPartyQuery);
 
-  const handleCommitAmount = useCallback((nextMinor: number) => {
-    liveAmountRef.current = nextMinor;
-    setAmountMinor(nextMinor);
-  }, []);
+  const frequentRecipients = useMemo(
+    () =>
+      [...recipients]
+        .sort(
+          (a, b) =>
+            b.transactionCount - a.transactionCount ||
+            b.lastSeenAt - a.lastSeenAt
+        )
+        .slice(0, 6),
+    [recipients]
+  );
 
-  const handleQuickAdd = (rupees: number) => {
-    const nextMinor = Math.min(
-      MAX_AMOUNT_MINOR,
-      liveAmountRef.current + rupees * 100
+  const filteredRecipients = useMemo(() => {
+    const sorted = [...recipients].sort(
+      (a, b) =>
+        b.lastSeenAt - a.lastSeenAt || b.transactionCount - a.transactionCount
     );
-    liveAmountRef.current = nextMinor;
-    setAmountMinor(nextMinor);
-  };
+    if (!lowerPartyQuery) {
+      return sorted;
+    }
+    return sorted.filter(
+      (r) =>
+        r.displayName.toLowerCase().includes(lowerPartyQuery) ||
+        r.normalizedName.includes(lowerPartyQuery) ||
+        (r.categoryName ?? "").toLowerCase().includes(lowerPartyQuery)
+    );
+  }, [recipients, lowerPartyQuery]);
+
+  const hasExactPartyMatch = useMemo(() => {
+    if (!normalizedPartyQuery) {
+      return true;
+    }
+    return recipients.some((r) => r.normalizedName === normalizedPartyQuery);
+  }, [recipients, normalizedPartyQuery]);
+
+  const frequentIds = useMemo(
+    () => new Set(frequentRecipients.map((r) => r.id)),
+    [frequentRecipients]
+  );
+
+  const otherRecipients = useMemo(
+    () =>
+      !trimmedPartyQuery
+        ? filteredRecipients.filter((r) => !frequentIds.has(r.id))
+        : filteredRecipients,
+    [filteredRecipients, frequentIds, trimmedPartyQuery]
+  );
+
+  const isCustomCounterparty = useMemo(() => {
+    const trimmed = counterparty.trim().toLowerCase();
+    if (!trimmed) {
+      return false;
+    }
+    return !recipients.some((r) => r.displayName.toLowerCase() === trimmed);
+  }, [counterparty, recipients]);
 
   const handleSelectRecipient = (selection: RecipientSelection) => {
     setCounterparty(selection.displayName);
     if (selection.isExisting && selection.categoryId !== null) {
       setSelectedCategoryId(selection.categoryId);
       setCategoryAutoApplied(true);
-    } else if (!selection.isExisting) {
+    } else {
+      if (categoryAutoApplied) {
+        setSelectedCategoryId(null);
+      }
       setCategoryAutoApplied(false);
     }
     setRecipientModalOpen(false);
+    setPartyQuery("");
     setValidationError(null);
   };
 
-  const handleCancel = () => {
+  const handlePickRecipientItem = (r: RecipientSummary) => {
+    handleSelectRecipient({
+      displayName: r.displayName,
+      categoryId: r.categoryId,
+      isExisting: true,
+    });
+  };
+
+  const handleCancel = useCallback(() => {
     if (isFallback) {
       clearPendingFallback();
     }
     router.back();
+  }, [isFallback, clearPendingFallback]);
+
+  const handleBack = useCallback(() => {
+    setValidationError(null);
+    if (isEditMode || step === "amount") {
+      handleCancel();
+      return;
+    }
+    if (step === "from") {
+      setStep("amount");
+      return;
+    }
+    if (step === "to") {
+      setStep("from");
+      return;
+    }
+    setStep("to");
+  }, [isEditMode, step, handleCancel]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (!isEditMode && step !== "amount") {
+        handleBack();
+        return true;
+      }
+      if (isFallback) {
+        handleCancel();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [isEditMode, step, isFallback, handleBack, handleCancel]);
+
+  const handleAmountNext = () => {
+    const parsed = parseNumpadBufferToMinor(amountBuf);
+    if (parsed === null || parsed <= 0) {
+      setValidationError("Enter a positive amount.");
+      return;
+    }
+    setAmountMinor(parsed);
+    setValidationError(null);
+    setStep("from");
+  };
+
+  const handlePartyNext = (nextStep: "to" | "details") => {
+    let resolved = counterparty.trim();
+    if (trimmedPartyQuery) {
+      const matched = recipients.find(
+        (r) => r.normalizedName === normalizedPartyQuery
+      );
+      if (matched) {
+        resolved = matched.displayName;
+        setCounterparty(matched.displayName);
+        if (matched.categoryId !== null) {
+          setSelectedCategoryId(matched.categoryId);
+          setCategoryAutoApplied(true);
+        } else {
+          if (categoryAutoApplied) {
+            setSelectedCategoryId(null);
+          }
+          setCategoryAutoApplied(false);
+        }
+      } else {
+        resolved = trimmedPartyQuery;
+        setCounterparty(resolved);
+        if (categoryAutoApplied) {
+          setSelectedCategoryId(null);
+        }
+        setCategoryAutoApplied(false);
+      }
+      setPartyQuery("");
+    }
+    if (!resolved) {
+      setValidationError(
+        isCredit ? "Select or enter a sender." : "Select or enter a recipient."
+      );
+      return;
+    }
+    setValidationError(null);
+    setStep(nextStep);
+  };
+
+  const handleAddProduct = () => {
+    const nextId = nextProductIdRef.current++;
+    setProducts((prev) => [...prev, { id: nextId, name: "", amount: "" }]);
+    setAutoFocusProductId(nextId);
+  };
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
+      setIsKeyboardOpen(true);
+      requestAnimationFrame(() => {
+        const shrunk = Math.max(
+          0,
+          baseHeightRef.current - currentHeightRef.current
+        );
+        setKeyboardInset(Math.max(0, e.endCoordinates.height - shrunk));
+      });
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setIsKeyboardOpen(false);
+      setKeyboardInset(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const scrollToBottom = useCallback(() => {
+    setTimeout(() => {
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  }, []);
+
+  useEffect(() => {
+    if (autoFocusProductId === null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      productNameRefs.current.get(autoFocusProductId)?.focus();
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+      setAutoFocusProductId(null);
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [autoFocusProductId]);
+
+  const handleUpdateProduct = (
+    id: number,
+    field: "name" | "amount",
+    value: string
+  ) => {
+    setProducts((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, [field]: value } : item))
+    );
+  };
+
+  const handleRemoveProduct = (id: number) => {
+    setProducts((prev) => prev.filter((item) => item.id !== id));
+    if (id === autoFocusProductId) {
+      setAutoFocusProductId(null);
+    }
   };
 
   const handleSave = () => {
     setValidationError(null);
-    const effectiveAmountMinor = liveAmountRef.current;
+    const effectiveAmountMinor = amountMinor;
 
     if (
       !Number.isSafeInteger(effectiveAmountMinor) ||
@@ -234,6 +440,12 @@ export default function TransactionFormScreen() {
     }
 
     const cleanDescription = description.trim() || null;
+    const cleanProducts: TransactionProduct[] = products
+      .map((item) => ({
+        name: item.name.trim(),
+        amount: item.amount.trim(),
+      }))
+      .filter((item) => item.name.length > 0 || item.amount.length > 0);
 
     if (isEditMode && existingTx) {
       const ok = editTransaction(existingTx.id, {
@@ -245,6 +457,7 @@ export default function TransactionFormScreen() {
           selectedCategoryId !== null ? rememberForRecipient : false,
         account,
         description: cleanDescription,
+        products: cleanProducts,
       });
       if (ok) {
         router.back();
@@ -271,6 +484,7 @@ export default function TransactionFormScreen() {
       rawShareTitle: isFallback ? (pendingFallback?.rawTitle ?? null) : null,
       account,
       description: cleanDescription,
+      products: cleanProducts,
     });
 
     if (ok) {
@@ -374,10 +588,10 @@ export default function TransactionFormScreen() {
                     active
                       ? undefined
                       : {
-                          backgroundColor: colors.card,
-                          borderWidth: 1,
-                          borderColor: colors.separator,
-                        }
+                        backgroundColor: colors.card,
+                        borderWidth: 1,
+                        borderColor: colors.separator,
+                      }
                   }
                   onPress={() => {
                     setAccount(src);
@@ -471,495 +685,1131 @@ export default function TransactionFormScreen() {
   );
 
   return (
-    <View style={styles.backdrop}>
-      <Pressable
-        style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
-        onPress={handleCancel}
-        accessibilityLabel="Dismiss sheet"
-      />
-      <View style={styles.sheetWrapper}>
-        <View
-          style={[
-            styles.sheetPanel,
-            {
-              backgroundColor: colors.card,
-              borderTopLeftRadius: radii.sheetLg,
-              borderTopRightRadius: radii.sheetLg,
-              paddingBottom: Math.max(insets.bottom, 22),
-            },
-          ]}
-        >
-          {/* Sheet Top: Handle, Close ×, Debit/Credit Toggle */}
-          <View style={styles.sheetTop}>
-            <View
-              style={[
-                styles.sheetHandle,
-                {
-                  backgroundColor: colors.borderStrong,
-                  borderRadius: radii.pill,
-                },
-              ]}
-            />
+    <SafeAreaView
+      style={[styles.screen, { backgroundColor: colors.bg }]}
+      edges={["top", "bottom"]}
+      onLayout={(e) => {
+        const h = e.nativeEvent.layout.height;
+        currentHeightRef.current = h;
+        if (h > baseHeightRef.current) {
+          baseHeightRef.current = h;
+        }
+      }}
+    >
+      <TopBar
+        variant="back"
+        onBack={handleBack}
+        right={
+          <View
+            style={[
+              styles.typeToggle,
+              {
+                backgroundColor: colors.surface,
+                borderRadius: radii.pill,
+              },
+            ]}
+          >
             <Pressable
-              onPress={handleCancel}
-              accessibilityLabel="Close"
-              style={({ pressed }) => [
-                styles.closeBtn,
-                {
-                  backgroundColor: pressed
-                    ? colors.borderStrong
-                    : colors.surface,
-                  borderColor: colors.separator,
-                  borderRadius: radii.pill,
-                },
+              onPress={() => {
+                setDirection("debit");
+                if (openDrawer === "account") {
+                  setOpenDrawer(null);
+                }
+              }}
+              style={[
+                styles.typeBtn,
+                { borderRadius: radii.pill },
+                !isCredit && { backgroundColor: colors.text },
               ]}
             >
-              <CloseIcon size={12} color={colors.textSecondary} />
+              <Text
+                style={[
+                  styles.typeBtnText,
+                  { color: !isCredit ? colors.bg : colors.textSecondary },
+                ]}
+              >
+                Debit
+              </Text>
             </Pressable>
 
+            <Pressable
+              onPress={() => {
+                setDirection("credit");
+                if (openDrawer === "account") {
+                  setOpenDrawer(null);
+                }
+                if (step === "to" && !counterparty.trim()) {
+                  setStep("from");
+                }
+              }}
+              style={[
+                styles.typeBtn,
+                { borderRadius: radii.pill },
+                isCredit && { backgroundColor: colors.success },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.typeBtnText,
+                  { color: isCredit ? "#FFFFFF" : colors.textSecondary },
+                ]}
+              >
+                Credit
+              </Text>
+            </Pressable>
+          </View>
+        }
+      />
+
+      {!isEditMode && step !== "details" ? (
+        <View
+          style={[styles.progressRow, { paddingHorizontal: spacing.screenX }]}
+        >
+          {(["amount", "from", "to"] as const).map((s, idx) => {
+            const currentIdx = step === "amount" ? 0 : step === "from" ? 1 : 2;
+            const filled = idx <= currentIdx;
+            return (
+              <View
+                key={s}
+                style={[
+                  styles.progressBar,
+                  {
+                    borderRadius: radii.pill,
+                    backgroundColor: filled
+                      ? isCredit
+                        ? colors.success
+                        : colors.text
+                      : colors.separator,
+                  },
+                ]}
+              />
+            );
+          })}
+        </View>
+      ) : null}
+
+      {step === "amount" ? (
+        <View
+          style={[styles.stepContainer, { paddingHorizontal: spacing.screenX }]}
+        >
+          {isFallback && pendingFallback ? (
+            <BorderedCard warning style={styles.fallbackCard}>
+              <View style={styles.fallbackTitleRow}>
+                <StatusDot size={7} tone="warning" />
+                <Text style={[styles.fallbackTitle, { color: colors.warning }]}>
+                  Shared image did not match GPay format
+                </Text>
+              </View>
+              <Text
+                style={[styles.fallbackReason, { color: colors.textSecondary }]}
+              >
+                {pendingFallback.rawTitle
+                  ? `Received title: "${pendingFallback.rawTitle}"`
+                  : pendingFallback.reason}
+              </Text>
+            </BorderedCard>
+          ) : null}
+
+          <View style={styles.amountStepCenter}>
+            <Text style={[styles.stepEyebrow, { color: colors.textTertiary }]}>
+              Enter Amount
+            </Text>
+            <Text
+              style={[
+                styles.amountStepDisplay,
+                { color: isCredit ? colors.success : colors.text },
+              ]}
+            >
+              {isCredit ? "+₹" : "₹"}
+              {formatNumpadBuffer(amountBuf)}
+            </Text>
+            {validationError ? (
+              <Text style={[styles.errorText, { color: colors.danger }]}>
+                {validationError}
+              </Text>
+            ) : null}
+          </View>
+
+          <View style={styles.numpadBottom}>
+            <View style={styles.numpadGrid}>
+              {NUMPAD_KEYS.map((k) => (
+                <Pressable
+                  key={k}
+                  onPress={() => {
+                    setValidationError(null);
+                    setAmountBuf((prev) => applyNumpadKey(prev, k));
+                  }}
+                  onLongPress={
+                    k === "⌫"
+                      ? () => {
+                        setValidationError(null);
+                        setAmountBuf("");
+                      }
+                      : undefined
+                  }
+                  style={({ pressed }) => [
+                    styles.numpadKey,
+                    {
+                      backgroundColor: pressed
+                        ? colors.borderStrong
+                        : colors.card,
+                      borderColor: colors.separator,
+                      borderRadius: radii.md,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.numpadKeyText, { color: colors.text }]}>
+                    {k}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <PillButton
+              label="Next"
+              variant="primary"
+              size="lg"
+              fullWidth
+              disabled={!isStepAmountValid}
+              onPress={handleAmountNext}
+            />
+          </View>
+        </View>
+      ) : step === "from" || step === "to" ? (
+        (() => {
+          const isAccountStep =
+            (step === "from" && !isCredit) || (step === "to" && isCredit);
+          const nextStep: FormStep = step === "from" ? "to" : "details";
+          const stepTitle = step === "from" ? "From" : "To";
+
+          return (
             <View
               style={[
-                styles.typeToggle,
+                styles.stepContainer,
                 {
-                  backgroundColor: colors.surface,
-                  borderRadius: radii.pill,
+                  paddingHorizontal: spacing.screenX,
+                  paddingBottom:
+                    !isAccountStep && keyboardInset > 0
+                      ? keyboardInset + 12
+                      : 18,
                 },
               ]}
             >
-              <Pressable
-                onPress={() => {
-                  setDirection("debit");
-                  if (openDrawer === "account") {
-                    setOpenDrawer(null);
-                  }
-                }}
-                style={[
-                  styles.typeBtn,
-                  { borderRadius: radii.pill },
-                  !isCredit && { backgroundColor: colors.text },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.typeBtnText,
-                    { color: !isCredit ? colors.bg : colors.textSecondary },
+              <View style={styles.stepSummaryRow}>
+                <Pressable
+                  onPress={() => {
+                    setValidationError(null);
+                    setStep("amount");
+                  }}
+                  style={({ pressed }) => [
+                    styles.summaryChip,
+                    {
+                      backgroundColor: pressed ? colors.surface : colors.card,
+                      borderColor: colors.separator,
+                      borderRadius: radii.pill,
+                    },
                   ]}
                 >
-                  Debit
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => {
-                  setDirection("credit");
-                  if (openDrawer === "account") {
-                    setOpenDrawer(null);
-                  }
-                }}
-                style={[
-                  styles.typeBtn,
-                  { borderRadius: radii.pill },
-                  isCredit && { backgroundColor: colors.success },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.typeBtnText,
-                    { color: isCredit ? "#FFFFFF" : colors.textSecondary },
-                  ]}
-                >
-                  Credit
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <ScrollView
-            ref={scrollViewRef}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={styles.scrollContent}
-          >
-            {isFallback && pendingFallback ? (
-              <BorderedCard warning style={styles.fallbackCard}>
-                <View style={styles.fallbackTitleRow}>
-                  <StatusDot size={7} tone="warning" />
                   <Text
-                    style={[styles.fallbackTitle, { color: colors.warning }]}
-                  >
-                    Shared image did not match GPay format
-                  </Text>
-                </View>
-                <Text
-                  style={[
-                    styles.fallbackReason,
-                    { color: colors.textSecondary },
-                  ]}
-                >
-                  {pendingFallback.rawTitle
-                    ? `Received title: "${pendingFallback.rawTitle}"`
-                    : pendingFallback.reason}
-                </Text>
-                {pendingFallback.imageUri ? (
-                  <Image
-                    source={{ uri: pendingFallback.imageUri }}
                     style={[
-                      styles.fallbackImage,
-                      { backgroundColor: colors.surface },
+                      styles.summaryChipText,
+                      { color: isCredit ? colors.success : colors.text },
                     ]}
-                    resizeMode="contain"
-                  />
-                ) : null}
-              </BorderedCard>
-            ) : null}
-
-            {/* Draggable Tick Ruler + Tappable Amount + Quick Add */}
-            <View style={styles.rulerSection}>
-              <AmountRuler
-                amountMinor={amountMinor}
-                onLiveChange={handleLiveAmountChange}
-                onCommitMinor={handleCommitAmount}
-                onDragStateChange={handleRulerDragStateChange}
-              />
-              <Pressable
-                onPress={() => {
-                  setAmountMinor(liveAmountRef.current);
-                  setNumpadOpen(true);
-                }}
-                accessibilityLabel="Enter amount manually"
-                style={({ pressed }) => [
-                  styles.amountTrigger,
-                  {
-                    borderRadius: radii.md,
-                    backgroundColor: pressed ? colors.surface : "transparent",
-                  },
-                ]}
-              >
-                <AmountDisplay
-                  ref={amountDisplayRef}
-                  amountMinor={amountMinor}
-                  direction={direction}
-                  color={isCredit ? colors.success : colors.text}
-                />
-              </Pressable>
-              <Text style={[styles.amountHint, { color: colors.textTertiary }]}>
-                Drag ruler or tap amount
-              </Text>
-
-              <View style={styles.quickAmountsRow}>
-                {QUICK_ADD_RUPEES.map((rupees) => (
+                  >
+                    {formatBigAmount(amountMinor, direction)}
+                  </Text>
+                </Pressable>
+                {step === "to" ? (
                   <Pressable
-                    key={rupees}
-                    onPress={() => handleQuickAdd(rupees)}
+                    onPress={() => {
+                      setValidationError(null);
+                      setStep("from");
+                    }}
                     style={({ pressed }) => [
-                      styles.quickAddPill,
+                      styles.summaryChip,
                       {
-                        borderColor: pressed
-                          ? colors.borderStrong
-                          : colors.separator,
-                        backgroundColor: pressed
-                          ? colors.surface
-                          : "transparent",
+                        backgroundColor: pressed ? colors.surface : colors.card,
+                        borderColor: colors.separator,
                         borderRadius: radii.pill,
                       },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.quickAddText,
+                        styles.summaryChipText,
                         { color: colors.textSecondary },
                       ]}
+                      numberOfLines={1}
                     >
-                      +{rupees}
+                      From: {isCredit ? counterparty : account}
                     </Text>
                   </Pressable>
-                ))}
+                ) : null}
+              </View>
+
+              <Text style={[styles.stepHeading, { color: colors.text }]}>
+                {stepTitle}
+              </Text>
+
+              {isAccountStep ? (
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  contentContainerStyle={styles.tagStepScroll}
+                >
+                  <View style={styles.tagGrid}>
+                    {TRANSACTION_ACCOUNTS.map((src) => {
+                      const active = src === account;
+                      const meta = ACCOUNT_META[src] ?? {
+                        badge: (src[0] || "A").toUpperCase(),
+                        isGpayTone: false,
+                      };
+                      return (
+                        <Pressable
+                          key={src}
+                          onPress={() => {
+                            setAccount(src);
+                            setValidationError(null);
+                          }}
+                          style={({ pressed }) => [
+                            styles.tagCard,
+                            {
+                              backgroundColor: active
+                                ? colors.text
+                                : pressed
+                                  ? colors.surface
+                                  : colors.card,
+                              borderColor: active
+                                ? colors.text
+                                : colors.separator,
+                              borderRadius: radii.pill,
+                            },
+                          ]}
+                        >
+                          <View
+                            style={[
+                              styles.tagAvatar,
+                              {
+                                borderRadius: radii.pill,
+                                backgroundColor: active
+                                  ? colors.bg
+                                  : meta.isGpayTone
+                                    ? colors.gpayBg
+                                    : colors.surface,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.tagAvatarText,
+                                {
+                                  color: active
+                                    ? colors.text
+                                    : meta.isGpayTone
+                                      ? colors.gpayText
+                                      : colors.text,
+                                },
+                              ]}
+                            >
+                              {meta.badge}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[
+                              styles.tagLabel,
+                              { color: active ? colors.bg : colors.text },
+                            ]}
+                          >
+                            {src}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </ScrollView>
+              ) : (
+                <View style={styles.partyStepBody}>
+                  <View
+                    style={[
+                      styles.partySearchBox,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: colors.separator,
+                        borderRadius: radii.md,
+                      },
+                    ]}
+                  >
+                    <SearchIcon size={15} color={colors.textTertiary} />
+                    <TextInput
+                      value={partyQuery}
+                      onChangeText={(text) => {
+                        setPartyQuery(text);
+                        setValidationError(null);
+                      }}
+                      placeholder={
+                        isCredit
+                          ? "Search or add sender..."
+                          : "Search or add recipient..."
+                      }
+                      placeholderTextColor={colors.textTertiary}
+                      autoCapitalize="words"
+                      returnKeyType="done"
+                      onSubmitEditing={
+                        trimmedPartyQuery
+                          ? () => {
+                            const matched = recipients.find(
+                              (r) => r.normalizedName === normalizedPartyQuery
+                            );
+                            if (matched) {
+                              handlePickRecipientItem(matched);
+                            } else {
+                              handleSelectRecipient({
+                                displayName: trimmedPartyQuery,
+                                categoryId: null,
+                                isExisting: false,
+                              });
+                            }
+                          }
+                          : undefined
+                      }
+                      style={[styles.partySearchInput, { color: colors.text }]}
+                    />
+                    {partyQuery.length > 0 ? (
+                      <Pressable
+                        onPress={() => setPartyQuery("")}
+                        accessibilityLabel="Clear search"
+                        hitSlop={8}
+                      >
+                        <CloseIcon size={13} color={colors.textSecondary} />
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  <ScrollView
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                    contentContainerStyle={styles.partyListScroll}
+                  >
+                    {isCustomCounterparty ? (
+                      <View style={styles.partySection}>
+                        <SectionLabel tight>Selected</SectionLabel>
+                        <View style={styles.tagGrid}>
+                          <Pressable
+                            onPress={() => {
+                              setCounterparty("");
+                              setCategoryAutoApplied(false);
+                            }}
+                            style={({ pressed }) => [
+                              styles.tagCard,
+                              {
+                                backgroundColor: colors.text,
+                                borderColor: colors.text,
+                                borderRadius: radii.pill,
+                                opacity: pressed ? 0.85 : 1,
+                              },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.tagAvatar,
+                                {
+                                  borderRadius: radii.pill,
+                                  backgroundColor: colors.bg,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  styles.tagAvatarText,
+                                  { color: colors.text },
+                                ]}
+                              >
+                                {monogram}
+                              </Text>
+                            </View>
+                            <Text
+                              style={[styles.tagLabel, { color: colors.bg }]}
+                              numberOfLines={1}
+                            >
+                              {counterparty.trim()}
+                            </Text>
+                            <CloseIcon size={10} color={colors.bg} />
+                          </Pressable>
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {!trimmedPartyQuery && frequentRecipients.length > 0 ? (
+                      <View style={styles.partySection}>
+                        <SectionLabel tight>Frequent</SectionLabel>
+                        <View style={styles.tagGrid}>
+                          {frequentRecipients.map((r) => {
+                            const active =
+                              counterparty.trim().toLowerCase() ===
+                              r.displayName.toLowerCase();
+                            return (
+                              <Pressable
+                                key={r.id}
+                                onPress={() => handlePickRecipientItem(r)}
+                                style={({ pressed }) => [
+                                  styles.tagCard,
+                                  {
+                                    backgroundColor: active
+                                      ? colors.text
+                                      : pressed
+                                        ? colors.surface
+                                        : colors.card,
+                                    borderColor: active
+                                      ? colors.text
+                                      : colors.separator,
+                                    borderRadius: radii.pill,
+                                  },
+                                ]}
+                              >
+                                <View
+                                  style={[
+                                    styles.tagAvatar,
+                                    {
+                                      borderRadius: radii.pill,
+                                      backgroundColor: active
+                                        ? colors.bg
+                                        : colors.surface,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.tagAvatarText,
+                                      { color: colors.text },
+                                    ]}
+                                  >
+                                    {(r.displayName[0] || "?").toUpperCase()}
+                                  </Text>
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.tagLabel,
+                                    { color: active ? colors.bg : colors.text },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {r.displayName}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    ) : null}
+
+                    {trimmedPartyQuery && !hasExactPartyMatch ? (
+                      <Pressable
+                        onPress={() =>
+                          handleSelectRecipient({
+                            displayName: trimmedPartyQuery,
+                            categoryId: null,
+                            isExisting: false,
+                          })
+                        }
+                        style={({ pressed }) => [
+                          styles.createPartyRow,
+                          {
+                            backgroundColor: colors.accentSoft,
+                            borderColor: colors.accent,
+                            borderRadius: radii.md,
+                            opacity: pressed ? 0.85 : 1,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.createPartyText,
+                            { color: colors.accent },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          + Add "{trimmedPartyQuery}"
+                        </Text>
+                        <Text
+                          style={[
+                            styles.createPartyBadge,
+                            { color: colors.accent },
+                          ]}
+                        >
+                          New
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    {otherRecipients.length > 0 ? (
+                      <View style={styles.partySection}>
+                        <SectionLabel tight>
+                          {trimmedPartyQuery
+                            ? "Matches"
+                            : frequentRecipients.length > 0
+                              ? "More"
+                              : "All"}
+                        </SectionLabel>
+                        <View style={styles.tagGrid}>
+                          {otherRecipients.map((r) => {
+                            const active =
+                              counterparty.trim().toLowerCase() ===
+                              r.displayName.toLowerCase();
+                            return (
+                              <Pressable
+                                key={r.id}
+                                onPress={() => handlePickRecipientItem(r)}
+                                style={({ pressed }) => [
+                                  styles.tagCard,
+                                  {
+                                    backgroundColor: active
+                                      ? colors.text
+                                      : pressed
+                                        ? colors.surface
+                                        : colors.card,
+                                    borderColor: active
+                                      ? colors.text
+                                      : colors.separator,
+                                    borderRadius: radii.pill,
+                                  },
+                                ]}
+                              >
+                                <View
+                                  style={[
+                                    styles.tagAvatar,
+                                    {
+                                      borderRadius: radii.pill,
+                                      backgroundColor: active
+                                        ? colors.bg
+                                        : colors.surface,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.tagAvatarText,
+                                      { color: colors.text },
+                                    ]}
+                                  >
+                                    {(r.displayName[0] || "?").toUpperCase()}
+                                  </Text>
+                                </View>
+                                <Text
+                                  style={[
+                                    styles.tagLabel,
+                                    { color: active ? colors.bg : colors.text },
+                                  ]}
+                                  numberOfLines={1}
+                                >
+                                  {r.displayName}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      </View>
+                    ) : !trimmedPartyQuery && frequentRecipients.length === 0 ? (
+                      <Text
+                        style={[
+                          styles.emptyPartyHint,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        No saved{" "}
+                        {isCredit ? "senders" : "recipients"} yet. Type a name
+                        above to add one.
+                      </Text>
+                    ) : null}
+                  </ScrollView>
+                </View>
+              )}
+
+              <View style={styles.stepFooter}>
+                {validationError ? (
+                  <Text style={[styles.errorText, { color: colors.danger }]}>
+                    {validationError}
+                  </Text>
+                ) : null}
+                <PillButton
+                  label="Next"
+                  variant="primary"
+                  size="lg"
+                  fullWidth
+                  onPress={() =>
+                    isAccountStep
+                      ? setStep(nextStep)
+                      : handlePartyNext(nextStep)
+                  }
+                />
               </View>
             </View>
+          );
+        })()
+      ) : (
+        <ScrollView
+          ref={scrollViewRef}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingHorizontal: spacing.screenX,
+              paddingBottom: keyboardInset > 0 ? keyboardInset + 24 : 24,
+            },
+          ]}
+        >
+          {isFallback && pendingFallback ? (
+            <BorderedCard warning style={styles.fallbackCard}>
+              <View style={styles.fallbackTitleRow}>
+                <StatusDot size={7} tone="warning" />
+                <Text
+                  style={[styles.fallbackTitle, { color: colors.warning }]}
+                >
+                  Shared image did not match GPay format
+                </Text>
+              </View>
+              <Text
+                style={[
+                  styles.fallbackReason,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                {pendingFallback.rawTitle
+                  ? `Received title: "${pendingFallback.rawTitle}"`
+                  : pendingFallback.reason}
+              </Text>
+              {pendingFallback.imageUri ? (
+                <Image
+                  source={{ uri: pendingFallback.imageUri }}
+                  style={[
+                    styles.fallbackImage,
+                    { backgroundColor: colors.surface },
+                  ]}
+                  resizeMode="contain"
+                />
+              ) : null}
+            </BorderedCard>
+          ) : null}
 
-            {/* Taller Dashed From / To Card */}
-            <View
-              style={[
-                styles.transferCard,
+          {/* Tappable Amount */}
+          <View style={styles.amountSection}>
+            <Pressable
+              onPress={() => setNumpadOpen(true)}
+              accessibilityLabel="Enter amount manually"
+              style={({ pressed }) => [
+                styles.amountTrigger,
                 {
-                  borderColor: colors.borderStrong,
                   borderRadius: radii.md,
-                  backgroundColor: colors.card,
+                  backgroundColor: pressed ? colors.surface : "transparent",
                 },
               ]}
             >
-              {isCredit ? (
-                <>
-                  {renderCounterpartyRow("From", "Select sender")}
-                  <View
-                    style={[
-                      styles.transferDivider,
-                      { backgroundColor: colors.separator },
-                    ]}
-                  />
-                  {renderAccountRow("To")}
-                </>
-              ) : (
-                <>
-                  {renderAccountRow("From")}
-                  <View
-                    style={[
-                      styles.transferDivider,
-                      { backgroundColor: colors.separator },
-                    ]}
-                  />
-                  {renderCounterpartyRow("To", "Select recipient")}
-                </>
-              )}
-            </View>
+              <Text
+                style={[
+                  styles.amountText,
+                  { color: isCredit ? colors.success : colors.text },
+                ]}
+              >
+                {formatBigAmount(amountMinor, direction)}
+              </Text>
+            </Pressable>
+            <Text style={[styles.amountHint, { color: colors.textTertiary }]}>
+              Tap amount to edit
+            </Text>
+          </View>
 
-            {/* Detail Rows: Category, Date & Time, Note */}
-            <View style={styles.detailList}>
-              <View style={styles.detailRow}>
-                <Text
-                  style={[styles.detailKey, { color: colors.textSecondary }]}
-                >
-                  Category
-                </Text>
-                <Pressable
-                  onPress={() =>
-                    setOpenDrawer((prev) =>
-                      prev === "category" ? null : "category"
-                    )
-                  }
-                  style={({ pressed }) => [
-                    styles.detailValBtn,
-                    {
-                      borderRadius: radii.sm,
-                      backgroundColor: pressed ? colors.surface : "transparent",
-                    },
-                  ]}
-                >
-                  <StatusDot
-                    size={7}
-                    color={
-                      selectedCategory?.color ??
-                      (selectedCategoryId === null
-                        ? colors.warning
-                        : colors.textTertiary)
-                    }
-                  />
-                  <Text
-                    style={[styles.detailValText, { color: colors.text }]}
-                    numberOfLines={1}
-                  >
-                    {selectedCategory?.name ?? "Uncategorized"}
-                  </Text>
-                  {categoryAutoApplied && selectedCategory ? (
-                    <View
-                      style={[
-                        styles.autoBadge,
-                        {
-                          backgroundColor: colors.successSoft,
-                          borderRadius: radii.pill,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.autoBadgeText, { color: colors.success }]}
-                      >
-                        Auto
-                      </Text>
-                    </View>
-                  ) : null}
-                  <ChevronIcon
-                    size={12}
-                    color={colors.textTertiary}
-                    direction="right"
-                  />
-                </Pressable>
-              </View>
-
-              {openDrawer === "category" ? (
+          {/* Taller Dashed From / To Card */}
+          <View
+            style={[
+              styles.transferCard,
+              {
+                borderColor: colors.borderStrong,
+                borderRadius: radii.md,
+                backgroundColor: colors.card,
+              },
+            ]}
+          >
+            {isCredit ? (
+              <>
+                {renderCounterpartyRow("From", "Select sender")}
                 <View
                   style={[
-                    styles.inlineDrawer,
-                    {
-                      backgroundColor: colors.surface,
-                      borderRadius: radii.md,
-                    },
+                    styles.transferDivider,
+                    { backgroundColor: colors.separator },
                   ]}
+                />
+                {renderAccountRow("To")}
+              </>
+            ) : (
+              <>
+                {renderAccountRow("From")}
+                <View
+                  style={[
+                    styles.transferDivider,
+                    { backgroundColor: colors.separator },
+                  ]}
+                />
+                {renderCounterpartyRow("To", "Select recipient")}
+              </>
+            )}
+          </View>
+
+          {/* Detail Rows: Category, Date & Time, Note, Products */}
+          <View
+            style={[
+              styles.detailList,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.separator,
+                borderRadius: radii.md,
+              },
+            ]}
+          >
+            <View style={styles.detailRow}>
+              <Text
+                style={[styles.detailKey, { color: colors.textSecondary }]}
+              >
+                Category
+              </Text>
+              <Pressable
+                onPress={() =>
+                  setOpenDrawer((prev) =>
+                    prev === "category" ? null : "category"
+                  )
+                }
+                style={({ pressed }) => [
+                  styles.detailValBtn,
+                  {
+                    borderRadius: radii.sm,
+                    backgroundColor: pressed ? colors.surface : "transparent",
+                  },
+                ]}
+              >
+                <StatusDot
+                  size={7}
+                  color={
+                    selectedCategory?.color ??
+                    (selectedCategoryId === null
+                      ? colors.warning
+                      : colors.textTertiary)
+                  }
+                />
+                <Text
+                  style={[styles.detailValText, { color: colors.text }]}
+                  numberOfLines={1}
                 >
-                  <View style={styles.chipWrap}>
-                    <PillButton
-                      label="Uncategorized"
-                      variant={
-                        selectedCategoryId === null ? "primary" : "card"
-                      }
-                      size="sm"
-                      style={
-                        selectedCategoryId === null
-                          ? undefined
-                          : {
+                  {selectedCategory?.name ?? "Uncategorized"}
+                </Text>
+                {categoryAutoApplied && selectedCategory ? (
+                  <View
+                    style={[
+                      styles.autoBadge,
+                      {
+                        backgroundColor: colors.successSoft,
+                        borderRadius: radii.pill,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.autoBadgeText, { color: colors.success }]}
+                    >
+                      Auto
+                    </Text>
+                  </View>
+                ) : null}
+                <ChevronIcon
+                  size={12}
+                  color={colors.textTertiary}
+                  direction="right"
+                />
+              </Pressable>
+            </View>
+
+            {openDrawer === "category" ? (
+              <View
+                style={[
+                  styles.inlineDrawer,
+                  {
+                    backgroundColor: colors.surface,
+                    borderRadius: radii.md,
+                  },
+                ]}
+              >
+                <View style={styles.chipWrap}>
+                  <PillButton
+                    label="Uncategorized"
+                    variant={
+                      selectedCategoryId === null ? "primary" : "card"
+                    }
+                    size="sm"
+                    style={
+                      selectedCategoryId === null
+                        ? undefined
+                        : {
+                          backgroundColor: colors.card,
+                          borderWidth: 1,
+                          borderColor: colors.separator,
+                        }
+                    }
+                    leadingDotColor={
+                      selectedCategoryId === null ? undefined : colors.warning
+                    }
+                    onPress={() => {
+                      setSelectedCategoryId(null);
+                      setCategoryAutoApplied(false);
+                      setOpenDrawer(null);
+                    }}
+                  />
+                  {categories.map((cat) => {
+                    const active = selectedCategoryId === cat.id;
+                    return (
+                      <PillButton
+                        key={cat.id}
+                        label={cat.name}
+                        variant={active ? "primary" : "card"}
+                        size="sm"
+                        style={
+                          active
+                            ? undefined
+                            : {
                               backgroundColor: colors.card,
                               borderWidth: 1,
                               borderColor: colors.separator,
                             }
-                      }
-                      leadingDotColor={
-                        selectedCategoryId === null ? undefined : colors.warning
-                      }
-                      onPress={() => {
-                        setSelectedCategoryId(null);
-                        setCategoryAutoApplied(false);
-                        setOpenDrawer(null);
-                      }}
-                    />
-                    {categories.map((cat) => {
-                      const active = selectedCategoryId === cat.id;
-                      return (
-                        <PillButton
-                          key={cat.id}
-                          label={cat.name}
-                          variant={active ? "primary" : "card"}
-                          size="sm"
-                          style={
-                            active
-                              ? undefined
-                              : {
-                                  backgroundColor: colors.card,
-                                  borderWidth: 1,
-                                  borderColor: colors.separator,
-                                }
-                          }
-                          leadingDotColor={
-                            active ? undefined : (cat.color ?? undefined)
-                          }
-                          onPress={() => {
-                            setSelectedCategoryId(cat.id);
-                            setCategoryAutoApplied(false);
-                            setOpenDrawer(null);
-                          }}
-                        />
-                      );
-                    })}
-                  </View>
-
-                  {selectedCategoryId !== null ? (
-                    <View
-                      style={[
-                        styles.rememberMini,
-                        { borderTopColor: colors.separator },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.rememberMiniText,
-                          { color: colors.textSecondary },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        Remember for{" "}
-                        {counterparty.trim() ||
-                          (isCredit ? "sender" : "recipient")}
-                      </Text>
-                      <Switch
-                        value={rememberForRecipient}
-                        onValueChange={setRememberForRecipient}
-                        trackColor={{
-                          false: colors.separator,
-                          true: colors.accent,
+                        }
+                        leadingDotColor={
+                          active ? undefined : (cat.color ?? undefined)
+                        }
+                        onPress={() => {
+                          setSelectedCategoryId(cat.id);
+                          setCategoryAutoApplied(false);
+                          setOpenDrawer(null);
                         }}
-                        thumbColor="#FFFFFF"
                       />
-                    </View>
-                  ) : null}
+                    );
+                  })}
                 </View>
-              ) : null}
 
-              <View
-                style={[
-                  styles.detailRow,
+                {selectedCategoryId !== null ? (
+                  <View
+                    style={[
+                      styles.rememberMini,
+                      { borderTopColor: colors.separator },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.rememberMiniText,
+                        { color: colors.textSecondary },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      Remember for{" "}
+                      {counterparty.trim() ||
+                        (isCredit ? "sender" : "recipient")}
+                    </Text>
+                    <Switch
+                      value={rememberForRecipient}
+                      onValueChange={setRememberForRecipient}
+                      trackColor={{
+                        false: colors.separator,
+                        true: colors.accent,
+                      }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            <View
+              style={[
+                styles.detailRow,
+                {
+                  borderTopWidth: 1,
+                  borderTopColor: colors.separator,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.detailKey, { color: colors.textSecondary }]}
+              >
+                Date &amp; Time
+              </Text>
+              <Pressable
+                onPress={() => setDtModalOpen(true)}
+                style={({ pressed }) => [
+                  styles.detailValBtn,
                   {
-                    borderTopWidth: 1,
-                    borderTopColor: colors.separator,
+                    borderRadius: radii.sm,
+                    backgroundColor: pressed ? colors.surface : "transparent",
                   },
                 ]}
               >
                 <Text
-                  style={[styles.detailKey, { color: colors.textSecondary }]}
-                >
-                  Date &amp; Time
-                </Text>
-                <Pressable
-                  onPress={() => setDtModalOpen(true)}
-                  style={({ pressed }) => [
-                    styles.detailValBtn,
-                    {
-                      borderRadius: radii.sm,
-                      backgroundColor: pressed ? colors.surface : "transparent",
-                    },
+                  style={[
+                    styles.detailValText,
+                    styles.tabular,
+                    { color: colors.text },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.detailValText,
-                      styles.tabular,
-                      { color: colors.text },
-                    ]}
-                  >
-                    {formatTransactionDate(occurredAt)}
-                  </Text>
-                  <ChevronIcon
-                    size={12}
-                    color={colors.textTertiary}
-                    direction="right"
-                  />
-                </Pressable>
-              </View>
-
-              <View
-                style={[
-                  styles.detailRow,
-                  {
-                    borderTopWidth: 1,
-                    borderTopColor: colors.separator,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.detailKey, { color: colors.textSecondary }]}
-                >
-                  Note
+                  {formatTransactionDate(occurredAt)}
                 </Text>
-                <Pressable
-                  onPress={() => setNoteModalOpen(true)}
-                  style={({ pressed }) => [
-                    styles.detailValBtn,
-                    {
-                      borderRadius: radii.sm,
-                      backgroundColor: pressed ? colors.surface : "transparent",
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.detailValText,
-                      !description.trim() && styles.notePlaceholder,
-                      {
-                        color: description.trim()
-                          ? colors.text
-                          : colors.textTertiary,
-                      },
-                    ]}
-                    numberOfLines={1}
-                  >
-                    {description.trim() || "Add a note..."}
-                  </Text>
-                  <ChevronIcon
-                    size={12}
-                    color={colors.textTertiary}
-                    direction="right"
-                  />
-                </Pressable>
-              </View>
+                <ChevronIcon
+                  size={12}
+                  color={colors.textTertiary}
+                  direction="right"
+                />
+              </Pressable>
             </View>
 
+            <Pressable
+              onPress={() => noteInputRef.current?.focus()}
+              style={[
+                styles.detailRow,
+                {
+                  borderTopWidth: 1,
+                  borderTopColor: colors.separator,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.detailKey, { color: colors.textSecondary }]}
+              >
+                Note
+              </Text>
+              <TextInput
+                ref={noteInputRef}
+                value={description}
+                onChangeText={setDescription}
+                placeholder="Add a note..."
+                placeholderTextColor={colors.textTertiary}
+                returnKeyType="done"
+                onFocus={scrollToBottom}
+                style={[
+                  styles.noteInput,
+                  !description.trim() && styles.notePlaceholder,
+                  { color: colors.text },
+                ]}
+              />
+            </Pressable>
+
+            <View
+              style={[
+                styles.detailRow,
+                {
+                  borderTopWidth: 1,
+                  borderTopColor: colors.separator,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.detailKey, { color: colors.textSecondary }]}
+              >
+                Products
+              </Text>
+              <Pressable
+                onPress={handleAddProduct}
+                accessibilityLabel="Add product"
+                style={({ pressed }) => [
+                  styles.addProductBtn,
+                  {
+                    backgroundColor: pressed
+                      ? colors.borderStrong
+                      : colors.surface,
+                    borderColor: colors.separator,
+                    borderRadius: radii.pill,
+                  },
+                ]}
+              >
+                <PlusIcon size={14} color={colors.text} strokeWidth={2} />
+              </Pressable>
+            </View>
+
+            {products.length > 0 ? (
+              <View style={styles.productsList}>
+                {products.map((item) => (
+                  <View key={item.id} style={styles.productRow}>
+                    <TextInput
+                      ref={(node) => {
+                        if (node) {
+                          productNameRefs.current.set(item.id, node);
+                        } else {
+                          productNameRefs.current.delete(item.id);
+                        }
+                      }}
+                      autoFocus={item.id === autoFocusProductId}
+                      value={item.name}
+                      onChangeText={(text) =>
+                        handleUpdateProduct(item.id, "name", text)
+                      }
+                      placeholder="Product"
+                      placeholderTextColor={colors.textTertiary}
+                      returnKeyType="next"
+                      onSubmitEditing={() =>
+                        productAmountRefs.current.get(item.id)?.focus()
+                      }
+                      onFocus={scrollToBottom}
+                      style={[
+                        styles.productInput,
+                        styles.productNameInput,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.separator,
+                          borderRadius: radii.sm,
+                          color: colors.text,
+                        },
+                      ]}
+                    />
+                    <TextInput
+                      ref={(node) => {
+                        if (node) {
+                          productAmountRefs.current.set(item.id, node);
+                        } else {
+                          productAmountRefs.current.delete(item.id);
+                        }
+                      }}
+                      value={item.amount}
+                      onChangeText={(text) =>
+                        handleUpdateProduct(item.id, "amount", text)
+                      }
+                      placeholder="Amount"
+                      placeholderTextColor={colors.textTertiary}
+                      keyboardType="decimal-pad"
+                      returnKeyType="done"
+                      onFocus={scrollToBottom}
+                      style={[
+                        styles.productInput,
+                        styles.productAmountInput,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.separator,
+                          borderRadius: radii.sm,
+                          color: colors.text,
+                        },
+                      ]}
+                    />
+                    <Pressable
+                      onPress={() => handleRemoveProduct(item.id)}
+                      accessibilityLabel="Remove product"
+                      style={({ pressed }) => [
+                        styles.removeProductBtn,
+                        {
+                          backgroundColor: pressed
+                            ? colors.borderStrong
+                            : colors.surface,
+                          borderColor: colors.separator,
+                          borderRadius: radii.pill,
+                        },
+                      ]}
+                    >
+                      <CloseIcon size={11} color={colors.textTertiary} />
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+
+          {!isKeyboardOpen ? (
             <View style={styles.bottomActions}>
               {validationError ? (
                 <Text style={[styles.errorText, { color: colors.danger }]}>
@@ -986,17 +1836,17 @@ export default function TransactionFormScreen() {
                 />
               ) : null}
             </View>
-          </ScrollView>
-        </View>
-      </View>
+          ) : null}
+        </ScrollView>
+      )}
 
       {numpadOpen ? (
         <AmountNumpadModal
           visible
-          initialAmountMinor={liveAmountRef.current}
+          initialAmountMinor={amountMinor}
           onApply={(nextMinor) => {
-            liveAmountRef.current = nextMinor;
             setAmountMinor(nextMinor);
+            setAmountBuf(minorToNumpadBuffer(nextMinor));
             setNumpadOpen(false);
           }}
           onClose={() => setNumpadOpen(false)}
@@ -1024,71 +1874,22 @@ export default function TransactionFormScreen() {
           onClose={() => setDtModalOpen(false)}
         />
       ) : null}
-
-      {noteModalOpen ? (
-        <NoteInputModal
-          visible
-          initialValue={description}
-          onSave={(nextNote) => {
-            setDescription(nextNote);
-            setNoteModalOpen(false);
-          }}
-          onClose={() => setNoteModalOpen(false)}
-        />
-      ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  screen: {
     flex: 1,
-    justifyContent: "flex-end",
-  },
-  sheetWrapper: {
-    width: "100%",
-    minHeight: "78%",
-    maxHeight: "92%",
-  },
-  sheetPanel: {
-    flex: 1,
-    paddingTop: 10,
-    paddingHorizontal: 20,
-    shadowColor: "#000000",
-    shadowOpacity: 0.16,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: -8 },
-    elevation: 16,
-  },
-  sheetTop: {
-    alignItems: "center",
-    marginBottom: 14,
-    position: "relative",
-  },
-  sheetHandle: {
-    width: 36,
-    height: 4,
-    marginBottom: 8,
-  },
-  closeBtn: {
-    position: "absolute",
-    right: 0,
-    top: 4,
-    width: 30,
-    height: 30,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
   },
   typeToggle: {
     flexDirection: "row",
     padding: 3,
     gap: 2,
-    marginTop: 4,
   },
   typeBtn: {
     paddingVertical: 6,
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
   },
   typeBtnText: {
     fontFamily: FONT_FAMILY.semiBold,
@@ -1096,6 +1897,7 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     flexGrow: 1,
+    paddingTop: 6,
   },
   fallbackCard: {
     gap: 6,
@@ -1120,9 +1922,173 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     marginTop: 4,
   },
-  rulerSection: {
-    alignItems: "center",
+  stepContainer: {
+    flex: 1,
     paddingTop: 8,
+    paddingBottom: 18,
+  },
+  progressRow: {
+    flexDirection: "row",
+    gap: 6,
+    paddingTop: 4,
+    paddingBottom: 4,
+  },
+  progressBar: {
+    flex: 1,
+    height: 3,
+  },
+  amountStepCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingBottom: 16,
+  },
+  stepEyebrow: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
+    textTransform: "uppercase",
+    letterSpacing: 0.7,
+    marginBottom: 8,
+  },
+  amountStepDisplay: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 48,
+    letterSpacing: -1.6,
+    lineHeight: 54,
+    fontVariant: ["tabular-nums"],
+  },
+  numpadBottom: {
+    gap: 14,
+  },
+  numpadGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    rowGap: 10,
+  },
+  numpadKey: {
+    width: "31.8%",
+    height: 54,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  numpadKeyText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 21,
+    fontVariant: ["tabular-nums"],
+  },
+  stepSummaryRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 12,
+  },
+  summaryChip: {
+    borderWidth: 1,
+    paddingVertical: 5,
+    paddingHorizontal: 11,
+    maxWidth: "100%",
+  },
+  summaryChipText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12.5,
+    fontVariant: ["tabular-nums"],
+  },
+  stepHeading: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 22,
+    letterSpacing: -0.5,
+    marginBottom: 14,
+  },
+  tagStepScroll: {
+    paddingBottom: 16,
+  },
+  tagGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 10,
+  },
+  tagCard: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    paddingVertical: 9,
+    paddingHorizontal: 13,
+    maxWidth: "100%",
+  },
+  tagAvatar: {
+    width: 24,
+    height: 24,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  tagAvatarText: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 11,
+  },
+  tagLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
+    flexShrink: 1,
+  },
+  partyStepBody: {
+    flex: 1,
+    minHeight: 0,
+  },
+  partySearchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    height: 44,
+    paddingHorizontal: 12,
+    marginBottom: 14,
+  },
+  partySearchInput: {
+    flex: 1,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  partyListScroll: {
+    paddingBottom: 16,
+    gap: 14,
+  },
+  partySection: {
+    gap: 8,
+  },
+  createPartyRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderWidth: 1,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+  },
+  createPartyText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
+    flex: 1,
+  },
+  createPartyBadge: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+  },
+  emptyPartyHint: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
+    paddingVertical: 12,
+  },
+  stepFooter: {
+    paddingTop: 12,
+  },
+  amountSection: {
+    alignItems: "center",
+    paddingTop: 12,
     paddingBottom: 18,
   },
   amountTrigger: {
@@ -1141,20 +2107,6 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
     fontSize: 11,
     marginTop: 2,
-  },
-  quickAmountsRow: {
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 10,
-  },
-  quickAddPill: {
-    borderWidth: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 12,
-  },
-  quickAddText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12,
   },
   transferCard: {
     borderWidth: 1,
@@ -1220,8 +2172,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   detailList: {
-    paddingHorizontal: 4,
-    paddingBottom: 12,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 4,
+    marginBottom: 14,
   },
   detailRow: {
     flexDirection: "row",
@@ -1250,8 +2204,52 @@ const styles = StyleSheet.create({
     fontSize: 14,
     flexShrink: 1,
   },
+  noteInput: {
+    flex: 1,
+    textAlign: "right",
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
+    paddingVertical: 6,
+  },
   notePlaceholder: {
     fontFamily: FONT_FAMILY.medium,
+  },
+  addProductBtn: {
+    width: 30,
+    height: 30,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  productsList: {
+    gap: 8,
+    paddingBottom: 6,
+  },
+  productRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  productInput: {
+    height: 40,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
+  },
+  productNameInput: {
+    flex: 1,
+  },
+  productAmountInput: {
+    width: 100,
+    fontVariant: ["tabular-nums"],
+  },
+  removeProductBtn: {
+    width: 28,
+    height: 28,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   autoBadge: {
     paddingHorizontal: 6,

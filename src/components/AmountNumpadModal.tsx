@@ -5,10 +5,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PillButton } from "@/components/ui";
 import { parseAmountToMinorUnits } from "@/features/parser/normalizer";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { minorUnitsToEditableString } from "@/utils/formatters";
+import {
+  formatIndianInteger,
+  minorUnitsToEditableString,
+} from "@/utils/formatters";
 
-const MAX_MINOR = 50_000_000;
-const KEYPAD_KEYS = [
+export const NUMPAD_KEYS = [
   "1",
   "2",
   "3",
@@ -30,7 +32,7 @@ export interface AmountNumpadModalProps {
   onClose: () => void;
 }
 
-function minorToBuffer(amountMinor: number): string {
+export function minorToNumpadBuffer(amountMinor: number): string {
   if (amountMinor <= 0) {
     return "";
   }
@@ -40,13 +42,43 @@ function minorToBuffer(amountMinor: number): string {
   return minorUnitsToEditableString(amountMinor);
 }
 
-function parseBufferToMinor(buf: string): number | null {
+export function parseNumpadBufferToMinor(buf: string): number | null {
   const trimmed = buf.trim();
   if (!trimmed || /^0+(\.0*)?$/.test(trimmed)) {
     return 0;
   }
   const normalized = trimmed.endsWith(".") ? trimmed.slice(0, -1) : trimmed;
   return parseAmountToMinorUnits(normalized);
+}
+
+export function formatNumpadBuffer(buf: string): string {
+  if (!buf) {
+    return "0";
+  }
+  const [whole, frac] = buf.split(".");
+  const grouped = formatIndianInteger(whole || "0");
+  return buf.includes(".") ? `${grouped}.${frac ?? ""}` : grouped;
+}
+
+export function applyNumpadKey(prev: string, key: string): string {
+  if (key === "⌫") {
+    return prev.slice(0, -1);
+  }
+  if (key === ".") {
+    if (prev.includes(".")) {
+      return prev;
+    }
+    return (prev || "0") + ".";
+  }
+
+  const parts = prev.split(".");
+  if (parts.length === 2 && parts[1].length >= 2) {
+    return prev;
+  }
+  if (prev.replace(".", "").length >= 8) {
+    return prev;
+  }
+  return prev === "0" ? key : prev + key;
 }
 
 export function AmountNumpadModal({
@@ -58,55 +90,27 @@ export function AmountNumpadModal({
   const { colors, radii } = useTheme();
   const insets = useSafeAreaInsets();
   const [buf, setBuf] = useState<string>(() =>
-    minorToBuffer(initialAmountMinor)
+    minorToNumpadBuffer(initialAmountMinor)
   );
 
   useEffect(() => {
     if (visible) {
-      setBuf(minorToBuffer(initialAmountMinor));
+      setBuf(minorToNumpadBuffer(initialAmountMinor));
     }
   }, [visible, initialAmountMinor]);
 
   const handleKey = (key: string) => {
-    if (key === "⌫") {
-      setBuf((prev) => prev.slice(0, -1));
-      return;
-    }
-    if (key === ".") {
-      setBuf((prev) => {
-        if (prev.includes(".")) {
-          return prev;
-        }
-        return (prev || "0") + ".";
-      });
-      return;
-    }
-
-    setBuf((prev) => {
-      const parts = prev.split(".");
-      if (parts.length === 2 && parts[1].length >= 2) {
-        return prev;
-      }
-      if (prev.replace(".", "").length >= 8) {
-        return prev;
-      }
-      return prev === "0" ? key : prev + key;
-    });
-  };
-
-  const handlePresetAdd = (rupees: number) => {
-    const currentMinor = parseBufferToMinor(buf) ?? 0;
-    const nextMinor = Math.min(MAX_MINOR, currentMinor + rupees * 100);
-    setBuf(minorToBuffer(nextMinor));
+    setBuf((prev) => applyNumpadKey(prev, key));
   };
 
   const handleDone = () => {
-    const parsed = parseBufferToMinor(buf);
-    if (parsed !== null) {
+    const parsed = parseNumpadBufferToMinor(buf);
+    if (parsed !== null && parsed > 0) {
       onApply(parsed);
     }
   };
 
+  const isAmountValid = (parseNumpadBufferToMinor(buf) ?? 0) > 0;
   const keyBg = colors.surface;
   const keyPressedBg = colors.borderStrong;
 
@@ -147,55 +151,16 @@ export function AmountNumpadModal({
               Enter Amount
             </Text>
             <Text style={[styles.display, { color: colors.text }]}>
-              ₹{buf || "0"}
+              ₹{formatNumpadBuffer(buf)}
             </Text>
           </View>
 
-          <View style={styles.presetsRow}>
-            {[50, 100, 500].map((rupees) => (
-              <Pressable
-                key={rupees}
-                onPress={() => handlePresetAdd(rupees)}
-                style={({ pressed }) => [
-                  styles.presetPill,
-                  {
-                    backgroundColor: pressed ? keyPressedBg : keyBg,
-                    borderColor: colors.separator,
-                    borderRadius: radii.pill,
-                  },
-                ]}
-              >
-                <Text
-                  style={[styles.presetText, { color: colors.textSecondary }]}
-                >
-                  +{rupees}
-                </Text>
-              </Pressable>
-            ))}
-            <Pressable
-              onPress={() => setBuf("")}
-              style={({ pressed }) => [
-                styles.presetPill,
-                {
-                  backgroundColor: pressed ? keyPressedBg : keyBg,
-                  borderColor: colors.separator,
-                  borderRadius: radii.pill,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.presetText, { color: colors.textSecondary }]}
-              >
-                Clear
-              </Text>
-            </Pressable>
-          </View>
-
           <View style={styles.grid}>
-            {KEYPAD_KEYS.map((k) => (
+            {NUMPAD_KEYS.map((k) => (
               <Pressable
                 key={k}
                 onPress={() => handleKey(k)}
+                onLongPress={k === "⌫" ? () => setBuf("") : undefined}
                 style={({ pressed }) => [
                   styles.key,
                   {
@@ -223,6 +188,7 @@ export function AmountNumpadModal({
               label="Done"
               variant="primary"
               size="lg"
+              disabled={!isAmountValid}
               onPress={handleDone}
               style={styles.doneBtn}
             />
@@ -268,22 +234,6 @@ const styles = StyleSheet.create({
     fontSize: 30,
     letterSpacing: -1,
     fontVariant: ["tabular-nums"],
-  },
-  presetsRow: {
-    flexDirection: "row",
-    gap: 6,
-    marginBottom: 12,
-  },
-  presetPill: {
-    flex: 1,
-    height: 30,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  presetText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12,
   },
   grid: {
     flexDirection: "row",

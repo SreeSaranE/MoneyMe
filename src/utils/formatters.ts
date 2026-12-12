@@ -15,7 +15,7 @@ const MONTHS = [
   "Dec",
 ] as const;
 
-function formatIndianInteger(whole: string): string {
+export function formatIndianInteger(whole: string): string {
   if (whole.length <= 3) {
     return whole;
   }

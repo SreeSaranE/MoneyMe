@@ -37,14 +37,7 @@ function RootNavigator() {
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="categories" />
         <Stack.Screen name="probe" />
-        <Stack.Screen
-          name="transaction-form"
-          options={{
-            presentation: "transparentModal",
-            animation: "fade",
-            contentStyle: { backgroundColor: "transparent" },
-          }}
-        />
+        <Stack.Screen name="transaction-form" />
       </Stack>
       <ToastBanner />
     </View>
