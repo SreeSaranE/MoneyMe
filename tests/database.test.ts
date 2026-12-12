@@ -18,11 +18,8 @@ import {
   upsertRecipient,
 } from "@/data/repositories/recipientRepository";
 import {
-  getAppSettings,
   getSetting,
-  setDisplayName,
   setSetting,
-  setThemeMode,
 } from "@/data/repositories/settingsRepository";
 import {
   countUncategorizedTransactions,
@@ -668,29 +665,17 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
 });
 
 describe("settings repository", () => {
-  it("reads defaults and persists theme mode and display name idempotently", () => {
+  it("reads missing keys as null and upserts arbitrary settings idempotently", () => {
     const { db, close } = createTestDatabase();
     try {
-      assert.deepEqual(getAppSettings(db), {
-        themeMode: "system",
-        displayName: "",
-      });
+      assert.equal(getSetting(db, "custom_key"), null);
 
-      setThemeMode(db, "dark");
-      setDisplayName(db, "  Saran  ");
-      assert.deepEqual(getAppSettings(db), {
-        themeMode: "dark",
-        displayName: "Saran",
-      });
+      setSetting(db, "custom_key", "first");
+      assert.equal(getSetting(db, "custom_key"), "first");
 
-      // Overwrite existing values cleanly
-      setThemeMode(db, "light");
-      assert.equal(getAppSettings(db).themeMode, "light");
-
-      // Invalid theme value falls back to system
-      setSetting(db, "theme_mode", "invalid");
-      assert.equal(getSetting(db, "theme_mode"), "invalid");
-      assert.equal(getAppSettings(db).themeMode, "system");
+      // Overwrite existing value cleanly
+      setSetting(db, "custom_key", "second");
+      assert.equal(getSetting(db, "custom_key"), "second");
     } finally {
       close();
     }

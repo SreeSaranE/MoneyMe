@@ -1,0 +1,486 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { ShareIntent } from "expo-share-intent";
+
+import { getCategoryByName } from "@/data/repositories/categoryRepository";
+import { exportBackupSnapshot } from "@/features/backup/backupService";
+import { createTransactionStore } from "@/store/transactionStoreCore";
+import { createTestDatabase } from "./sqliteTestHelper";
+
+function makeShareFile(fileName: string, path: string | null = null) {
+  return {
+    fileName,
+    mimeType: "image/png",
+    path: path ?? `file:///cache/${fileName}`,
+    size: 1024,
+    width: 1080,
+    height: 2400,
+    duration: null,
+  };
+}
+
+function makeShareIntent(
+  files: ReturnType<typeof makeShareFile>[],
+  overrides?: Partial<ShareIntent>
+): ShareIntent {
+  return {
+    type: "media",
+    files,
+    text: null,
+    webUrl: null,
+    meta: null,
+    ...overrides,
+  };
+}
+
+function createTestStore(options?: {
+  shouldThrowDb?: boolean;
+  exportShouldFail?: boolean;
+}) {
+  const handle = createTestDatabase();
+  let shouldThrowDb = options?.shouldThrowDb ?? false;
+  let exportShouldFail = options?.exportShouldFail ?? false;
+
+  const notifyCalls: Array<{ pendingCount: number; latestRecipientName: string }> =
+    [];
+  let clearNotificationCalls = 0;
+  let exportCalls = 0;
+
+  const store = createTransactionStore({
+    getDatabase() {
+      if (shouldThrowDb) {
+        throw new Error("DB open failed");
+      }
+      return handle.db;
+    },
+    async exportBackupToFile() {
+      exportCalls += 1;
+      if (exportShouldFail) {
+        throw new Error("Share sheet unavailable");
+      }
+      return {
+        fileName: "moneyme-backup-test.json",
+        uri: "file:///cache/moneyme-backup-test.json",
+      };
+    },
+    async notifyUncategorizedRecipients(pendingCount, latestRecipientName) {
+      notifyCalls.push({ pendingCount, latestRecipientName });
+    },
+    async clearUncategorizedNotification() {
+      clearNotificationCalls += 1;
+    },
+  });
+
+  return {
+    store,
+    db: handle.db,
+    close: handle.close,
+    notifyCalls,
+    getClearNotificationCalls: () => clearNotificationCalls,
+    getExportCalls: () => exportCalls,
+    setShouldThrowDb: (next: boolean) => {
+      shouldThrowDb = next;
+    },
+    setExportShouldFail: (next: boolean) => {
+      exportShouldFail = next;
+    },
+  };
+}
+
+describe("useTransactionStore core", () => {
+  it("bootstrap handles init errors without locking initialized and recovers on retry/refresh", () => {
+    const ctx = createTestStore({ shouldThrowDb: true });
+    try {
+      ctx.store.getState().bootstrap();
+      let state = ctx.store.getState();
+      assert.equal(state.initialized, false);
+      assert.equal(state.initError, "DB open failed");
+      assert.equal(state.toast?.tone, "error");
+
+      // Subsequent retry succeeds once DB recovers.
+      ctx.setShouldThrowDb(false);
+      ctx.store.getState().bootstrap();
+      state = ctx.store.getState();
+      assert.equal(state.initialized, true);
+      assert.equal(state.initError, null);
+      assert.ok(state.categories.length > 0);
+
+      // refresh surfaces failure without losing initialized, then recovers cleanly.
+      ctx.setShouldThrowDb(true);
+      ctx.store.getState().refresh();
+      state = ctx.store.getState();
+      assert.equal(state.initError, "DB open failed");
+      assert.equal(state.toast?.tone, "error");
+
+      ctx.setShouldThrowDb(false);
+      ctx.store.getState().refresh();
+      state = ctx.store.getState();
+      assert.equal(state.initError, null);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("addManualTransaction preserves explicit null categoryId, atomically learns rules, and blocks duplicates", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+      const groceries = getCategoryByName(ctx.db, "Groceries");
+      assert.ok(groceries);
+
+      // First manual tx learns recipient -> Groceries and clears notification queue.
+      const firstOk = ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "K M STORES",
+        amountMinor: 1500,
+        direction: "debit",
+        occurredAt: 1796369482000,
+        categoryId: groceries.id,
+        rememberForRecipient: true,
+        account: "GPay",
+        description: "Milk",
+        products: [{ name: "Milk", amount: "15.00" }],
+      });
+      assert.equal(firstOk, true);
+      assert.equal(ctx.getClearNotificationCalls(), 1);
+      assert.equal(ctx.store.getState().learnedRecipients.length, 1);
+      assert.equal(ctx.store.getState().transactions[0].categoryId, groceries.id);
+
+      // Explicit categoryId: null MUST stay uncategorized even for a learned recipient.
+      const uncatOk = ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "K M STORES",
+        amountMinor: 2500,
+        direction: "debit",
+        occurredAt: 1796369582000,
+        categoryId: null,
+        rememberForRecipient: false,
+      });
+      assert.equal(uncatOk, true);
+      const stateAfterUncat = ctx.store.getState();
+      assert.equal(stateAfterUncat.transactions[0].categoryId, null);
+      assert.equal(stateAfterUncat.uncategorizedCount, 1);
+
+      // Exact duplicate (same epoch second, amount, direction, recipient) is rejected.
+      const dupOk = ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "K M STORES",
+        amountMinor: 2500,
+        direction: "debit",
+        occurredAt: 1796369582900,
+        categoryId: null,
+      });
+      assert.equal(dupOk, false);
+      assert.equal(ctx.store.getState().toast?.tone, "info");
+      assert.equal(ctx.store.getState().transactions.length, 2);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("editTransaction and removeTransaction update ledger, learn categories, and clear notifications", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+      const dining = getCategoryByName(ctx.db, "Food & Dining");
+      assert.ok(dining);
+
+      ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "Cafe Corner",
+        amountMinor: 5000,
+        direction: "debit",
+        occurredAt: 1796369482000,
+        categoryId: null,
+      });
+      const tx = ctx.store.getState().transactions[0];
+      assert.ok(tx);
+      assert.equal(ctx.store.getState().pendingRecipientCount, 1);
+
+      const clearsBeforeEdit = ctx.getClearNotificationCalls();
+      const edited = ctx.store.getState().editTransaction(tx.id, {
+        amountMinor: 6500,
+        direction: "credit",
+        categoryId: dining.id,
+        rememberForRecipient: true,
+        description: "Refund",
+        products: [{ name: "Latte", amount: "65" }],
+      });
+      assert.equal(edited, true);
+      assert.equal(ctx.getClearNotificationCalls(), clearsBeforeEdit + 1);
+
+      let updated = ctx.store.getState().transactions[0];
+      assert.equal(updated.amountMinor, 6500);
+      assert.equal(updated.direction, "credit");
+      assert.equal(updated.categoryId, dining.id);
+      assert.equal(updated.description, "Refund");
+      assert.deepEqual(updated.products, [{ name: "Latte", amount: "65" }]);
+      assert.equal(ctx.store.getState().learnedRecipients.length, 1);
+
+      // Missing transaction IDs return false cleanly.
+      assert.equal(
+        ctx.store.getState().editTransaction(999999, { amountMinor: 100 }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "error");
+      assert.equal(ctx.store.getState().removeTransaction(999999), false);
+
+      // Removing last transaction updates ledger and clears notifications.
+      const clearsBeforeDelete = ctx.getClearNotificationCalls();
+      assert.equal(ctx.store.getState().removeTransaction(tx.id), true);
+      assert.equal(ctx.getClearNotificationCalls(), clearsBeforeDelete + 1);
+      assert.equal(ctx.store.getState().transactions.length, 0);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("handleIncomingShare emits a single notification per call, handles duplicates, and drains fallback queue", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+
+      let notifications = 0;
+      const unsubscribe = ctx.store.subscribe(() => {
+        notifications += 1;
+      });
+
+      const validShare = makeShareIntent([
+        makeShareFile("1796369482 - 10.00 To K M STORES on Google Pay.png"),
+      ]);
+      const outcome1 = ctx.store.getState().handleIncomingShare(validShare);
+      assert.equal(outcome1.kind, "created");
+      assert.equal(notifications, 1);
+      assert.equal(ctx.store.getState().lastRawSharePayload, validShare);
+      assert.equal(ctx.notifyCalls.length, 1);
+      assert.deepEqual(ctx.notifyCalls[0], {
+        pendingCount: 1,
+        latestRecipientName: "K M STORES",
+      });
+
+      // Duplicate share does not create another transaction.
+      const dupOutcome = ctx.store.getState().handleIncomingShare(validShare);
+      assert.equal(dupOutcome.kind, "duplicate");
+      assert.equal(ctx.store.getState().transactions.length, 1);
+      assert.equal(ctx.store.getState().toast?.tone, "info");
+
+      // Multi-file mixed share: 1 matched, 1 duplicate, 2 unmatched.
+      const mixedShare = makeShareIntent([
+        makeShareFile("1796369482 - 10.00 To K M STORES on Google Pay.png"),
+        makeShareFile("1796369500 - 42.50 From RAVI on Google Pay.png"),
+        makeShareFile("IMG_2026_1.png", "file:///cache/IMG_2026_1.png"),
+        makeShareFile("IMG_2026_2.png", "file:///cache/IMG_2026_2.png"),
+      ]);
+      const mixedOutcome = ctx.store.getState().handleIncomingShare(mixedShare);
+      assert.equal(mixedOutcome.kind, "unmatched");
+      assert.equal(ctx.store.getState().transactions.length, 2);
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 2);
+      assert.equal(
+        ctx.store.getState().pendingFallback?.imageUri,
+        "file:///cache/IMG_2026_1.png"
+      );
+
+      // Empty share appends without clobbering existing fallback queue.
+      const emptyOutcome = ctx.store
+        .getState()
+        .handleIncomingShare(makeShareIntent([]));
+      assert.equal(emptyOutcome.kind, "unmatched");
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 3);
+      assert.equal(
+        ctx.store.getState().pendingFallback?.imageUri,
+        "file:///cache/IMG_2026_1.png"
+      );
+
+      // Draining queue shifts item-by-item cleanly to null.
+      ctx.store.getState().clearPendingFallback();
+      assert.equal(
+        ctx.store.getState().pendingFallback?.imageUri,
+        "file:///cache/IMG_2026_2.png"
+      );
+      ctx.store.getState().clearPendingFallback();
+      assert.equal(ctx.store.getState().pendingFallback?.imageUri, null);
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 1);
+      ctx.store.getState().clearPendingFallback();
+      assert.equal(ctx.store.getState().pendingFallback, null);
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 0);
+
+      // clearAllPendingFallbacks clears a multi-item queue at once.
+      ctx.store
+        .getState()
+        .handleIncomingShare(
+          makeShareIntent([
+            makeShareFile("IMG_A.png", "file:///cache/IMG_A.png"),
+            makeShareFile("IMG_B.png", "file:///cache/IMG_B.png"),
+          ])
+        );
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 2);
+      ctx.store.getState().clearAllPendingFallbacks();
+      assert.equal(ctx.store.getState().pendingFallback, null);
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 0);
+
+      unsubscribe();
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("assignCategoryToRecipient and clearLearnedRecipientCategory respect scoped snapshot refreshes", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+      const groceries = getCategoryByName(ctx.db, "Groceries");
+      assert.ok(groceries);
+
+      ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "Fresh Mart",
+        amountMinor: 1200,
+        direction: "debit",
+        occurredAt: 1796369482000,
+        categoryId: null,
+      });
+
+      const recipientId = ctx.store.getState().uncategorizedRecipients[0]?.id;
+      assert.ok(recipientId);
+
+      const clearsBefore = ctx.getClearNotificationCalls();
+      const assigned = ctx.store
+        .getState()
+        .assignCategoryToRecipient(recipientId, groceries.id);
+      assert.equal(assigned, true);
+      assert.equal(ctx.getClearNotificationCalls(), clearsBefore + 1);
+      assert.equal(ctx.store.getState().pendingRecipientCount, 0);
+      assert.equal(ctx.store.getState().transactions[0].categoryId, groceries.id);
+
+      // clearLearnedRecipientCategory only replaces the recipient slice.
+      const prevTransactions = ctx.store.getState().transactions;
+      const prevCategories = ctx.store.getState().categories;
+      const cleared = ctx.store
+        .getState()
+        .clearLearnedRecipientCategory(recipientId);
+      assert.equal(cleared, true);
+      assert.equal(ctx.store.getState().learnedRecipients.length, 0);
+      assert.equal(ctx.store.getState().transactions, prevTransactions);
+      assert.equal(ctx.store.getState().categories, prevCategories);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("addCategory, editCategory, and removeCategory validate duplicates, preserve scoped references, and cascade", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+
+      assert.equal(ctx.store.getState().addCategory({ name: "   " }), false);
+      assert.equal(ctx.store.getState().toast?.tone, "error");
+
+      assert.equal(
+        ctx.store.getState().addCategory({ name: "groceries" }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "warning");
+
+      const prevTransactions = ctx.store.getState().transactions;
+      assert.equal(
+        ctx.store
+          .getState()
+          .addCategory({ name: "Subscriptions", color: "#38BDF8" }),
+        true
+      );
+      assert.equal(ctx.store.getState().transactions, prevTransactions);
+
+      const subs = getCategoryByName(ctx.db, "Subscriptions");
+      assert.ok(subs);
+
+      ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "StreamBox",
+        amountMinor: 49900,
+        direction: "debit",
+        occurredAt: 1796369482000,
+        categoryId: subs.id,
+        rememberForRecipient: true,
+      });
+
+      // Rename updates both categories list and joined transaction rows.
+      assert.equal(
+        ctx.store
+          .getState()
+          .editCategory(subs.id, { name: "Media", color: "#A855F7" }),
+        true
+      );
+      assert.equal(ctx.store.getState().transactions[0].categoryName, "Media");
+      assert.equal(
+        ctx.store.getState().transactions[0].categoryColor,
+        "#A855F7"
+      );
+
+      // Remove cascades ON DELETE SET NULL across transactions and learned rules.
+      assert.equal(ctx.store.getState().removeCategory(subs.id), true);
+      assert.equal(ctx.store.getState().transactions[0].categoryId, null);
+      assert.equal(ctx.store.getState().learnedRecipients.length, 0);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("exportBackup and restoreBackup handle success, errors, and notification clearing", async () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+      const groceries = getCategoryByName(ctx.db, "Groceries");
+      assert.ok(groceries);
+
+      ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "Daily Basket",
+        amountMinor: 8800,
+        direction: "debit",
+        occurredAt: 1796369482000,
+        categoryId: groceries.id,
+        rememberForRecipient: true,
+      });
+      const snapshotBackup = exportBackupSnapshot(ctx.db);
+
+      assert.equal(await ctx.store.getState().exportBackup(), true);
+      assert.equal(ctx.getExportCalls(), 1);
+      assert.equal(ctx.store.getState().toast?.tone, "success");
+
+      ctx.setExportShouldFail(true);
+      assert.equal(await ctx.store.getState().exportBackup(), false);
+      assert.equal(ctx.store.getState().toast?.tone, "error");
+
+      // Replace restore on a fresh store restores everything and clears notification.
+      const targetCtx = createTestStore();
+      try {
+        targetCtx.store.getState().bootstrap();
+        const res = targetCtx
+          .store.getState()
+          .restoreBackup(snapshotBackup, "replace");
+        assert.ok(res);
+        assert.equal(res.transactionsImported, 1);
+        assert.equal(targetCtx.store.getState().transactions.length, 1);
+        assert.equal(targetCtx.store.getState().pendingRecipientCount, 0);
+        assert.equal(targetCtx.getClearNotificationCalls(), 1);
+      } finally {
+        targetCtx.close();
+      }
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("showToast and dismissToast issue monotonic IDs and clear toast state", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().showToast("info", "First");
+      const firstId = ctx.store.getState().toast?.id;
+      assert.ok(typeof firstId === "number");
+
+      ctx.store.getState().showToast("success", "Second");
+      const secondId = ctx.store.getState().toast?.id;
+      assert.ok(typeof secondId === "number");
+      assert.ok(secondId > firstId);
+      assert.equal(ctx.store.getState().toast?.message, "Second");
+
+      ctx.store.getState().dismissToast();
+      assert.equal(ctx.store.getState().toast, null);
+    } finally {
+      ctx.close();
+    }
+  });
+});

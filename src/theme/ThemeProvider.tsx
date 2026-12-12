@@ -1,8 +1,11 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  type ReactNode,
+} from "react";
 import { useColorScheme } from "react-native";
 import { StatusBar } from "expo-status-bar";
-
-import type { ThemePreference } from "@/data/db/types";
 
 import {
   DARK_COLORS,
@@ -17,7 +20,6 @@ import {
 export interface ThemeContextValue {
   colors: ThemeColors;
   isDark: boolean;
-  themeMode: ThemePreference;
   spacing: typeof SPACING;
   radii: typeof RADII;
   typography: typeof TYPOGRAPHY;
@@ -27,7 +29,6 @@ export interface ThemeContextValue {
 const DEFAULT_THEME_VALUE: ThemeContextValue = {
   colors: LIGHT_COLORS,
   isDark: false,
-  themeMode: "system",
   spacing: SPACING,
   radii: RADII,
   typography: TYPOGRAPHY,
@@ -44,7 +45,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     () => ({
       colors: isDark ? DARK_COLORS : LIGHT_COLORS,
       isDark,
-      themeMode: "system",
       spacing: SPACING,
       radii: RADII,
       typography: TYPOGRAPHY,

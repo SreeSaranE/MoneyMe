@@ -27,8 +27,6 @@ export interface SqliteExecutor {
 
 export type TransactionSource = "gpay_share" | "manual";
 
-export type ThemePreference = "system" | "light" | "dark";
-
 export const TRANSACTION_ACCOUNTS = [
   "GPay",
   "UPI Lite",
@@ -39,11 +37,6 @@ export const TRANSACTION_ACCOUNTS = [
 ] as const;
 
 export type TransactionAccount = (typeof TRANSACTION_ACCOUNTS)[number];
-
-export interface AppSettings {
-  themeMode: ThemePreference;
-  displayName: string;
-}
 
 export interface CategoryRecord {
   id: number;

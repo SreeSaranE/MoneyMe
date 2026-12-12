@@ -19,6 +19,9 @@ import type { TransactionDirection } from "@/features/parser/types";
 
 export const BACKUP_SCHEMA_VERSION = 1 as const;
 
+const HEX_COLOR_REGEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const ICON_NAME_REGEX = /^[a-z0-9_-]{1,40}$/i;
+
 export interface BackupCategoryEntry {
   name: string;
   color: string | null;
@@ -214,16 +217,13 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     } else {
       throw new Error(`Invalid category createdAt at index ${i}.`);
     }
+    const trimmedColor =
+      typeof item.color === "string" ? item.color.trim() : "";
+    const trimmedIcon = typeof item.icon === "string" ? item.icon.trim() : "";
     return {
       name: item.name.trim(),
-      color:
-        typeof item.color === "string" && item.color.trim()
-          ? item.color.trim()
-          : null,
-      icon:
-        typeof item.icon === "string" && item.icon.trim()
-          ? item.icon.trim()
-          : null,
+      color: HEX_COLOR_REGEX.test(trimmedColor) ? trimmedColor : null,
+      icon: ICON_NAME_REGEX.test(trimmedIcon) ? trimmedIcon : null,
       isDefault: Boolean(item.isDefault),
       createdAt,
     };

@@ -67,8 +67,11 @@ export async function pickBackupJsonFile(): Promise<PickedBackupFile | null> {
   const asset = result.assets[0];
   const file = new File(asset.uri);
   try {
-    const sizeBytes =
-      typeof asset.size === "number" ? asset.size : (file.size ?? 0);
+    const assetSize =
+      typeof asset.size === "number" && asset.size > 0 ? asset.size : 0;
+    const localSize =
+      typeof file.size === "number" && file.size > 0 ? file.size : 0;
+    const sizeBytes = Math.max(assetSize, localSize);
     if (sizeBytes > MAX_BACKUP_FILE_BYTES) {
       throw new Error("Backup file is too large (max 10 MB).");
     }

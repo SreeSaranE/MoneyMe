@@ -12,9 +12,8 @@ import {
   listUncategorizedRecipients,
 } from "@/data/repositories/recipientRepository";
 import {
-  getAppSettings,
-  setDisplayName,
-  setThemeMode,
+  getSetting,
+  setSetting,
 } from "@/data/repositories/settingsRepository";
 import {
   countUncategorizedTransactions,
@@ -256,8 +255,7 @@ describe("offline JSON backup and restore", () => {
       assert.equal(legacyParsed.data.transactions[0].description, null);
       assert.deepEqual(legacyParsed.data.transactions[0].products, []);
 
-      setThemeMode(target.db, "dark");
-      setDisplayName(target.db, "Saran");
+      setSetting(target.db, "custom_flag", "enabled");
 
       restoreBackupSnapshot(target.db, roundTripped, { mode: "replace" });
       const restoredTxs = listTransactions(target.db);
@@ -269,10 +267,7 @@ describe("offline JSON backup and restore", () => {
         { name: "Water", amount: "12" },
       ]);
 
-      assert.deepEqual(getAppSettings(target.db), {
-        themeMode: "dark",
-        displayName: "Saran",
-      });
+      assert.equal(getSetting(target.db, "custom_flag"), "enabled");
     } finally {
       source.close();
       target.close();
@@ -424,10 +419,64 @@ describe("offline JSON backup and restore", () => {
         assert.ok(repRec?.categoryId !== null);
         // Empty color "" in backup fell back to default non-empty "#64748B".
         const cafeCat = getCategoryByName(replaceTarget.db, "CAFÉ");
-        assert.equal(cafeCat?.color, "#64748B");
+      assert.equal(cafeCat?.color, "#64748B");
       } finally {
         replaceTarget.close();
       }
+    } finally {
+      close();
+    }
+  });
+
+  it("sanitizes invalid color and icon formats to defaults while preserving valid ones", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const backup = parseAndValidateBackup(
+        JSON.stringify({
+          app: "MoneyMe",
+          schemaVersion: 1,
+          exportedAt: "2026-12-01T00:00:00.000Z",
+          data: {
+            categories: [
+              {
+                name: "MaliciousColor",
+                color: "not-a-color",
+                icon: "<script>alert(1)</script>",
+                createdAt: 1796300000000,
+              },
+              {
+                name: "LongIcon",
+                color: "rgb(1,2,3)",
+                icon: "x".repeat(60),
+                createdAt: 1796300000000,
+              },
+              {
+                name: "ValidHex",
+                color: "#abc",
+                icon: "shopping-basket",
+                createdAt: 1796300000000,
+              },
+            ],
+            recipients: [],
+            transactions: [],
+          },
+        })
+      );
+
+      assert.equal(backup.data.categories[0].color, null);
+      assert.equal(backup.data.categories[0].icon, null);
+      assert.equal(backup.data.categories[1].color, null);
+      assert.equal(backup.data.categories[1].icon, null);
+      assert.equal(backup.data.categories[2].color, "#abc");
+      assert.equal(backup.data.categories[2].icon, "shopping-basket");
+
+      restoreBackupSnapshot(db, backup, { mode: "replace" });
+      const mal = getCategoryByName(db, "MaliciousColor");
+      const valid = getCategoryByName(db, "ValidHex");
+      assert.equal(mal?.color, "#64748B");
+      assert.equal(mal?.icon, "tag");
+      assert.equal(valid?.color, "#abc");
+      assert.equal(valid?.icon, "shopping-basket");
     } finally {
       close();
     }
