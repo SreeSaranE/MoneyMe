@@ -4,7 +4,15 @@ import { describe, it } from "node:test";
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import { assignRecipientCategory } from "@/data/repositories/recipientRepository";
 import { listTransactions } from "@/data/repositories/transactionRepository";
-import { processIncomingShareIntent } from "@/features/share-intake/processShareIntent";
+import {
+  buildCapturedShareEvent,
+  checkGPayTitlePattern,
+  extractCandidateTitle,
+} from "@/features/share-intake/probeUtils";
+import {
+  processIncomingShareIntent,
+  processIncomingShareIntentBatch,
+} from "@/features/share-intake/processShareIntent";
 import { createTestDatabase } from "./sqliteTestHelper";
 
 describe("processIncomingShareIntent", () => {
@@ -131,5 +139,130 @@ describe("processIncomingShareIntent", () => {
     } finally {
       close();
     }
+  });
+
+  it("falls back to file.path, meta.title, and text, and handles credit shares", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const fromPath = processIncomingShareIntent(db, {
+        type: "media",
+        files: [
+          {
+            fileName: "",
+            mimeType: "image/png",
+            path: "file:///cache/1796369482 - 200.00 From Alice on Google Pay.png",
+            size: 12000,
+            width: 1080,
+            height: 2400,
+            duration: null,
+          },
+        ],
+        text: null,
+        webUrl: null,
+        meta: null,
+      });
+      assert.equal(fromPath.kind, "created");
+      if (fromPath.kind !== "created") return;
+      assert.equal(fromPath.transaction.direction, "credit");
+      assert.equal(fromPath.transaction.recipientDisplayName, "Alice");
+      assert.equal(fromPath.transaction.amountMinor, 20000);
+
+      const fromTextOnly = processIncomingShareIntent(db, {
+        type: "text",
+        files: [],
+        text: "1796373082 - 45.00 To Metro on Google Pay",
+        webUrl: null,
+        meta: null,
+      });
+      assert.equal(fromTextOnly.kind, "created");
+      if (fromTextOnly.kind !== "created") return;
+      assert.equal(fromTextOnly.transaction.recipientDisplayName, "Metro");
+    } finally {
+      close();
+    }
+  });
+
+  it("processes multi-file shares via processIncomingShareIntentBatch", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const outcomes = processIncomingShareIntentBatch(db, {
+        type: "media",
+        files: [
+          {
+            fileName: "1796369482 - 10.00 To Store A on Google Pay.png",
+            mimeType: "image/png",
+            path: "file:///cache/a.png",
+            size: 1000,
+            width: 1080,
+            height: 2400,
+            duration: null,
+          },
+          {
+            fileName: "1796369482 - 10.00 To Store A on Google Pay (1).png",
+            mimeType: "image/png",
+            path: "file:///cache/a1.png",
+            size: 1000,
+            width: 1080,
+            height: 2400,
+            duration: null,
+          },
+          {
+            fileName: "IMG_999.png",
+            mimeType: "image/png",
+            path: "file:///cache/img999.png",
+            size: 1000,
+            width: 1080,
+            height: 2400,
+            duration: null,
+          },
+        ],
+        text: null,
+        webUrl: null,
+        meta: null,
+      });
+
+      assert.equal(outcomes.length, 3);
+      assert.equal(outcomes[0].kind, "created");
+      assert.equal(outcomes[1].kind, "duplicate");
+      assert.equal(outcomes[2].kind, "unmatched");
+      assert.equal(listTransactions(db).length, 1);
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("probeUtils", () => {
+  it("matches GPay candidates across fileName, path, meta.title, and text consistently", () => {
+    const intentWithMeta = {
+      type: "media" as const,
+      files: [
+        {
+          fileName: "shared_image.png",
+          mimeType: "image/png",
+          path: "file:///cache/shared_image.png",
+          size: 1000,
+          width: 1080,
+          height: 2400,
+          duration: null,
+        },
+      ],
+      text: null,
+      webUrl: null,
+      meta: { title: "1796369482 - 10.00 To K M STORES on Google Pay" },
+    };
+
+    const event = buildCapturedShareEvent(intentWithMeta);
+    assert.equal(event.matchesGPayPattern, true);
+    assert.equal(
+      event.candidateTitle,
+      "1796369482 - 10.00 To K M STORES on Google Pay"
+    );
+    assert.equal(
+      extractCandidateTitle(intentWithMeta),
+      "1796369482 - 10.00 To K M STORES on Google Pay"
+    );
+    assert.equal(checkGPayTitlePattern(event.candidateTitle), true);
+    assert.equal(checkGPayTitlePattern(null), false);
   });
 });

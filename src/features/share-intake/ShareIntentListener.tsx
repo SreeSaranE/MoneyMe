@@ -20,6 +20,7 @@ export function ShareIntentListener() {
   const showToast = useTransactionStore((s) => s.showToast);
 
   const lastProcessedRef = useRef<string>("");
+  const handledNotificationRef = useRef<string | null>(null);
 
   useEffect(() => {
     bootstrap();
@@ -27,14 +28,37 @@ export function ShareIntentListener() {
   }, [bootstrap]);
 
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener(
-      (response) => {
-        const route = response.notification.request.content.data?.route;
-        if (route === "/categories?tab=rules" || route === "/categorize") {
-          router.push({ pathname: "/categories", params: { tab: "rules" } });
-        }
+    const routeFromResponse = (
+      response: Notifications.NotificationResponse | null
+    ) => {
+      if (!response) {
+        return;
       }
-    );
+      const dedupeKey = `${response.notification.request.identifier}:${response.notification.date}`;
+      if (handledNotificationRef.current === dedupeKey) {
+        return;
+      }
+
+      const route = response.notification.request.content.data?.route;
+      if (route === "/categories?tab=rules" || route === "/categorize") {
+        handledNotificationRef.current = dedupeKey;
+        try {
+          Notifications.clearLastNotificationResponse();
+        } catch {
+          // Ignore if unsupported on platform.
+        }
+        router.navigate({ pathname: "/categories", params: { tab: "rules" } });
+      }
+    };
+
+    try {
+      routeFromResponse(Notifications.getLastNotificationResponse());
+    } catch {
+      // Ignore on unsupported environments.
+    }
+
+    const sub =
+      Notifications.addNotificationResponseReceivedListener(routeFromResponse);
 
     return () => {
       sub.remove();
@@ -44,8 +68,9 @@ export function ShareIntentListener() {
   useEffect(() => {
     if (error) {
       showToast("error", `Share error: ${error}`);
+      resetShareIntent();
     }
-  }, [error, showToast]);
+  }, [error, showToast, resetShareIntent]);
 
   useEffect(() => {
     if (!hasShareIntent) {
@@ -63,7 +88,7 @@ export function ShareIntentListener() {
     resetShareIntent();
 
     if (outcome.kind === "unmatched") {
-      router.push("/transaction-form?mode=fallback");
+      router.navigate("/transaction-form?mode=fallback");
     }
   }, [hasShareIntent, shareIntent, handleIncomingShare, resetShareIntent]);
 

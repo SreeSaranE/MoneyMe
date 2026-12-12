@@ -4,36 +4,40 @@ import * as Notifications from "expo-notifications";
 const CHANNEL_ID = "moneyme-uncategorized";
 const REMINDER_NOTIFICATION_ID = "moneyme-uncategorized-reminder";
 
-let isConfigured = false;
+let configurePromise: Promise<void> | null = null;
 let hasAskedPermission = false;
+let notificationGeneration = 0;
 
-export async function configureLocalNotifications(): Promise<void> {
-  if (isConfigured) {
-    return;
+export function configureLocalNotifications(): Promise<void> {
+  if (configurePromise) {
+    return configurePromise;
   }
-  isConfigured = true;
 
-  Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-      shouldShowBanner: true,
-      shouldShowList: true,
-      shouldPlaySound: false,
-      shouldSetBadge: false,
-    }),
-  });
-
-  if (Platform.OS === "android") {
+  configurePromise = (async () => {
     try {
-      await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-        name: "Uncategorized Recipients",
-        importance: Notifications.AndroidImportance.DEFAULT,
-        enableVibrate: false,
-        showBadge: true,
+      Notifications.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+        }),
       });
+
+      if (Platform.OS === "android") {
+        await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+          name: "Uncategorized Recipients",
+          importance: Notifications.AndroidImportance.DEFAULT,
+          enableVibrate: false,
+          showBadge: true,
+        });
+      }
     } catch {
-      // Ignore channel setup failures on unsupported platforms or simulators.
+      configurePromise = null;
     }
-  }
+  })();
+
+  return configurePromise;
 }
 
 async function ensureNotificationPermission(): Promise<boolean> {
@@ -79,9 +83,14 @@ export async function notifyUncategorizedRecipients(
     return;
   }
 
+  const generation = ++notificationGeneration;
   await configureLocalNotifications();
+  if (generation !== notificationGeneration) {
+    return;
+  }
+
   const granted = await ensureNotificationPermission();
-  if (!granted) {
+  if (!granted || generation !== notificationGeneration) {
     return;
   }
 
@@ -89,6 +98,9 @@ export async function notifyUncategorizedRecipients(
     await Notifications.dismissNotificationAsync(REMINDER_NOTIFICATION_ID).catch(
       () => undefined
     );
+    if (generation !== notificationGeneration) {
+      return;
+    }
 
     await Notifications.scheduleNotificationAsync({
       identifier: REMINDER_NOTIFICATION_ID,
@@ -108,6 +120,7 @@ export async function notifyUncategorizedRecipients(
 }
 
 export async function clearUncategorizedNotification(): Promise<void> {
+  notificationGeneration += 1;
   try {
     await Notifications.dismissNotificationAsync(REMINDER_NOTIFICATION_ID);
   } catch {

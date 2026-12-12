@@ -29,12 +29,20 @@ describe("normalizer utilities", () => {
     assert.equal(parseAmountToMinorUnits("1,250.50"), 125050);
     assert.equal(parseAmountToMinorUnits("1,23,456.75"), 12345675);
     assert.equal(parseAmountToMinorUnits("₹450.25"), 45025);
+    assert.equal(parseAmountToMinorUnits("Rs. 1,00,00,000"), 1000000000);
+    assert.equal(parseAmountToMinorUnits("INR 1,250"), 125000);
 
     assert.equal(parseAmountToMinorUnits("0"), null);
     assert.equal(parseAmountToMinorUnits("0.00"), null);
     assert.equal(parseAmountToMinorUnits("-10.00"), null);
     assert.equal(parseAmountToMinorUnits("10.123"), null);
     assert.equal(parseAmountToMinorUnits("abc"), null);
+    assert.equal(parseAmountToMinorUnits("1,,000"), null);
+    assert.equal(parseAmountToMinorUnits(",50"), null);
+    assert.equal(parseAmountToMinorUnits("1,2,3.45"), null);
+    assert.equal(parseAmountToMinorUnits("10,"), null);
+    assert.equal(parseAmountToMinorUnits(".50"), null);
+    assert.equal(parseAmountToMinorUnits("10."), null);
   });
 
   it("normalizes 10-digit and 13-digit epochs and rejects invalid ranges", () => {
@@ -137,10 +145,71 @@ describe("parseGPayTitle", () => {
       "IMG_20261204.jpg",
       "1796369482 - 0.00 To K M STORES on Google Pay.png",
       "123 - 10.00 To K M STORES on Google Pay.png",
+      "1796369482 - 10.00 To on Google Pay.png",
+      "1796369482 - 10.00 To .png",
+      "1796369482 - 10.00 To on Google Pay (1).png",
     ]) {
       const result = parseGPayTitle(bad);
       assert.equal(result.ok, false, `Expected failure for "${bad}"`);
     }
+  });
+
+  it("handles slashes in merchant names, SAF %2F URIs, stray percent signs, and duplicate copy suffixes", () => {
+    const msMerchant = parseGPayTitle(
+      "1796369482 - 250.00 To M/S SHARMA TRADERS on Google Pay.png"
+    );
+    assert.equal(msMerchant.ok, true);
+    if (!msMerchant.ok) return;
+    assert.equal(msMerchant.data.recipientDisplayName, "M/S SHARMA TRADERS");
+
+    const store247 = parseGPayTitle(
+      "/storage/emulated/0/Download/1796369482 - 75.00 To 24/7 STORE on Google Pay.png"
+    );
+    assert.equal(store247.ok, true);
+    if (!store247.ok) return;
+    assert.equal(store247.data.recipientDisplayName, "24/7 STORE");
+
+    const safUri = parseGPayTitle(
+      "content://com.android.externalstorage.documents/document/primary%3ADownload%2F1796369482%20-%2010.00%20To%20K%20M%20STORES%20on%20Google%20Pay.png"
+    );
+    assert.equal(safUri.ok, true);
+    if (!safUri.ok) return;
+    assert.equal(safUri.data.recipientDisplayName, "K M STORES");
+
+    const strayPercent = parseGPayTitle(
+      "1796369482%20-%2010.00%20To%20100% FRESH%20MART%20on%20Google%20Pay.png"
+    );
+    assert.equal(strayPercent.ok, true);
+    if (!strayPercent.ok) return;
+    assert.equal(strayPercent.data.recipientDisplayName, "100% FRESH MART");
+
+    const original = parseGPayTitle(
+      "1796369482 - 10.00 To K M STORES on Google Pay.png"
+    );
+    const copySuffix = parseGPayTitle(
+      "1796369482 - 10.00 To K M STORES on Google Pay (1).png"
+    );
+    assert.equal(original.ok && copySuffix.ok, true);
+    if (!original.ok || !copySuffix.ok) return;
+    assert.equal(copySuffix.data.recipientDisplayName, "K M STORES");
+    assert.equal(copySuffix.data.fingerprint, original.data.fingerprint);
+
+    const shopWithNumber = parseGPayTitle(
+      "1796369482 - 10.00 To Shop (2) on Google Pay.png"
+    );
+    assert.equal(shopWithNumber.ok, true);
+    if (!shopWithNumber.ok) return;
+    assert.equal(shopWithNumber.data.recipientDisplayName, "Shop (2)");
+  });
+
+  it("rejects adversarial whitespace inputs in linear time without backtracking", () => {
+    const start = Date.now();
+    const res = parseGPayTitle(
+      `1796369482 - 10.00 To a${" ".repeat(50000)}on Google Pay!`
+    );
+    const elapsedMs = Date.now() - start;
+    assert.equal(res.ok, true);
+    assert.ok(elapsedMs < 100, `Expected < 100ms, took ${elapsedMs}ms`);
   });
 });
 
