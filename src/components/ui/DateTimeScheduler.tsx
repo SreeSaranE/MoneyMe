@@ -6,7 +6,6 @@ import {
   type ReactNode,
 } from "react";
 import {
-  AccessibilityInfo,
   Animated,
   Pressable,
   StyleSheet,
@@ -26,6 +25,7 @@ import {
   SHORT_WEEKDAYS,
   startOfDay,
 } from "@/components/ui/calendarUtils";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
 export interface DateTimeSchedulerProps {
@@ -49,8 +49,16 @@ function SpringSelectionBg({
 }) {
   const scaleAnim = useRef(new Animated.Value(active ? 1 : 0.7)).current;
   const opacityAnim = useRef(new Animated.Value(active ? 1 : 0)).current;
+  const isInitialMountRef = useRef(true);
 
   useEffect(() => {
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      scaleAnim.setValue(active ? 1 : 0.7);
+      opacityAnim.setValue(active ? 1 : 0);
+      return;
+    }
+
     if (!active) {
       scaleAnim.setValue(0.7);
       opacityAnim.setValue(0);
@@ -112,29 +120,13 @@ export function DateTimeScheduler({
 }: DateTimeSchedulerProps) {
   const { colors, radii } = useTheme();
   const today = useMemo(() => startOfDay(new Date()), []);
-
-  const [reduceMotion, setReduceMotion] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) {
-          setReduceMotion(enabled);
-        }
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      (enabled) => setReduceMotion(enabled)
-    );
-    return () => {
-      mounted = false;
-      sub.remove();
-    };
-  }, []);
+  const reduceMotion = useReduceMotion();
 
   const [showFullCalendar, setShowFullCalendar] = useState(false);
   const [weekAnchor, setWeekAnchor] = useState(() => startOfDay(value));
+  const [calendarMonth, setCalendarMonth] = useState(
+    () => new Date(value.getFullYear(), value.getMonth(), 1)
+  );
 
   // Sync week strip when value jumps outside current week (e.g. Now).
   const valueMs = value.getTime();
@@ -145,6 +137,7 @@ export function DateTimeScheduler({
     }
     prevValueMsRef.current = valueMs;
     const d = new Date(valueMs);
+    setCalendarMonth(new Date(d.getFullYear(), d.getMonth(), 1));
     const week = getWeekDays(weekAnchor);
     const inCurrentWeek = week.some((wd) => isSameDay(wd, d));
     if (!inCurrentWeek) {
@@ -154,7 +147,7 @@ export function DateTimeScheduler({
 
   const weekDays = useMemo(() => getWeekDays(weekAnchor), [weekAnchor]);
 
-  const headerDate = showFullCalendar ? value : weekAnchor;
+  const headerDate = showFullCalendar ? calendarMonth : weekAnchor;
   const monthYearLabel = `${MONTH_NAMES[headerDate.getMonth()]} ${headerDate.getFullYear()}`;
 
   const shiftWeek = (deltaDays: number) => {
@@ -168,6 +161,7 @@ export function DateTimeScheduler({
     next.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
     onChange(next);
     setWeekAnchor(startOfDay(day));
+    setCalendarMonth(new Date(day.getFullYear(), day.getMonth(), 1));
   };
 
   return (
@@ -185,6 +179,7 @@ export function DateTimeScheduler({
             onPress={() => {
               const now = new Date();
               setWeekAnchor(startOfDay(now));
+              setCalendarMonth(new Date(now.getFullYear(), now.getMonth(), 1));
               onNow();
             }}
           />
@@ -194,7 +189,16 @@ export function DateTimeScheduler({
       {/* Month / Year Header + Week Nav */}
       <View style={styles.monthHeaderRow}>
         <Pressable
-          onPress={() => setShowFullCalendar((prev) => !prev)}
+          onPress={() => {
+            setShowFullCalendar((prev) => {
+              if (!prev) {
+                setCalendarMonth(
+                  new Date(weekAnchor.getFullYear(), weekAnchor.getMonth(), 1)
+                );
+              }
+              return !prev;
+            });
+          }}
           accessibilityRole="button"
           accessibilityLabel={
             showFullCalendar ? "Collapse to week strip" : "Expand full calendar"
@@ -266,9 +270,12 @@ export function DateTimeScheduler({
         <Calendar
           mode="single"
           selected={value}
-          defaultMonth={new Date(value.getFullYear(), value.getMonth(), 1)}
+          month={calendarMonth}
+          onMonthChange={setCalendarMonth}
+          weekStartsOn={1}
           onSelect={(d) => {
             if (!d) {
+              setShowFullCalendar(false);
               return;
             }
             handleSelectDate(d);

@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
-import { Animated, Pressable, StyleSheet, Text } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Animated, Keyboard, Pressable, StyleSheet, Text } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StatusDot, type StatusDotTone } from "@/components/ui/StatusDot";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import {
   useTransactionStore,
   type ToastTone,
@@ -23,48 +24,79 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
   const dismissToast = useTransactionStore((s) => s.dismissToast);
   const insets = useSafeAreaInsets();
   const { colors, radii } = useTheme();
+  const reduceMotion = useReduceMotion();
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
 
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(8)).current;
   const scale = useRef(new Animated.Value(0.96)).current;
 
   useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
+      setKeyboardHeight(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!toast) {
       return;
     }
 
-    opacity.setValue(0);
-    translateY.setValue(8);
-    scale.setValue(0.96);
+    let anim: Animated.CompositeAnimation | null = null;
+    if (reduceMotion) {
+      opacity.setValue(1);
+      translateY.setValue(0);
+      scale.setValue(1);
+    } else {
+      opacity.setValue(0);
+      translateY.setValue(8);
+      scale.setValue(0.96);
 
-    Animated.parallel([
-      Animated.timing(opacity, {
-        toValue: 1,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-      Animated.timing(translateY, {
-        toValue: 0,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-      Animated.timing(scale, {
-        toValue: 1,
-        duration: 180,
-        useNativeDriver: true,
-      }),
-    ]).start();
+      anim = Animated.parallel([
+        Animated.timing(opacity, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+        Animated.timing(translateY, {
+          toValue: 0,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+        Animated.timing(scale, {
+          toValue: 1,
+          duration: 180,
+          useNativeDriver: true,
+        }),
+      ]);
+      anim.start();
+    }
 
     const timer = setTimeout(() => {
       dismissToast();
     }, AUTO_DISMISS_MS);
 
-    return () => clearTimeout(timer);
-  }, [toast, dismissToast, opacity, translateY, scale]);
+    return () => {
+      clearTimeout(timer);
+      anim?.stop();
+    };
+  }, [toast, reduceMotion, dismissToast, opacity, translateY, scale]);
 
   if (!toast) {
     return null;
   }
+
+  const bottomPosition = Math.max(
+    Math.max(insets.bottom, 16) + bottomOffset,
+    keyboardHeight > 0 ? keyboardHeight + 16 : 0
+  );
 
   return (
     <Animated.View
@@ -72,7 +104,7 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
       style={[
         styles.wrapper,
         {
-          bottom: Math.max(insets.bottom, 16) + bottomOffset,
+          bottom: bottomPosition,
           opacity,
           transform: [{ translateY }, { scale }],
         },
@@ -84,7 +116,7 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
           styles.container,
           {
             backgroundColor: colors.text,
-            borderRadius: radii.pill,
+            borderRadius: radii.lg,
           },
         ]}
         accessibilityRole="alert"
@@ -92,7 +124,7 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
         <StatusDot size={7} tone={TONE_DOT_MAP[toast.tone]} />
         <Text
           style={[styles.message, { color: colors.bg }]}
-          numberOfLines={1}
+          numberOfLines={2}
         >
           {toast.message}
         </Text>

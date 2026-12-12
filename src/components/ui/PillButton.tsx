@@ -12,7 +12,6 @@ import { StatusDot } from "./StatusDot";
 
 export type PillButtonVariant =
   | "primary"
-  | "accent"
   | "secondary"
   | "card"
   | "outline"
@@ -47,7 +46,6 @@ export function PillButton({
 
   const bgMap: Record<PillButtonVariant, string> = {
     primary: colors.text,
-    accent: colors.accent,
     secondary: colors.surface,
     card: colors.surface,
     outline: "transparent",
@@ -58,7 +56,6 @@ export function PillButton({
 
   const fgMap: Record<PillButtonVariant, string> = {
     primary: colors.bg,
-    accent: colors.onAccent,
     secondary: colors.text,
     card: colors.text,
     outline: colors.text,
@@ -96,6 +93,9 @@ export function PillButton({
     <Pressable
       onPress={onPress}
       disabled={disabled}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
       style={({ pressed }) => [
         styles.base,
         sizeStyle,

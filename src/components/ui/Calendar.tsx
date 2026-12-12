@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   Pressable,
@@ -27,6 +26,7 @@ import {
   type CalendarMode,
   type DateRange,
 } from "@/components/ui/calendarUtils";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
 interface CalendarSharedProps {
@@ -70,6 +70,11 @@ export type CalendarProps =
 type NavView = "days" | "months" | "years";
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+const EMPTY_DATES: Date[] = [];
+
+function toDateKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
 
 export function Calendar(props: CalendarProps) {
   const {
@@ -97,28 +102,7 @@ export function Calendar(props: CalendarProps) {
 
   const { colors, radii } = useTheme();
   const today = useMemo(() => startOfDay(new Date()), []);
-
-  const [reduceMotion, setReduceMotion] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) {
-          setReduceMotion(enabled);
-        }
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      (enabled) => {
-        setReduceMotion(enabled);
-      }
-    );
-    return () => {
-      mounted = false;
-      sub.remove();
-    };
-  }, []);
+  const reduceMotion = useReduceMotion();
 
   const [internalMonth, setInternalMonth] = useState(() =>
     startOfDay(defaultMonth ?? controlledMonth ?? new Date())
@@ -144,7 +128,7 @@ export function Calendar(props: CalendarProps) {
     mode === "range" ? (defaultSelected as DateRange | undefined) : undefined
   );
 
-  const isSelectedControlled = selected !== undefined;
+  const isSelectedControlled = "selected" in props;
 
   const currentSingle =
     mode === "single"
@@ -152,8 +136,8 @@ export function Calendar(props: CalendarProps) {
       : undefined;
   const currentMultiple =
     mode === "multiple"
-      ? ((isSelectedControlled ? selected : internalMultiple) as Date[])
-      : [];
+      ? ((isSelectedControlled ? (selected ?? EMPTY_DATES) : internalMultiple) as Date[])
+      : EMPTY_DATES;
   const currentRange =
     mode === "range"
       ? ((isSelectedControlled ? selected : internalRange) as
@@ -224,20 +208,44 @@ export function Calendar(props: CalendarProps) {
     setNavView((prev) => (prev === "years" ? "days" : "years"));
   };
 
-  const isBooked = (date: Date) =>
-    bookedDates?.some((b) => isSameDay(b, date)) ?? false;
-
-  const isDisabled = (date: Date) => {
-    if (isBooked(date)) {
-      return true;
+  const bookedDateKeys = useMemo(() => {
+    const set = new Set<string>();
+    if (bookedDates) {
+      for (const b of bookedDates) {
+        set.add(toDateKey(b));
+      }
     }
-    return disabled?.(date) ?? false;
-  };
+    return set;
+  }, [bookedDates]);
 
-  const eventFor = (date: Date) => events?.find((e) => isSameDay(e.date, date));
+  const eventByDateKey = useMemo(() => {
+    const map = new Map<string, CalendarEvent>();
+    if (events) {
+      for (const ev of events) {
+        const key = toDateKey(ev.date);
+        if (!map.has(key)) {
+          map.set(key, ev);
+        }
+      }
+    }
+    return map;
+  }, [events]);
+
+  const multipleSelectedKeys = useMemo(() => {
+    const set = new Set<string>();
+    if (mode === "multiple") {
+      for (const d of currentMultiple) {
+        set.add(toDateKey(d));
+      }
+    }
+    return set;
+  }, [mode, currentMultiple]);
+
+  const isDisabledByKey = (date: Date, dateKey: string) =>
+    bookedDateKeys.has(dateKey) || (disabled?.(date) ?? false);
 
   const handleSelectDay = (date: Date) => {
-    if (isDisabled(date)) {
+    if (isDisabledByKey(date, toDateKey(date))) {
       return;
     }
 
@@ -287,9 +295,15 @@ export function Calendar(props: CalendarProps) {
 
   const weekdayLabels =
     weekStartsOn === 1 ? WEEKDAY_LABELS_MON : WEEKDAY_LABELS_SUN;
+  const displayedYear = displayedMonth.getFullYear();
+  const displayedMonthIndex = displayedMonth.getMonth();
   const grid = useMemo(
-    () => buildMonthGrid(displayedMonth, weekStartsOn),
-    [displayedMonth, weekStartsOn]
+    () =>
+      buildMonthGrid(
+        new Date(displayedYear, displayedMonthIndex, 1),
+        weekStartsOn
+      ),
+    [displayedYear, displayedMonthIndex, weekStartsOn]
   );
 
   const weeks = useMemo(() => {
@@ -300,11 +314,22 @@ export function Calendar(props: CalendarProps) {
     return rows;
   }, [grid]);
 
+  const normalizedRange = useMemo<DateRange | undefined>(() => {
+    if (mode !== "range" || !currentRange) {
+      return undefined;
+    }
+    const { from, to } = currentRange;
+    if (from && to && isBefore(to, from)) {
+      return { from: to, to: from };
+    }
+    return currentRange;
+  }, [mode, currentRange]);
+
   const showRangeBand =
     mode === "range" &&
-    Boolean(currentRange?.from) &&
-    Boolean(currentRange?.to) &&
-    !isSameDay(currentRange?.from, currentRange?.to);
+    Boolean(normalizedRange?.from) &&
+    Boolean(normalizedRange?.to) &&
+    !isSameDay(normalizedRange?.from, normalizedRange?.to);
 
   return (
     <View
@@ -457,11 +482,13 @@ export function Calendar(props: CalendarProps) {
                 {weeks.map((week, weekIdx) => (
                   <View key={weekIdx} style={styles.weekRow}>
                     {week.map((date) => {
+                      const dateKey = toDateKey(date);
                       const outsideMonth = !isSameMonth(date, displayedMonth);
                       const isToday = isSameDay(date, today);
-                      const isBookedDay = isBooked(date);
-                      const event = eventFor(date);
-                      const isDayDisabled = isDisabled(date);
+                      const isBookedDay = bookedDateKeys.has(dateKey);
+                      const event = eventByDateKey.get(dateKey);
+                      const isDayDisabled =
+                        isBookedDay || (disabled?.(date) ?? false);
 
                       let isSelected = false;
                       let isRangeStart = false;
@@ -471,18 +498,16 @@ export function Calendar(props: CalendarProps) {
                       if (mode === "single") {
                         isSelected = isSameDay(currentSingle, date);
                       } else if (mode === "multiple") {
-                        isSelected = currentMultiple.some((d) =>
-                          isSameDay(d, date)
-                        );
-                      } else if (mode === "range" && currentRange) {
-                        isRangeStart = isSameDay(currentRange.from, date);
-                        isRangeEnd = isSameDay(currentRange.to, date);
-                        isInRange = isWithinRange(date, currentRange);
+                        isSelected = multipleSelectedKeys.has(dateKey);
+                      } else if (mode === "range" && normalizedRange) {
+                        isRangeStart = isSameDay(normalizedRange.from, date);
+                        isRangeEnd = isSameDay(normalizedRange.to, date);
+                        isInRange = isWithinRange(date, normalizedRange);
                         isSelected = isRangeStart || isRangeEnd;
                       }
 
                       return (
-                        <View key={date.toISOString()} style={styles.dayCell}>
+                        <View key={dateKey} style={styles.dayCell}>
                           {showRangeBand &&
                           (isInRange || isRangeStart || isRangeEnd) ? (
                             <View

@@ -3,87 +3,38 @@ import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { PillButton } from "@/components/ui";
-import { parseAmountToMinorUnits } from "@/features/parser/normalizer";
+import type { TransactionDirection } from "@/features/parser/types";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
-  formatIndianInteger,
-  minorUnitsToEditableString,
-} from "@/utils/formatters";
+  NUMPAD_KEYS,
+  applyNumpadKey,
+  formatNumpadBuffer,
+  minorToNumpadBuffer,
+  parseNumpadBufferToMinor,
+} from "@/utils/numpadUtils";
 
-export const NUMPAD_KEYS = [
-  "1",
-  "2",
-  "3",
-  "4",
-  "5",
-  "6",
-  "7",
-  "8",
-  "9",
-  ".",
-  "0",
-  "⌫",
-] as const;
+export {
+  NUMPAD_KEYS,
+  applyNumpadKey,
+  formatNumpadBuffer,
+  minorToNumpadBuffer,
+  parseNumpadBufferToMinor,
+};
 
 export interface AmountNumpadModalProps {
   visible: boolean;
   initialAmountMinor: number;
+  direction?: TransactionDirection;
+  currency?: string;
   onApply: (amountMinor: number) => void;
   onClose: () => void;
-}
-
-export function minorToNumpadBuffer(amountMinor: number): string {
-  if (amountMinor <= 0) {
-    return "";
-  }
-  if (amountMinor % 100 === 0) {
-    return String(Math.trunc(amountMinor / 100));
-  }
-  return minorUnitsToEditableString(amountMinor);
-}
-
-export function parseNumpadBufferToMinor(buf: string): number | null {
-  const trimmed = buf.trim();
-  if (!trimmed || /^0+(\.0*)?$/.test(trimmed)) {
-    return 0;
-  }
-  const normalized = trimmed.endsWith(".") ? trimmed.slice(0, -1) : trimmed;
-  return parseAmountToMinorUnits(normalized);
-}
-
-export function formatNumpadBuffer(buf: string): string {
-  if (!buf) {
-    return "0";
-  }
-  const [whole, frac] = buf.split(".");
-  const grouped = formatIndianInteger(whole || "0");
-  return buf.includes(".") ? `${grouped}.${frac ?? ""}` : grouped;
-}
-
-export function applyNumpadKey(prev: string, key: string): string {
-  if (key === "⌫") {
-    return prev.slice(0, -1);
-  }
-  if (key === ".") {
-    if (prev.includes(".")) {
-      return prev;
-    }
-    return (prev || "0") + ".";
-  }
-
-  const parts = prev.split(".");
-  if (parts.length === 2 && parts[1].length >= 2) {
-    return prev;
-  }
-  if (prev.replace(".", "").length >= 8) {
-    return prev;
-  }
-  return prev === "0" ? key : prev + key;
 }
 
 export function AmountNumpadModal({
   visible,
   initialAmountMinor,
+  direction = "debit",
+  currency = "INR",
   onApply,
   onClose,
 }: AmountNumpadModalProps) {
@@ -113,6 +64,8 @@ export function AmountNumpadModal({
   const isAmountValid = (parseNumpadBufferToMinor(buf) ?? 0) > 0;
   const keyBg = colors.surface;
   const keyPressedBg = colors.borderStrong;
+  const symbol = currency === "INR" ? "₹" : `${currency} `;
+  const prefix = direction === "credit" ? `+${symbol}` : symbol;
 
   return (
     <Modal
@@ -121,12 +74,13 @@ export function AmountNumpadModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <Pressable
-        style={[styles.backdrop, { backgroundColor: colors.backdrop }]}
-        onPress={onClose}
-      >
+      <View style={styles.backdrop}>
         <Pressable
-          onPress={(e) => e.stopPropagation()}
+          style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
+          onPress={onClose}
+          accessibilityLabel="Close amount pad"
+        />
+        <View
           style={[
             styles.panel,
             {
@@ -150,8 +104,17 @@ export function AmountNumpadModal({
             <Text style={[styles.headerLabel, { color: colors.textTertiary }]}>
               Enter Amount
             </Text>
-            <Text style={[styles.display, { color: colors.text }]}>
-              ₹{formatNumpadBuffer(buf)}
+            <Text
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.55}
+              style={[
+                styles.display,
+                { color: direction === "credit" ? colors.success : colors.text },
+              ]}
+            >
+              {prefix}
+              {formatNumpadBuffer(buf)}
             </Text>
           </View>
 
@@ -193,8 +156,8 @@ export function AmountNumpadModal({
               style={styles.doneBtn}
             />
           </View>
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -221,6 +184,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 12,
     marginBottom: 10,
   },
   headerLabel: {
@@ -228,12 +192,15 @@ const styles = StyleSheet.create({
     fontSize: 11,
     textTransform: "uppercase",
     letterSpacing: 0.5,
+    flexShrink: 0,
   },
   display: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 30,
     letterSpacing: -1,
     fontVariant: ["tabular-nums"],
+    flexShrink: 1,
+    textAlign: "right",
   },
   grid: {
     flexDirection: "row",

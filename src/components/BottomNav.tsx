@@ -101,7 +101,7 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
 
       <View style={styles.addSlot}>
         <Pressable
-          onPress={() => router.push("/transaction-form")}
+          onPress={() => router.navigate("/transaction-form")}
           accessibilityRole="button"
           accessibilityLabel="Add Transaction"
           style={({ pressed }) => [

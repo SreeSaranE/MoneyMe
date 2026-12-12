@@ -39,6 +39,7 @@ export function KeyValueRow({
           styles.val,
           { color: valueColor ?? colors.text },
         ]}
+        numberOfLines={2}
       >
         {value}
       </Text>
@@ -63,10 +64,13 @@ const styles = StyleSheet.create({
   key: {
     fontFamily: FONT_FAMILY.regular,
     fontSize: 13.5,
+    flexShrink: 0,
   },
   val: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 13.5,
     fontVariant: ["tabular-nums"],
+    flexShrink: 1,
+    textAlign: "right",
   },
 });

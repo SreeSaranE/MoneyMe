@@ -22,7 +22,6 @@ export interface SegmentedControlProps<T extends string> {
   options: readonly SegmentOption<T>[];
   value: T;
   onChange: (value: T) => void;
-  inverted?: boolean;
   scrollable?: boolean;
   style?: StyleProp<ViewStyle>;
 }
@@ -31,7 +30,6 @@ export function SegmentedControl<T extends string>({
   options,
   value,
   onChange,
-  inverted: _inverted = false,
   scrollable = false,
   style,
 }: SegmentedControlProps<T>) {
@@ -43,13 +41,15 @@ export function SegmentedControl<T extends string>({
       <Pressable
         key={opt.value}
         onPress={() => onChange(opt.value)}
+        accessibilityRole="tab"
+        accessibilityLabel={opt.label}
+        accessibilityState={{ selected: active }}
         style={[
           styles.button,
           !scrollable && styles.buttonFlex,
           {
             borderRadius: 9,
             backgroundColor: active ? colors.card : "transparent",
-            borderWidth: active && isDark ? 1 : 0,
             borderColor: active && isDark ? colors.separator : "transparent",
           },
           active && !isDark && styles.activeShadow,
@@ -126,6 +126,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+    borderWidth: 1,
     paddingVertical: 7,
     paddingHorizontal: 12,
   },

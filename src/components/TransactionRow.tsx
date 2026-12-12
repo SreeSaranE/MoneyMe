@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { StatusDot } from "@/components/ui/StatusDot";
@@ -17,7 +18,7 @@ interface TransactionRowProps {
   isLast?: boolean;
 }
 
-export function TransactionRow({
+export const TransactionRow = memo(function TransactionRow({
   transaction,
   onPress,
   debitRed = false,
@@ -62,21 +63,36 @@ export function TransactionRow({
           >
             {transaction.recipientDisplayName}
           </Text>
-          <Text
-            style={[
-              typography.rowSub,
-              styles.subLine,
-              { color: colors.textSecondary },
-            ]}
-            numberOfLines={1}
-          >
-            {transaction.categoryName ?? "Uncategorized"} ·{" "}
-            {formatShortTransactionDate(transaction.occurredAt)}
-          </Text>
+          <View style={styles.subLineRow}>
+            <Text
+              style={[
+                typography.rowSub,
+                styles.categoryText,
+                { color: colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {transaction.categoryName ?? "Uncategorized"}
+            </Text>
+            <Text
+              style={[
+                typography.rowSub,
+                styles.dateText,
+                { color: colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {" · "}
+              {formatShortTransactionDate(transaction.occurredAt)}
+            </Text>
+          </View>
         </View>
       </View>
 
-      <Text style={[typography.rowAmount, { color: amountColor }]}>
+      <Text
+        style={[typography.rowAmount, styles.amountText, { color: amountColor }]}
+        numberOfLines={1}
+      >
         {formatSignedAmount(
           transaction.amountMinor,
           transaction.direction,
@@ -85,7 +101,7 @@ export function TransactionRow({
       </Text>
     </Pressable>
   );
-}
+});
 
 const styles = StyleSheet.create({
   row: {
@@ -112,7 +128,19 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  subLine: {
+  subLineRow: {
+    flexDirection: "row",
+    alignItems: "center",
     marginTop: 2,
+    minWidth: 0,
+  },
+  categoryText: {
+    flexShrink: 1,
+  },
+  dateText: {
+    flexShrink: 0,
+  },
+  amountText: {
+    flexShrink: 0,
   },
 });

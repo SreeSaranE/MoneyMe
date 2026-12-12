@@ -119,7 +119,7 @@ export const POPPINS_FONT_FAMILY = {
   bold: "Poppins_700Bold",
 } as const;
 
-export const FONT_FAMILY = INTER_FONT_FAMILY;
+export const FONT_FAMILY = POPPINS_FONT_FAMILY;
 
 export const TYPOGRAPHY: Record<
   | "heroKpi"

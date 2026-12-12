@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   FlatList,
+  Keyboard,
   Modal,
   Pressable,
   ScrollView,
@@ -8,6 +9,7 @@ import {
   Text,
   TextInput,
   View,
+  type ListRenderItemInfo,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -36,6 +38,78 @@ export interface RecipientPickerModalProps {
   onClose: () => void;
 }
 
+const EMPTY_RECIPIENTS: RecipientSummary[] = [];
+
+const RecipientRowItem = memo(function RecipientRowItem({
+  item,
+  onPick,
+}: {
+  item: RecipientSummary;
+  onPick: (recipient: RecipientSummary) => void;
+}) {
+  const { colors, radii } = useTheme();
+
+  return (
+    <Pressable
+      onPress={() => onPick(item)}
+      style={({ pressed }) => [
+        styles.row,
+        {
+          borderBottomColor: colors.separator,
+          backgroundColor: pressed ? colors.surface : "transparent",
+          borderRadius: pressed ? radii.sm : 0,
+        },
+      ]}
+    >
+      <View style={styles.rowLeft}>
+        <View
+          style={[
+            styles.avatar,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.separator,
+              borderRadius: radii.pill,
+            },
+          ]}
+        >
+          <Text style={[styles.avatarText, { color: colors.text }]}>
+            {(item.displayName[0] || "?").toUpperCase()}
+          </Text>
+        </View>
+        <View style={styles.rowText}>
+          <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
+            {item.displayName}
+          </Text>
+          <View style={styles.rowMeta}>
+            {item.categoryName ? (
+              <>
+                <StatusDot
+                  size={7}
+                  color={item.categoryColor ?? colors.success}
+                />
+                <Text
+                  style={[styles.rowMetaText, { color: colors.textSecondary }]}
+                  numberOfLines={1}
+                >
+                  {item.categoryName}
+                </Text>
+              </>
+            ) : (
+              <Text style={[styles.rowMetaText, { color: colors.textTertiary }]}>
+                Uncategorized
+              </Text>
+            )}
+          </View>
+        </View>
+      </View>
+
+      <Text style={[styles.rowCount, { color: colors.textTertiary }]}>
+        {item.transactionCount}×
+      </Text>
+    </Pressable>
+  );
+});
+
 export function RecipientPickerModal({
   visible,
   direction,
@@ -46,59 +120,99 @@ export function RecipientPickerModal({
   const { colors, radii } = useTheme();
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
+  const [keyboardInset, setKeyboardInset] = useState(0);
 
   useEffect(() => {
-    if (visible) {
-      setQuery("");
-    }
+    setQuery("");
+    setKeyboardInset(0);
   }, [visible]);
+
+  useEffect(() => {
+    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
+      setKeyboardInset(e.endCoordinates.height);
+    });
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      setKeyboardInset(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   const trimmed = query.trim();
   const lowerQuery = trimmed.toLowerCase();
   const normalizedQuery = normalizeRecipientName(trimmed);
+  const partyNoun = direction === "credit" ? "senders" : "recipients";
 
-  const frequentRecipients = useMemo(
-    () =>
-      [...recipients]
-        .sort(
-          (a, b) =>
-            b.transactionCount - a.transactionCount ||
-            b.lastSeenAt - a.lastSeenAt
-        )
-        .slice(0, 5),
-    [recipients]
-  );
+  const frequentRecipients = useMemo(() => {
+    if (!visible) {
+      return EMPTY_RECIPIENTS;
+    }
+    return [...recipients]
+      .sort(
+        (a, b) =>
+          b.transactionCount - a.transactionCount ||
+          b.lastSeenAt - a.lastSeenAt
+      )
+      .slice(0, 5);
+  }, [visible, recipients]);
 
-  const recentRecipients = useMemo(() => {
-    const sorted = [...recipients].sort(
+  const sortedRecipients = useMemo(() => {
+    if (!visible) {
+      return EMPTY_RECIPIENTS;
+    }
+    return [...recipients].sort(
       (a, b) =>
         b.lastSeenAt - a.lastSeenAt || b.transactionCount - a.transactionCount
     );
-    if (!lowerQuery) {
-      return sorted;
+  }, [visible, recipients]);
+
+  const recentRecipients = useMemo(() => {
+    if (!visible) {
+      return EMPTY_RECIPIENTS;
     }
-    return sorted.filter(
+    if (!lowerQuery) {
+      return sortedRecipients;
+    }
+    return sortedRecipients.filter(
       (r) =>
         r.displayName.toLowerCase().includes(lowerQuery) ||
         r.normalizedName.includes(lowerQuery) ||
+        (normalizedQuery.length > 0 &&
+          r.normalizedName.includes(normalizedQuery)) ||
         (r.categoryName ?? "").toLowerCase().includes(lowerQuery)
     );
-  }, [recipients, lowerQuery]);
+  }, [visible, sortedRecipients, lowerQuery, normalizedQuery]);
 
-  const hasExactMatch = useMemo(() => {
-    if (!normalizedQuery) {
-      return true;
+  const exactMatch = useMemo(() => {
+    if (!visible || !normalizedQuery) {
+      return null;
     }
-    return recipients.some((r) => r.normalizedName === normalizedQuery);
-  }, [recipients, normalizedQuery]);
+    return recipients.find((r) => r.normalizedName === normalizedQuery) ?? null;
+  }, [visible, recipients, normalizedQuery]);
 
-  const handlePickExisting = (r: RecipientSummary) => {
-    onSelect({
-      displayName: r.displayName,
-      categoryId: r.categoryId,
-      isExisting: true,
-    });
-  };
+  const hasExactMatch = !normalizedQuery || exactMatch !== null;
+
+  const handlePickExisting = useCallback(
+    (r: RecipientSummary) => {
+      onSelect({
+        displayName: r.displayName,
+        categoryId: r.categoryId,
+        isExisting: true,
+      });
+    },
+    [onSelect]
+  );
+
+  const keyExtractor = useCallback((item: RecipientSummary) => String(item.id), []);
+
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<RecipientSummary>) => (
+      <RecipientRowItem item={item} onPick={handlePickExisting} />
+    ),
+    [handlePickExisting]
+  );
 
   const handleCreateNew = () => {
     if (!trimmed) {
@@ -118,12 +232,13 @@ export function RecipientPickerModal({
       animationType="fade"
       onRequestClose={onClose}
     >
-      <Pressable
-        style={[styles.backdrop, { backgroundColor: colors.backdrop }]}
-        onPress={onClose}
-      >
+      <View style={styles.backdrop}>
         <Pressable
-          onPress={(e) => e.stopPropagation()}
+          style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
+          onPress={onClose}
+          accessibilityLabel="Close recipient picker"
+        />
+        <View
           style={[
             styles.panel,
             {
@@ -184,7 +299,15 @@ export function RecipientPickerModal({
               autoCapitalize="words"
               returnKeyType="done"
               onSubmitEditing={
-                trimmed && !hasExactMatch ? handleCreateNew : undefined
+                trimmed
+                  ? () => {
+                    if (exactMatch) {
+                      handlePickExisting(exactMatch);
+                    } else {
+                      handleCreateNew();
+                    }
+                  }
+                  : undefined
               }
               style={[styles.searchInput, { color: colors.text }]}
             />
@@ -284,91 +407,29 @@ export function RecipientPickerModal({
 
           <FlatList
             data={recentRecipients}
-            keyExtractor={(item) => String(item.id)}
+            keyExtractor={keyExtractor}
+            renderItem={renderItem}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            initialNumToRender={14}
+            maxToRenderPerBatch={12}
+            windowSize={7}
             showsVerticalScrollIndicator={false}
+            contentContainerStyle={{
+              paddingBottom: keyboardInset > 0 ? keyboardInset + 16 : 16,
+            }}
             ListEmptyComponent={
               <View style={styles.emptyBox}>
                 <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
                   {trimmed
-                    ? "No matching saved recipients. Tap above to add."
-                    : "No saved recipients yet. Type a name above to add one."}
+                    ? `No matching saved ${partyNoun}. Tap above to add.`
+                    : `No saved ${partyNoun} yet. Type a name above to add one.`}
                 </Text>
               </View>
             }
-            renderItem={({ item }) => (
-              <Pressable
-                onPress={() => handlePickExisting(item)}
-                style={({ pressed }) => [
-                  styles.row,
-                  {
-                    borderBottomColor: colors.separator,
-                    backgroundColor: pressed ? colors.surface : "transparent",
-                    borderRadius: pressed ? radii.sm : 0,
-                  },
-                ]}
-              >
-                <View style={styles.rowLeft}>
-                  <View
-                    style={[
-                      styles.avatar,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.separator,
-                        borderRadius: radii.pill,
-                      },
-                    ]}
-                  >
-                    <Text style={[styles.avatarText, { color: colors.text }]}>
-                      {(item.displayName[0] || "?").toUpperCase()}
-                    </Text>
-                  </View>
-                  <View style={styles.rowText}>
-                    <Text
-                      style={[styles.rowName, { color: colors.text }]}
-                      numberOfLines={1}
-                    >
-                      {item.displayName}
-                    </Text>
-                    <View style={styles.rowMeta}>
-                      {item.categoryName ? (
-                        <>
-                          <StatusDot
-                            size={7}
-                            color={item.categoryColor ?? colors.success}
-                          />
-                          <Text
-                            style={[
-                              styles.rowMetaText,
-                              { color: colors.textSecondary },
-                            ]}
-                            numberOfLines={1}
-                          >
-                            {item.categoryName}
-                          </Text>
-                        </>
-                      ) : (
-                        <Text
-                          style={[
-                            styles.rowMetaText,
-                            { color: colors.textTertiary },
-                          ]}
-                        >
-                          Uncategorized
-                        </Text>
-                      )}
-                    </View>
-                  </View>
-                </View>
-
-                <Text style={[styles.rowCount, { color: colors.textTertiary }]}>
-                  {item.transactionCount}×
-                </Text>
-              </Pressable>
-            )}
           />
-        </Pressable>
-      </Pressable>
+        </View>
+      </View>
     </Modal>
   );
 }
@@ -420,9 +481,11 @@ const styles = StyleSheet.create({
   },
   searchInput: {
     flex: 1,
+    height: 40,
     fontFamily: FONT_FAMILY.regular,
     fontSize: 14,
     paddingVertical: 0,
+    textAlignVertical: "center",
   },
   sectionLabel: {
     marginTop: 10,

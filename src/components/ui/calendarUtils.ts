@@ -10,12 +10,6 @@ export interface CalendarEvent {
   label?: string;
 }
 
-export interface TimeSlotOption {
-  hours: number;
-  minutes: number;
-  label: string;
-}
-
 export const MONTH_NAMES = [
   "January",
   "February",
@@ -95,12 +89,6 @@ export function buildMonthGrid(month: Date, weekStartsOn: 0 | 1): Date[] {
   });
 }
 
-const MINUTES_PER_DAY = 1440;
-
-function modMinutes(m: number): number {
-  return ((m % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
-}
-
 export function getWeekDays(anchorDate: Date): Date[] {
   const startOfWeek = startOfDay(anchorDate);
   const day = startOfWeek.getDay();
@@ -112,66 +100,4 @@ export function getWeekDays(anchorDate: Date): Date[] {
     d.setDate(startOfWeek.getDate() + i);
     return d;
   });
-}
-
-export function formatTime12h(hours24: number, minutes: number): string {
-  const period = hours24 >= 12 ? "PM" : "AM";
-  const h12 = hours24 % 12 || 12;
-  const mm = String(minutes).padStart(2, "0");
-  return `${h12}:${mm} ${period}`;
-}
-
-export function getDefaultWindowStartMinutes(date: Date): number {
-  const total = date.getHours() * 60 + date.getMinutes();
-  const roundedDown30 = Math.floor(total / 30) * 30;
-  return modMinutes(roundedDown30 - 60);
-}
-
-export function buildTimeSlots(
-  windowStartMinutes: number,
-  exactSelectedMinutes?: number
-): TimeSlotOption[] {
-  const baseStart = modMinutes(windowStartMinutes);
-  const slotMinutes = Array.from({ length: 6 }, (_, i) =>
-    modMinutes(baseStart + i * 30)
-  );
-
-  if (exactSelectedMinutes !== undefined) {
-    const target = modMinutes(exactSelectedMinutes);
-    const offsetFromStart = modMinutes(target - baseStart);
-    const alreadyPresent = slotMinutes.some((m) => m === target);
-    if (!alreadyPresent && offsetFromStart < 180) {
-      let bestIdx = 0;
-      let bestDist = Infinity;
-      for (let i = 0; i < 6; i++) {
-        const dist = Math.abs(offsetFromStart - i * 30);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestIdx = i;
-        }
-      }
-      slotMinutes[bestIdx] = target;
-    }
-  }
-
-  return slotMinutes.map((total) => {
-    const hours = Math.floor(total / 60);
-    const minutes = total % 60;
-    return {
-      hours,
-      minutes,
-      label: formatTime12h(hours, minutes),
-    };
-  });
-}
-
-export function getTimeZoneLabel(date: Date): string {
-  const offsetMin = -date.getTimezoneOffset();
-  const sign = offsetMin >= 0 ? "+" : "-";
-  const absMin = Math.abs(offsetMin);
-  const h = Math.floor(absMin / 60);
-  const m = absMin % 60;
-  const offsetStr =
-    m === 0 ? `${sign}${h}` : `${sign}${h}:${String(m).padStart(2, "0")}`;
-  return `Local (GMT${offsetStr})`;
 }

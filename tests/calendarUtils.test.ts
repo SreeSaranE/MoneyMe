@@ -4,10 +4,6 @@ import { describe, it } from "node:test";
 import {
   addMonths,
   buildMonthGrid,
-  buildTimeSlots,
-  formatTime12h,
-  getDefaultWindowStartMinutes,
-  getTimeZoneLabel,
   getWeekDays,
   isBefore,
   isSameDay,
@@ -121,39 +117,25 @@ describe("calendarUtils", () => {
     assert.equal(week[6].getDay(), 0);
     assert.equal(week[6].getDate(), 13);
     assert.equal(week[0].getHours(), 0);
+    const midWeek = getWeekDays(new Date(2026, 11, 9, 10, 0));
+    assert.equal(midWeek[0].getDate(), 7);
+    assert.equal(midWeek[6].getDate(), 13);
+
+    const monday = getWeekDays(new Date(2026, 11, 7, 23, 59));
+    assert.equal(monday[0].getDate(), 7);
+    assert.equal(monday[6].getDate(), 13);
   });
 
-  it("formatTime12h formats midnight, noon, AM, and PM", () => {
-    assert.equal(formatTime12h(0, 0), "12:00 AM");
-    assert.equal(formatTime12h(12, 0), "12:00 PM");
-    assert.equal(formatTime12h(4, 30), "4:30 AM");
-    assert.equal(formatTime12h(20, 5), "8:05 PM");
-  });
+  it("buildMonthGrid wraps across year boundaries in January and December", () => {
+    // Jan 2026 starts on Thursday -> Sunday-start leads with Sun Dec 28, 2025.
+    const janGrid = buildMonthGrid(new Date(2026, 0, 1), 0);
+    assert.equal(janGrid[0].getFullYear(), 2025);
+    assert.equal(janGrid[0].getMonth(), 11);
+    assert.equal(janGrid[0].getDate(), 28);
 
-  it("buildTimeSlots builds 6 slots, wraps midnight, and preserves exactSelectedMinutes", () => {
-    // Starts at 23:00 (1380) -> 23:00, 23:30, 00:00, 00:30, 01:00, 01:30
-    const wrapped = buildTimeSlots(23 * 60);
-    assert.equal(wrapped.length, 6);
-    assert.equal(wrapped[0].label, "11:00 PM");
-    assert.equal(wrapped[2].label, "12:00 AM");
-    assert.equal(wrapped[5].label, "1:30 AM");
-
-    // Preserve 8:29 AM (509 mins) inside window starting at 7:00 AM (420 mins)
-    const exact = buildTimeSlots(7 * 60, 8 * 60 + 29);
-    assert.equal(exact.length, 6);
-    assert.equal(
-      exact.some((s) => s.hours === 8 && s.minutes === 29 && s.label === "8:29 AM"),
-      true
-    );
-  });
-
-  it("getDefaultWindowStartMinutes and getTimeZoneLabel return deterministic values", () => {
-    // 8:29 AM -> rounded down 30m = 8:00 AM (480) -> -60m = 7:00 AM (420)
-    assert.equal(getDefaultWindowStartMinutes(new Date(2026, 11, 10, 8, 29)), 420);
-    // 0:15 AM -> rounded down = 0 -> -60m wrapped = 23:00 (1380)
-    assert.equal(getDefaultWindowStartMinutes(new Date(2026, 11, 10, 0, 15)), 1380);
-
-    const tz = getTimeZoneLabel(new Date(2026, 11, 10));
-    assert.match(tz, /^Local \(GMT[+-]\d+(:\d{2})?\)$/);
+    // Dec 2026 ends on Thursday -> Monday-start trails into Jan 2027.
+    const decGrid = buildMonthGrid(new Date(2026, 11, 1), 1);
+    assert.equal(decGrid[41].getFullYear(), 2027);
+    assert.equal(decGrid[41].getMonth(), 0);
   });
 });

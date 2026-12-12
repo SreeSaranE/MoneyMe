@@ -52,18 +52,16 @@ export function SevenDayChart({ summary }: SevenDayChartProps) {
 
         {summary.days.map((day) => {
           const hasSpend = summary.peakMinor > 0 && day.amountMinor > 0;
+          const ratio = hasSpend
+            ? Math.min(1, Math.max(0, day.amountMinor / summary.peakMinor))
+            : 0;
           const height = hasSpend
-            ? Math.max(
-                8,
-                Math.round((day.amountMinor / summary.peakMinor) * 72)
-              )
+            ? Math.max(8, Math.round(ratio * 72))
             : 4;
 
           const backgroundColor = hasSpend ? colors.accent : colors.separator;
 
-          const opacity = hasSpend
-            ? 0.4 + 0.6 * (day.amountMinor / summary.peakMinor)
-            : 0.55;
+          const opacity = hasSpend ? 0.4 + 0.6 * ratio : 0.55;
 
           return (
             <View key={day.dateKey} style={styles.barCol}>
@@ -148,7 +146,9 @@ const styles = StyleSheet.create({
     justifyContent: "flex-end",
   },
   bar: {
-    width: 24,
+    width: "58%",
+    maxWidth: 26,
+    minWidth: 12,
     borderRadius: 6,
   },
   labelsRow: {

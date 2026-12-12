@@ -9,7 +9,6 @@ import {
   useState,
 } from "react";
 import {
-  AccessibilityInfo,
   Animated,
   Modal,
   PanResponder,
@@ -21,7 +20,16 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { DateTimeScheduler, PillButton } from "@/components/ui";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { FONT_FAMILY, useTheme } from "@/theme";
+import {
+  applyClockSelection,
+  getClockwiseDeg,
+  getInitialClockDeg,
+  shortestDelta,
+  toggleAmPmMs,
+  type ClockMode,
+} from "@/utils/clockUtils";
 
 const HOUR_VALUES = [12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] as const;
 const MINUTE_VALUES = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55] as const;
@@ -37,31 +45,11 @@ const AMPM_BTN_WIDTH = 36;
 const AMPM_GAP = 2;
 const AMPM_PADDING = 3;
 
-type ClockMode = "hour" | "minute";
-
 export interface DateTimePickerModalProps {
   visible: boolean;
   initialEpochMs: number;
   onApply: (epochMs: number) => void;
   onClose: () => void;
-}
-
-function getClockwiseDeg(dx: number, dy: number): number {
-  const rad = Math.atan2(dy, dx);
-  return ((rad * 180) / Math.PI + 90 + 360) % 360;
-}
-
-function getInitialClockDeg(epochMs: number, mode: ClockMode): number {
-  const d = new Date(epochMs);
-  if (mode === "hour") {
-    const h12 = d.getHours() % 12 || 12;
-    return (h12 % 12) * 30;
-  }
-  return d.getMinutes() * 6;
-}
-
-function shortestDelta(fromDeg: number, toDeg: number): number {
-  return ((((toDeg - fromDeg) % 360) + 540) % 360) - 180;
 }
 
 interface TimeReadoutHandle {
@@ -280,7 +268,7 @@ const ClockDialNumbers = memo(
               <Text
                 style={[
                   styles.clockNumText,
-                  { color: active ? "#FFFFFF" : colors.text },
+                  { color: active ? colors.onAccent : colors.text },
                 ]}
               >
                 {label}
@@ -302,6 +290,7 @@ const ClockKnobDot = memo(
     { initialVisible },
     ref
   ) {
+    const { colors } = useTheme();
     const [visible, setVisible] = useState(initialVisible);
     const visibleRef = useRef(initialVisible);
 
@@ -323,7 +312,11 @@ const ClockKnobDot = memo(
       []
     );
 
-    return visible ? <View style={styles.clockKnobDot} /> : null;
+    return visible ? (
+      <View
+        style={[styles.clockKnobDot, { backgroundColor: colors.onAccent }]}
+      />
+    ) : null;
   })
 );
 
@@ -338,7 +331,7 @@ export function DateTimePickerModal({
 
   const [draftMs, setDraftMs] = useState(initialEpochMs);
   const [clockMode, setClockMode] = useState<ClockMode>("hour");
-  const [reduceMotion, setReduceMotion] = useState(false);
+  const reduceMotion = useReduceMotion();
 
   const initialHourDeg = getInitialClockDeg(initialEpochMs, "hour");
   const initialIsPm = new Date(initialEpochMs).getHours() >= 12;
@@ -368,34 +361,11 @@ export function DateTimePickerModal({
   ).current;
 
   const prevModeRef = useRef<ClockMode>("hour");
-  const suppressEffectsRef = useRef(false);
+  const lastAppliedDegRef = useRef(initialHourDeg);
 
   draftMsRef.current = draftMs;
   clockModeRef.current = clockMode;
   reduceMotionRef.current = reduceMotion;
-
-  useEffect(() => {
-    let mounted = true;
-    AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) {
-          setReduceMotion(enabled);
-          reduceMotionRef.current = enabled;
-        }
-      })
-      .catch(() => {});
-    const sub = AccessibilityInfo.addEventListener(
-      "reduceMotionChanged",
-      (enabled) => {
-        setReduceMotion(enabled);
-        reduceMotionRef.current = enabled;
-      }
-    );
-    return () => {
-      mounted = false;
-      sub.remove();
-    };
-  }, []);
 
   const clearAutoAdvanceTimer = useCallback(() => {
     if (autoAdvanceTimerRef.current !== null) {
@@ -422,14 +392,20 @@ export function DateTimePickerModal({
         dragRafRef.current = null;
         return;
       }
+      const diff = targetDragAngleRef.current - currentAngleRef.current;
+      if (Math.abs(diff) < 0.05) {
+        currentAngleRef.current = targetDragAngleRef.current;
+        angleAnim.setValue(targetDragAngleRef.current);
+        dragRafRef.current = null;
+        return;
+      }
+
       const now = Date.now();
       const dt = Math.min(0.05, Math.max(0.001, (now - lastRafTimeRef.current) / 1000));
       lastRafTimeRef.current = now;
 
       const alpha = reduceMotionRef.current ? 1 : 1 - Math.exp(-26 * dt);
-      const nextAngle =
-        currentAngleRef.current +
-        (targetDragAngleRef.current - currentAngleRef.current) * alpha;
+      const nextAngle = currentAngleRef.current + diff * alpha;
 
       currentAngleRef.current = nextAngle;
       angleAnim.setValue(nextAngle);
@@ -439,6 +415,27 @@ export function DateTimePickerModal({
 
     dragRafRef.current = requestAnimationFrame(tick);
   }, [angleAnim]);
+
+  const syncAngleOnGrab = useCallback(() => {
+    angleAnim.stopAnimation((stoppedVal) => {
+      if (
+        isDraggingRef.current &&
+        typeof stoppedVal === "number" &&
+        Number.isFinite(stoppedVal)
+      ) {
+        currentAngleRef.current = stoppedVal;
+        const targetMod = ((targetDragAngleRef.current % 360) + 360) % 360;
+        targetDragAngleRef.current =
+          stoppedVal + shortestDelta(stoppedVal, targetMod);
+        if (dragRafRef.current === null) {
+          startDragLoop();
+        }
+      }
+    });
+  }, [angleAnim, startDragLoop]);
+
+  const syncAngleOnGrabRef = useRef(syncAngleOnGrab);
+  syncAngleOnGrabRef.current = syncAngleOnGrab;
 
   useEffect(() => {
     return () => {
@@ -481,9 +478,10 @@ export function DateTimePickerModal({
       stopDragLoop();
       isDraggingRef.current = false;
       didTouchDialRef.current = false;
-      suppressEffectsRef.current = true;
 
       const resetDate = new Date(initialEpochMs);
+      const resetHours12 = resetDate.getHours() % 12 || 12;
+      const resetMinutes = resetDate.getMinutes();
       prevModeRef.current = "hour";
 
       setDraftMs(initialEpochMs);
@@ -496,8 +494,19 @@ export function DateTimePickerModal({
         resetDate.getHours() >= 12 ? AMPM_BTN_WIDTH + AMPM_GAP : 0
       );
       const initDeg = getInitialClockDeg(initialEpochMs, "hour");
+      lastAppliedDegRef.current = initDeg;
       targetDragAngleRef.current = initDeg;
       animateHandTo(initDeg, "immediate");
+
+      timeReadoutRef.current?.setLiveTime(resetHours12, resetMinutes, false);
+      dialNumbersRef.current?.setActiveValue(resetHours12);
+      knobDotRef.current?.setVisible(false);
+    } else {
+      clearAutoAdvanceTimer();
+      stopDragLoop();
+      isDraggingRef.current = false;
+      didTouchDialRef.current = false;
+      angleAnim.stopAnimation();
     }
   }, [
     visible,
@@ -505,6 +514,7 @@ export function DateTimePickerModal({
     clearAutoAdvanceTimer,
     stopDragLoop,
     animateHandTo,
+    angleAnim,
     knobScaleAnim,
     dialOpacityAnim,
     dialScaleAnim,
@@ -521,10 +531,10 @@ export function DateTimePickerModal({
     clockMode === "hour" ? (hours12 % 12) * 30 : minutes * 6;
 
   useEffect(() => {
-    if (suppressEffectsRef.current) {
-      suppressEffectsRef.current = false;
+    if (lastAppliedDegRef.current === targetClockDeg) {
       return;
     }
+    lastAppliedDegRef.current = targetClockDeg;
     if (!isDraggingRef.current) {
       animateHandTo(targetClockDeg, "spring");
     }
@@ -575,13 +585,11 @@ export function DateTimePickerModal({
   }, [isPm, ampmAnim]);
 
   const handleToggleAmPm = (nextPm: boolean) => {
-    if (nextPm === isPm) {
+    clearAutoAdvanceTimer();
+    const nextMs = toggleAmPmMs(draftMsRef.current, nextPm);
+    if (nextMs === draftMsRef.current) {
       return;
     }
-    const next = new Date(draftMsRef.current);
-    const curHours24 = next.getHours();
-    next.setHours(nextPm ? curHours24 + 12 : curHours24 - 12);
-    const nextMs = next.getTime();
     draftMsRef.current = nextMs;
     setDraftMs(nextMs);
   };
@@ -596,38 +604,24 @@ export function DateTimePickerModal({
     const deg = getClockwiseDeg(dx, dy);
     targetDragAngleRef.current += shortestDelta(targetDragAngleRef.current, deg);
 
-    const current = new Date(draftMsRef.current);
-
-    if (clockModeRef.current === "hour") {
-      const snappedHour12 = Math.round(deg / 30) % 12 || 12;
-      const curPm = current.getHours() >= 12;
-      const nextHour24 = (snappedHour12 % 12) + (curPm ? 12 : 0);
-
-      if (nextHour24 !== current.getHours()) {
-        current.setHours(nextHour24);
-        const nextMs = current.getTime();
-        draftMsRef.current = nextMs;
-        timeReadoutRef.current?.setLiveTime(
-          snappedHour12,
-          current.getMinutes(),
-          true
-        );
-        dialNumbersRef.current?.setActiveValue(snappedHour12);
-      }
+    const res = applyClockSelection(
+      draftMsRef.current,
+      clockModeRef.current,
+      deg
+    );
+    if (!res.changed) {
       return;
     }
 
-    const snappedMinute = Math.round(deg / 6) % 60;
-    if (snappedMinute !== current.getMinutes()) {
-      current.setMinutes(snappedMinute);
-      const nextMs = current.getTime();
-      draftMsRef.current = nextMs;
-      const h12 = current.getHours() % 12 || 12;
-      timeReadoutRef.current?.setLiveTime(h12, snappedMinute, false);
-      dialNumbersRef.current?.setActiveValue(
-        snappedMinute % 5 === 0 ? snappedMinute : -1
-      );
-      knobDotRef.current?.setVisible(snappedMinute % 5 !== 0);
+    draftMsRef.current = res.nextMs;
+    timeReadoutRef.current?.setLiveTime(
+      res.hours12,
+      res.minutes,
+      clockModeRef.current === "hour"
+    );
+    dialNumbersRef.current?.setActiveValue(res.activeDialValue);
+    if (clockModeRef.current === "minute") {
+      knobDotRef.current?.setVisible(res.showMinuteSubDot);
     }
   }, []);
 
@@ -651,12 +645,13 @@ export function DateTimePickerModal({
       }
 
       if (didTouchDialRef.current) {
-        setDraftMs(draftMsRef.current);
-
         const snappedDeg = getInitialClockDeg(
           draftMsRef.current,
           clockModeRef.current
         );
+        lastAppliedDegRef.current = snappedDeg;
+        setDraftMs(draftMsRef.current);
+
         animateHandTo(snappedDeg, "spring", {
           stiffness: 320,
           damping: 24,
@@ -704,13 +699,13 @@ export function DateTimePickerModal({
           return;
         }
 
-        angleAnim.stopAnimation();
         didTouchDialRef.current = true;
         isDraggingRef.current = true;
 
         const deg = getClockwiseDeg(dx, dy);
         targetDragAngleRef.current =
           currentAngleRef.current + shortestDelta(currentAngleRef.current, deg);
+        syncAngleOnGrabRef.current();
 
         if (!reduceMotionRef.current) {
           Animated.spring(knobScaleAnim, {
@@ -734,7 +729,6 @@ export function DateTimePickerModal({
           if (Math.hypot(dx, dy) < DEAD_CENTER_RADIUS) {
             return;
           }
-          angleAnim.stopAnimation();
           didTouchDialRef.current = true;
           isDraggingRef.current = true;
 
@@ -742,6 +736,7 @@ export function DateTimePickerModal({
           targetDragAngleRef.current =
             currentAngleRef.current +
             shortestDelta(currentAngleRef.current, deg);
+          syncAngleOnGrabRef.current();
 
           if (!reduceMotionRef.current) {
             Animated.spring(knobScaleAnim, {
@@ -755,6 +750,9 @@ export function DateTimePickerModal({
         }
 
         applyDragPointRef.current(x, y);
+        if (isDraggingRef.current && dragRafRef.current === null) {
+          startDragLoop();
+        }
       },
       onPanResponderRelease: () => {
         finishGestureRef.current(true);
@@ -833,8 +831,18 @@ export function DateTimePickerModal({
 
           <DateTimeScheduler
             value={draftDate}
-            onChange={(next) => setDraftMs(next.getTime())}
-            onNow={() => setDraftMs(Date.now())}
+            onChange={(next) => {
+              clearAutoAdvanceTimer();
+              const nextMs = next.getTime();
+              draftMsRef.current = nextMs;
+              setDraftMs(nextMs);
+            }}
+            onNow={() => {
+              clearAutoAdvanceTimer();
+              const nowMs = Date.now();
+              draftMsRef.current = nowMs;
+              setDraftMs(nowMs);
+            }}
             style={styles.schedulerWrap}
           >
             <View>
@@ -1102,7 +1110,6 @@ const styles = StyleSheet.create({
     width: 4,
     height: 4,
     borderRadius: 2,
-    backgroundColor: "#FFFFFF",
   },
   clockCenter: {
     position: "absolute",
