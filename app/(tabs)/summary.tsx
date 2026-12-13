@@ -22,9 +22,15 @@ import {
   computeMonthlySummary,
   getAvailableMonths,
 } from "@/features/analytics/summaryService";
+import type { TransactionDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatCompactInr, formatMinorCurrency } from "@/utils/formatters";
+
+const BREAKDOWN_OPTIONS: readonly SegmentOption<TransactionDirection>[] = [
+  { value: "debit", label: "Spending" },
+  { value: "credit", label: "Income" },
+];
 
 export default function SummaryScreen() {
   const { colors, isDark, radii, spacing, typography } = useTheme();
@@ -55,6 +61,8 @@ export default function SummaryScreen() {
   const [selectedKey, setSelectedKey] = useState<string>(
     () => months[0]?.key ?? ""
   );
+  const [breakdownDirection, setBreakdownDirection] =
+    useState<TransactionDirection>("debit");
 
   useEffect(() => {
     if (months.length > 0 && !months.some((m) => m.key === selectedKey)) {
@@ -76,6 +84,11 @@ export default function SummaryScreen() {
     () => computeMonthlySummary(transactions, activeMonth),
     [transactions, activeMonth]
   );
+
+  const isIncomeBreakdown = breakdownDirection === "credit";
+  const activeBreakdown = isIncomeBreakdown
+    ? summary.incomeCategoryBreakdown
+    : summary.categoryBreakdown;
 
   return (
     <SafeAreaView
@@ -214,12 +227,21 @@ export default function SummaryScreen() {
           />
         </SurfaceCard>
 
-        <SectionLabel>Spending by Category</SectionLabel>
+        <SectionLabel>
+          {isIncomeBreakdown ? "Income by Category" : "Spending by Category"}
+        </SectionLabel>
 
-        {summary.categoryBreakdown.length === 0 ? (
+        <SegmentedControl
+          options={BREAKDOWN_OPTIONS}
+          value={breakdownDirection}
+          onChange={setBreakdownDirection}
+          style={styles.breakdownSegment}
+        />
+
+        {activeBreakdown.length === 0 ? (
           <SurfaceCard style={styles.emptyCard}>
             <Text style={[typography.rowTitle, { color: colors.text }]}>
-              No spending recorded
+              {isIncomeBreakdown ? "No income recorded" : "No spending recorded"}
             </Text>
             <Text
               style={[
@@ -228,20 +250,21 @@ export default function SummaryScreen() {
                 { color: colors.textSecondary },
               ]}
             >
-              No outgoing transactions found for {summary.month.label}.
+              No {isIncomeBreakdown ? "incoming" : "outgoing"} transactions found
+              for {summary.month.label}.
             </Text>
           </SurfaceCard>
         ) : (
           <SurfaceCard>
-            {summary.categoryBreakdown.map((item, idx) => {
+            {activeBreakdown.map((item, idx) => {
               const isUncat = item.categoryId === null;
               const barColor = isUncat ? colors.warning : item.categoryColor;
               const isFirst = idx === 0;
-              const isLast = idx === summary.categoryBreakdown.length - 1;
+              const isLast = idx === activeBreakdown.length - 1;
 
               return (
                 <View
-                  key={item.categoryId ?? "uncategorized"}
+                  key={`${breakdownDirection}-${item.categoryId ?? "uncategorized"}`}
                   style={[
                     styles.breakdownRow,
                     idx > 0 && {
@@ -282,7 +305,7 @@ export default function SummaryScreen() {
                     <Text
                       style={[
                         styles.categoryAmount,
-                        { color: colors.text },
+                        { color: isIncomeBreakdown ? colors.success : colors.text },
                       ]}
                     >
                       {formatMinorCurrency(item.amountMinor)}{" "}
@@ -373,6 +396,9 @@ const styles = StyleSheet.create({
   },
   bentoCaption: {
     marginTop: 2,
+  },
+  breakdownSegment: {
+    marginBottom: 12,
   },
   emptyCard: {
     alignItems: "center",

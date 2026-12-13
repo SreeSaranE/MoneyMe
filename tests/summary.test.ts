@@ -122,6 +122,14 @@ describe("monthly and category spending summaries", () => {
       assert.equal(summary.categoryBreakdown[2].categoryName, "Uncategorized");
       assert.equal(summary.categoryBreakdown[2].categoryIcon, null);
       assert.equal(summary.categoryBreakdown[2].percentage, 10);
+
+      assert.equal(summary.incomeCategoryBreakdown.length, 1);
+      assert.equal(
+        summary.incomeCategoryBreakdown[0].categoryName,
+        "Uncategorized"
+      );
+      assert.equal(summary.incomeCategoryBreakdown[0].amountMinor, 25000);
+      assert.equal(summary.incomeCategoryBreakdown[0].percentage, 100);
     } finally {
       close();
     }
@@ -321,6 +329,100 @@ describe("monthly and category spending summaries", () => {
       assert.equal(outOfRange7Day.days.length, 7);
       assert.ok(
         outOfRange7Day.days.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.dateKey))
+      );
+    } finally {
+      close();
+    }
+  });
+
+  it("computes sorted incomeCategoryBreakdown with icons, percentages, tie-breaking, and month scoping", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const salary = getCategoryByName(db, "Salary", "credit");
+      const dividend = getCategoryByName(db, "Dividend", "credit");
+      const freelance = getCategoryByName(db, "Freelance", "credit");
+      const groceries = getCategoryByName(db, "Groceries", "debit");
+      assert.ok(salary && dividend && freelance && groceries);
+
+      const dec1 = new Date(2026, 11, 1, 9, 0, 0).getTime();
+      const dec5 = new Date(2026, 11, 5, 11, 0, 0).getTime();
+      const dec10 = new Date(2026, 11, 10, 15, 0, 0).getTime();
+      const nov25 = new Date(2026, 10, 25, 12, 0, 0).getTime();
+
+      recordTransaction(db, {
+        amountMinor: 50000,
+        direction: "credit",
+        recipientDisplayName: "Acme Corp",
+        occurredAt: dec1,
+        categoryIdOverride: salary.id,
+      });
+      // Dividend: 2 transactions totaling 20000 vs Freelance: 1 transaction totaling 20000 -> Dividend wins tie by count.
+      recordTransaction(db, {
+        amountMinor: 12000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: dec5,
+        categoryIdOverride: dividend.id,
+      });
+      recordTransaction(db, {
+        amountMinor: 8000,
+        direction: "credit",
+        recipientDisplayName: "HDFC AMC",
+        occurredAt: dec5 + 1000,
+        categoryIdOverride: dividend.id,
+      });
+      recordTransaction(db, {
+        amountMinor: 20000,
+        direction: "credit",
+        recipientDisplayName: "Design Client",
+        occurredAt: dec5 + 2000,
+        categoryIdOverride: freelance.id,
+      });
+      recordTransaction(db, {
+        amountMinor: 10000,
+        direction: "credit",
+        recipientDisplayName: "Cashback",
+        occurredAt: dec10,
+      });
+      // Debit transaction should stay isolated in categoryBreakdown.
+      recordTransaction(db, {
+        amountMinor: 4000,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: dec10 + 1000,
+        categoryIdOverride: groceries.id,
+      });
+      // Previous month credit must be excluded from Dec 2026.
+      recordTransaction(db, {
+        amountMinor: 90000,
+        direction: "credit",
+        recipientDisplayName: "Acme Corp",
+        occurredAt: nov25,
+        categoryIdOverride: salary.id,
+      });
+
+      const summary = computeMonthlySummary(listTransactions(db), {
+        year: 2026,
+        month: 11,
+      });
+
+      assert.equal(summary.totalCreditMinor, 100000);
+      assert.equal(summary.creditCount, 5);
+      assert.equal(summary.totalDebitMinor, 4000);
+      assert.equal(summary.categoryBreakdown.length, 1);
+      assert.equal(summary.categoryBreakdown[0].categoryName, "Groceries");
+
+      assert.deepEqual(
+        summary.incomeCategoryBreakdown.map((item) => item.categoryName),
+        ["Salary", "Dividend", "Freelance", "Uncategorized"]
+      );
+      assert.deepEqual(
+        summary.incomeCategoryBreakdown.map((item) => item.categoryIcon),
+        ["briefcase", "trending-up", "laptop", null]
+      );
+      assert.deepEqual(
+        summary.incomeCategoryBreakdown.map((item) => item.percentage),
+        [50, 20, 20, 10]
       );
     } finally {
       close();

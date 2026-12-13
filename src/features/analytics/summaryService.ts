@@ -59,6 +59,7 @@ export interface MonthlySummary {
   debitCount: number;
   creditCount: number;
   categoryBreakdown: CategorySpendItem[];
+  incomeCategoryBreakdown: CategorySpendItem[];
 }
 
 export interface DailySpendPoint {
@@ -139,8 +140,59 @@ export function getAvailableMonths(
     .map((entry) => entry[1]);
 }
 
+interface CategoryTotalAccumulator {
+  categoryId: number | null;
+  categoryName: string;
+  categoryColor: string;
+  categoryIcon: string | null;
+  amountMinor: number;
+  transactionCount: number;
+}
+
+function accumulateCategoryTotal(
+  totals: Map<string, CategoryTotalAccumulator>,
+  tx: TransactionWithDetails
+): void {
+  const key = tx.categoryId === null ? "uncategorized" : String(tx.categoryId);
+  const existing = totals.get(key);
+  if (existing) {
+    existing.amountMinor += tx.amountMinor;
+    existing.transactionCount += 1;
+    return;
+  }
+
+  totals.set(key, {
+    categoryId: tx.categoryId,
+    categoryName: tx.categoryName ?? "Uncategorized",
+    categoryColor: tx.categoryColor ?? "#D97706",
+    categoryIcon: tx.categoryIcon ?? null,
+    amountMinor: tx.amountMinor,
+    transactionCount: 1,
+  });
+}
+
+function finalizeCategoryBreakdown(
+  totals: Map<string, CategoryTotalAccumulator>,
+  totalMinor: number
+): CategorySpendItem[] {
+  return Array.from(totals.values())
+    .sort(
+      (a, b) =>
+        b.amountMinor - a.amountMinor ||
+        b.transactionCount - a.transactionCount ||
+        a.categoryName.localeCompare(b.categoryName)
+    )
+    .map((item) => ({
+      ...item,
+      percentage:
+        totalMinor > 0
+          ? Math.round((item.amountMinor / totalMinor) * 1000) / 10
+          : 0,
+    }));
+}
+
 /**
- * Computes spending/income totals and per-category breakdown for a given month.
+ * Computes spending/income totals and per-category breakdowns for a given month.
  */
 export function computeMonthlySummary(
   transactions: readonly TransactionWithDetails[],
@@ -155,17 +207,8 @@ export function computeMonthlySummary(
   let debitCount = 0;
   let creditCount = 0;
 
-  const categoryTotals = new Map<
-    string,
-    {
-      categoryId: number | null;
-      categoryName: string;
-      categoryColor: string;
-      categoryIcon: string | null;
-      amountMinor: number;
-      transactionCount: number;
-    }
-  >();
+  const debitCategoryTotals = new Map<string, CategoryTotalAccumulator>();
+  const creditCategoryTotals = new Map<string, CategoryTotalAccumulator>();
 
   for (const tx of transactions) {
     if (
@@ -179,45 +222,23 @@ export function computeMonthlySummary(
     if (tx.direction === "credit") {
       totalCreditMinor += tx.amountMinor;
       creditCount += 1;
+      accumulateCategoryTotal(creditCategoryTotals, tx);
       continue;
     }
 
     totalDebitMinor += tx.amountMinor;
     debitCount += 1;
-
-    const key = tx.categoryId === null ? "uncategorized" : String(tx.categoryId);
-    const existing = categoryTotals.get(key);
-    if (existing) {
-      existing.amountMinor += tx.amountMinor;
-      existing.transactionCount += 1;
-    } else {
-      categoryTotals.set(key, {
-        categoryId: tx.categoryId,
-        categoryName: tx.categoryName ?? "Uncategorized",
-        categoryColor: tx.categoryColor ?? "#D97706",
-        categoryIcon: tx.categoryIcon ?? null,
-        amountMinor: tx.amountMinor,
-        transactionCount: 1,
-      });
-    }
+    accumulateCategoryTotal(debitCategoryTotals, tx);
   }
 
-  const categoryBreakdown: CategorySpendItem[] = Array.from(
-    categoryTotals.values()
-  )
-    .sort(
-      (a, b) =>
-        b.amountMinor - a.amountMinor ||
-        b.transactionCount - a.transactionCount ||
-        a.categoryName.localeCompare(b.categoryName)
-    )
-    .map((item) => ({
-      ...item,
-      percentage:
-        totalDebitMinor > 0
-          ? Math.round((item.amountMinor / totalDebitMinor) * 1000) / 10
-          : 0,
-    }));
+  const categoryBreakdown = finalizeCategoryBreakdown(
+    debitCategoryTotals,
+    totalDebitMinor
+  );
+  const incomeCategoryBreakdown = finalizeCategoryBreakdown(
+    creditCategoryTotals,
+    totalCreditMinor
+  );
 
   return {
     month: bucket,
@@ -229,6 +250,7 @@ export function computeMonthlySummary(
     debitCount,
     creditCount,
     categoryBreakdown,
+    incomeCategoryBreakdown,
   };
 }
 
