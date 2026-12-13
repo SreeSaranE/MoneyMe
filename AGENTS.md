@@ -28,6 +28,15 @@ npm test
 
 ---
 
+## Phase Completion Logging
+
+After each successful phase completion (once `npm run typecheck` and `npm test` pass), append a concise entry to `docs/log.md` recording:
+- Date and phase/milestone name
+- Summary of completed changes and key files touched
+- Verification results (`typecheck` and test suite status)
+
+---
+
 ## Architecture & Module Boundaries
 
 ```text
