@@ -20,7 +20,7 @@ type TabRouteName = "index" | "transactions" | "summary" | "settings";
 
 export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
   const insets = useSafeAreaInsets();
-  const { colors, radii } = useTheme();
+  const { colors, radii, spacing } = useTheme();
 
   const activeRouteName = state.routes[state.index]?.name;
   const extraBottom = Math.max(insets.bottom - 10, 0);
@@ -60,7 +60,7 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
         style={({ pressed }) => [
           styles.tab,
           {
-            borderRadius: radii.lg,
+            borderRadius: radii.md,
             backgroundColor: pressed ? colors.surface : "transparent",
           },
         ]}
@@ -87,6 +87,7 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
         {
           backgroundColor: colors.navGlass,
           borderTopColor: colors.separator,
+          paddingHorizontal: spacing.screenX,
           paddingBottom: Math.max(insets.bottom, 10),
           minHeight: 66 + extraBottom,
         },
@@ -130,9 +131,8 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
 
 const styles = StyleSheet.create({
   container: {
-    borderTopWidth: 1,
-    paddingTop: 4,
-    paddingHorizontal: 14,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 6,
     flexDirection: "row",
     alignItems: "center",
   },

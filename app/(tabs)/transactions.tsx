@@ -138,18 +138,21 @@ export default function TransactionsScreen() {
         <View
           style={{
             backgroundColor: colors.card,
-            borderLeftWidth: 1,
-            borderRightWidth: 1,
+            borderLeftWidth: StyleSheet.hairlineWidth,
+            borderRightWidth: StyleSheet.hairlineWidth,
             borderColor: colors.separator,
             paddingHorizontal: spacing.lg,
+            ...((item.isFirstInSection || item.isLastInSection) && {
+              borderCurve: "continuous",
+            }),
             ...(item.isFirstInSection && {
-              borderTopWidth: 1,
+              borderTopWidth: StyleSheet.hairlineWidth,
               borderTopLeftRadius: radii.card,
               borderTopRightRadius: radii.card,
               paddingTop: 14,
             }),
             ...(item.isLastInSection && {
-              borderBottomWidth: 1,
+              borderBottomWidth: StyleSheet.hairlineWidth,
               borderBottomLeftRadius: radii.card,
               borderBottomRightRadius: radii.card,
               paddingBottom: 14,
@@ -229,7 +232,8 @@ export default function TransactionsScreen() {
             styles.searchBox,
             {
               backgroundColor: colors.surface,
-              borderRadius: radii.md,
+              borderRadius: radii.sm,
+              borderCurve: "continuous",
             },
           ]}
         >
@@ -346,8 +350,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   iconBtn: {
-    width: 38,
-    height: 38,
+    width: 44,
+    height: 44,
+    marginRight: -6,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -361,16 +366,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    height: 42,
+    minHeight: 44,
     paddingHorizontal: 12,
     marginTop: 4,
     marginBottom: 12,
   },
   searchInput: {
     flex: 1,
-    height: 42,
+    height: 44,
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 14,
+    fontSize: 15,
+    lineHeight: 20,
     paddingVertical: 0,
     textAlignVertical: "center",
   },

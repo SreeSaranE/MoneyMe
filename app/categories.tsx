@@ -94,18 +94,21 @@ function buildCardSliceStyle(
 ): ViewStyle {
   return {
     backgroundColor: cardColor,
-    borderLeftWidth: 1,
-    borderRightWidth: 1,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    borderRightWidth: StyleSheet.hairlineWidth,
     borderColor: separatorColor,
     paddingHorizontal: horizontalPadding,
+    ...((isFirst || isLast) && {
+      borderCurve: "continuous",
+    }),
     ...(isFirst && {
-      borderTopWidth: 1,
+      borderTopWidth: StyleSheet.hairlineWidth,
       borderTopLeftRadius: cardRadius,
       borderTopRightRadius: cardRadius,
       paddingTop: 14,
     }),
     ...(isLast && {
-      borderBottomWidth: 1,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderBottomLeftRadius: cardRadius,
       borderBottomRightRadius: cardRadius,
       paddingBottom: 14,
@@ -234,7 +237,7 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
         style={[
           styles.listRowWrapper,
           !isFirst && {
-            borderTopWidth: 1,
+            borderTopWidth: StyleSheet.hairlineWidth,
             borderTopColor: colors.separator,
           },
           isFirst && styles.firstRow,
@@ -333,7 +336,7 @@ const ManageCategoryRow = memo(function ManageCategoryRow({
           styles.listRow,
           styles.listRowWrapper,
           !isFirst && {
-            borderTopWidth: 1,
+            borderTopWidth: StyleSheet.hairlineWidth,
             borderTopColor: colors.separator,
           },
           isFirst && styles.firstRow,
@@ -972,6 +975,7 @@ const styles = StyleSheet.create({
   pendingTitle: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 15.5,
+    lineHeight: 22,
     flexShrink: 1,
   },
   pendingSub: {
@@ -979,7 +983,8 @@ const styles = StyleSheet.create({
     marginTop: 2,
     marginBottom: 12,
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
   },
   chipWrap: {
     flexDirection: "row",
@@ -987,7 +992,7 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   listRowWrapper: {
-    paddingVertical: 11,
+    paddingVertical: 12,
   },
   firstRow: {
     paddingTop: 2,
@@ -1004,7 +1009,7 @@ const styles = StyleSheet.create({
   listRowMain: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
+    gap: 12,
     flex: 1,
     minWidth: 0,
   },
@@ -1018,7 +1023,7 @@ const styles = StyleSheet.create({
   ruleDrawer: {
     marginTop: 12,
     paddingTop: 12,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     gap: 10,
   },
   catActions: {
@@ -1052,22 +1057,25 @@ const styles = StyleSheet.create({
     top: 2,
     width: 30,
     height: 30,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
   },
   sheetTitle: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 17,
+    fontSize: 18,
+    lineHeight: 24,
     marginTop: 2,
   },
   textInput: {
     width: "100%",
     height: 44,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderCurve: "continuous",
     paddingHorizontal: 12,
     fontFamily: FONT_FAMILY.regular,
     fontSize: 15,
+    lineHeight: 20,
     textAlignVertical: "center",
   },
   swatchRow: {
@@ -1084,11 +1092,13 @@ const styles = StyleSheet.create({
   sheetError: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 13,
+    lineHeight: 18,
     marginBottom: 10,
   },
   emptyHint: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 12.5,
+    fontSize: 13,
+    lineHeight: 19,
   },
   emptyActionWrap: {
     gap: 10,

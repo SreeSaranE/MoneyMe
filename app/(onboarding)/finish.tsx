@@ -77,14 +77,14 @@ export default function FinishScreen() {
 
 const styles = StyleSheet.create({
   title: {
-    fontFamily: FONT_FAMILY.semiBold,
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 28,
     lineHeight: 36,
-    letterSpacing: -0.6,
+    letterSpacing: -0.5,
   },
   accountsList: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 14,
+    fontSize: 15,
     lineHeight: 22,
     marginVertical: SPACING.xs,
   },
@@ -101,8 +101,8 @@ const styles = StyleSheet.create({
   noticeText: {
     flex: 1,
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 12.5,
-    lineHeight: 18,
+    fontSize: 13,
+    lineHeight: 19,
   },
   footerContainer: {
     gap: SPACING.sm,
@@ -111,7 +111,8 @@ const styles = StyleSheet.create({
   },
   happyNote: {
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
     textAlign: "center",
     marginTop: SPACING.xs,
   },

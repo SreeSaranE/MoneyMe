@@ -28,14 +28,14 @@ export interface ThemeColors {
 }
 
 export const LIGHT_COLORS: ThemeColors = {
-  bg: "#FAFAFA",
-  surface: "#F2F2F4",
+  bg: "#FFFFFF",
+  surface: "#F4F4F5",
   card: "#FFFFFF",
   text: "#111113",
-  textSecondary: "#63636B",
-  textTertiary: "#9696A0",
-  separator: "rgba(17, 17, 19, 0.08)",
-  borderStrong: "rgba(17, 17, 19, 0.14)",
+  textSecondary: "#6B6B73",
+  textTertiary: "#6D6D76",
+  separator: "#E4E4E7",
+  borderStrong: "#D4D4D8",
   accent: "#2563EB",
   accentSoft: "rgba(37, 99, 235, 0.10)",
   onAccent: "#FFFFFF",
@@ -47,36 +47,36 @@ export const LIGHT_COLORS: ThemeColors = {
   warning: "#D97706",
   warningSoft: "rgba(217, 119, 6, 0.12)",
   warningBorder: "rgba(217, 119, 6, 0.35)",
-  pill: "#F2F2F4",
+  pill: "#F4F4F5",
   backdrop: "rgba(17, 17, 19, 0.28)",
-  navGlass: "rgba(250, 250, 250, 0.92)",
+  navGlass: "rgba(255, 255, 255, 0.94)",
   gpayBg: "rgba(37, 99, 235, 0.10)",
   gpayText: "#2563EB",
 };
 
 export const DARK_COLORS: ThemeColors = {
-  bg: "#0A0A0D",
-  surface: "#16161A",
-  card: "#1C1C21",
-  text: "#F5F5F7",
-  textSecondary: "#9E9EA8",
-  textTertiary: "#686873",
-  separator: "rgba(255, 255, 255, 0.08)",
-  borderStrong: "rgba(255, 255, 255, 0.16)",
+  bg: "#0B0C10",
+  surface: "#18181B",
+  card: "#1F1F24",
+  text: "#F4F4F5",
+  textSecondary: "#A1A1AA",
+  textTertiary: "#8E8E93",
+  separator: "#27272A",
+  borderStrong: "#3F3F46",
   accent: "#60A5FA",
   accentSoft: "rgba(96, 165, 250, 0.14)",
-  onAccent: "#0A0A0D",
+  onAccent: "#0B0C10",
   danger: "#F87171",
   dangerSoft: "rgba(248, 113, 113, 0.14)",
-  onDanger: "#0A0A0D",
+  onDanger: "#0B0C10",
   success: "#34D399",
   successSoft: "rgba(52, 211, 153, 0.14)",
   warning: "#FBBF24",
   warningSoft: "rgba(251, 191, 36, 0.14)",
   warningBorder: "rgba(251, 191, 36, 0.35)",
-  pill: "#16161A",
+  pill: "#18181B",
   backdrop: "rgba(0, 0, 0, 0.62)",
-  navGlass: "rgba(10, 10, 13, 0.92)",
+  navGlass: "rgba(11, 12, 16, 0.94)",
   gpayBg: "rgba(96, 165, 250, 0.14)",
   gpayText: "#60A5FA",
 };
@@ -86,29 +86,21 @@ export const SPACING = {
   sm: 8,
   md: 12,
   lg: 16,
-  screenX: 20,
+  screenX: 16,
   xl: 24,
   screenBottom: 64,
 } as const;
 
 export const RADII = {
   xs: 6,
-  sm: 10,
-  md: 14,
-  lg: 14,
+  sm: 8,
+  md: 12,
+  lg: 12,
   xl: 16,
-  card: 20,
-  sheet: 28,
-  sheetLg: 28,
+  card: 12,
+  sheet: 24,
+  sheetLg: 24,
   pill: 9999,
-} as const;
-
-export const INTER_FONT_FAMILY = {
-  light: "Inter_300Light",
-  regular: "Inter_400Regular",
-  medium: "Inter_500Medium",
-  semiBold: "Inter_600SemiBold",
-  bold: "Inter_700Bold",
 } as const;
 
 export const POPPINS_FONT_FAMILY = {
@@ -126,6 +118,7 @@ export const TYPOGRAPHY: Record<
   | "heroKpiDecimals"
   | "heroTitle"
   | "heroGreeting"
+  | "headline"
   | "bentoValue"
   | "bentoTitle"
   | "bentoCaption"
@@ -134,73 +127,94 @@ export const TYPOGRAPHY: Record<
   | "rowSub"
   | "rowAmount"
   | "body"
+  | "label"
   | "caption",
   TextStyle
 > = {
   heroKpi: {
     fontFamily: FONT_FAMILY.light,
     fontSize: 48,
-    lineHeight: 54,
-    letterSpacing: -2,
+    lineHeight: 56,
+    letterSpacing: -1.8,
     fontVariant: ["tabular-nums"],
   },
   heroKpiDecimals: {
     fontFamily: FONT_FAMILY.light,
     fontSize: 26,
+    lineHeight: 34,
     fontVariant: ["tabular-nums"],
   },
   heroTitle: {
-    fontFamily: FONT_FAMILY.semiBold,
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 28,
     lineHeight: 34,
-    letterSpacing: -0.7,
+    letterSpacing: -0.5,
   },
   heroGreeting: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 24,
     lineHeight: 30,
-    letterSpacing: -0.55,
+    letterSpacing: -0.5,
+  },
+  headline: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.2,
   },
   bentoValue: {
     fontFamily: FONT_FAMILY.medium,
     fontSize: 24,
-    letterSpacing: -0.7,
+    lineHeight: 30,
+    letterSpacing: -0.6,
     fontVariant: ["tabular-nums"],
   },
   bentoTitle: {
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 12.5,
+    fontSize: 13,
+    lineHeight: 18,
   },
   bentoCaption: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 11.5,
+    fontSize: 12,
+    lineHeight: 16,
   },
   blockLabel: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 11,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12,
+    lineHeight: 16,
     textTransform: "uppercase",
-    letterSpacing: 0.65,
+    letterSpacing: 0.5,
   },
   rowTitle: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14.5,
+    fontSize: 15.5,
+    lineHeight: 22,
   },
   rowSub: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
   },
   rowAmount: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14.5,
+    fontSize: 15,
+    lineHeight: 22,
     fontVariant: ["tabular-nums"],
   },
   body: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 14,
+    fontSize: 15,
+    lineHeight: 22,
+  },
+  label: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 15,
     lineHeight: 20,
   },
   caption: {
-    fontFamily: FONT_FAMILY.medium,
-    fontSize: 12,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13,
+    lineHeight: 18,
   },
 };

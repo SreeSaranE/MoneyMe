@@ -117,6 +117,7 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
           {
             backgroundColor: colors.text,
             borderRadius: radii.lg,
+            borderCurve: "continuous",
           },
         ]}
         accessibilityRole="alert"
@@ -144,10 +145,10 @@ const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
+    gap: 8,
     maxWidth: "100%",
     paddingHorizontal: 14,
-    paddingVertical: 7,
+    paddingVertical: 9,
     shadowColor: "#000000",
     shadowOpacity: 0.16,
     shadowRadius: 10,
@@ -155,8 +156,9 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   message: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12.5,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 13,
+    lineHeight: 18,
     letterSpacing: -0.1,
     flexShrink: 1,
   },

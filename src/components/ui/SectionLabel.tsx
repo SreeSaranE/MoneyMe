@@ -21,6 +21,7 @@ export function SectionLabel({
         typography.blockLabel,
         {
           color: colors.textTertiary,
+          marginLeft: 4,
           marginTop: tight ? 4 : 18,
           marginBottom: 8,
         },

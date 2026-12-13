@@ -268,7 +268,11 @@ export default function SettingsScreen() {
         </SurfaceCard>
 
         <SectionLabel>Accounts</SectionLabel>
-        <Pressable onPress={reopenOnboarding}>
+        <Pressable
+          onPress={reopenOnboarding}
+          accessibilityRole="button"
+          style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
+        >
           <SurfaceCard style={styles.diagCard}>
             <View style={styles.diagRow}>
               <View style={styles.diagText}>
@@ -292,7 +296,11 @@ export default function SettingsScreen() {
         </Pressable>
 
         <SectionLabel>Diagnostics</SectionLabel>
-        <Pressable onPress={() => router.push("/probe")}>
+        <Pressable
+          onPress={() => router.push("/probe")}
+          accessibilityRole="button"
+          style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
+        >
           <SurfaceCard style={styles.diagCard}>
             <View style={styles.diagRow}>
               <View style={styles.diagText}>
@@ -324,7 +332,8 @@ const styles = StyleSheet.create({
   },
   versionText: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   content: {
     paddingTop: 4,
@@ -334,8 +343,8 @@ const styles = StyleSheet.create({
   },
   backupDesc: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 14,
+    lineHeight: 21,
   },
   previewBox: {
     marginTop: 4,
@@ -344,11 +353,12 @@ const styles = StyleSheet.create({
   },
   previewTitle: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
+    fontSize: 14.5,
+    lineHeight: 20,
   },
   previewMeta: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
+    fontSize: 13,
     lineHeight: 18,
   },
   diagCard: {
@@ -366,7 +376,8 @@ const styles = StyleSheet.create({
   },
   diagSub: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
     marginTop: 2,
   },
 });

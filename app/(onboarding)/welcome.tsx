@@ -47,10 +47,10 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   title: {
-    fontFamily: FONT_FAMILY.semiBold,
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 28,
     lineHeight: 36,
-    letterSpacing: -0.6,
+    letterSpacing: -0.5,
     marginTop: SPACING.xs,
   },
   spacer: {

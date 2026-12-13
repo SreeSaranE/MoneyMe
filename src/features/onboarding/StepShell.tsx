@@ -155,10 +155,10 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   title: {
-    fontFamily: FONT_FAMILY.semiBold,
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 28,
-    lineHeight: 35,
-    letterSpacing: -0.6,
+    lineHeight: 34,
+    letterSpacing: -0.5,
   },
   subtitle: {
     fontFamily: FONT_FAMILY.regular,
@@ -180,7 +180,8 @@ const styles = StyleSheet.create({
   },
   primaryLabel: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 15.5,
+    fontSize: 16,
+    lineHeight: 22,
   },
   secondary: {
     height: 44,
@@ -190,6 +191,7 @@ const styles = StyleSheet.create({
   },
   secondaryLabel: {
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 14,
+    fontSize: 15,
+    lineHeight: 20,
   },
 });

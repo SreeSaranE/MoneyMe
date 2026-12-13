@@ -26,7 +26,7 @@ export function KeyValueRow({
       style={[
         styles.row,
         showTopDivider && {
-          borderTopWidth: 1,
+          borderTopWidth: StyleSheet.hairlineWidth,
           borderTopColor: colors.separator,
         },
         isFirst && styles.firstRow,
@@ -49,6 +49,7 @@ export function KeyValueRow({
 
 const styles = StyleSheet.create({
   row: {
+    minHeight: 42,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -63,12 +64,14 @@ const styles = StyleSheet.create({
   },
   key: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 13.5,
+    fontSize: 14,
+    lineHeight: 20,
     flexShrink: 0,
   },
   val: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 13.5,
+    fontSize: 14,
+    lineHeight: 20,
     fontVariant: ["tabular-nums"],
     flexShrink: 1,
     textAlign: "right",

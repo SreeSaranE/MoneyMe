@@ -89,14 +89,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingVertical: 5,
-    paddingHorizontal: 11,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
   },
   text: {
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   value: {
     fontFamily: FONT_FAMILY.semiBold,
+    fontVariant: ["tabular-nums"],
   },
 });

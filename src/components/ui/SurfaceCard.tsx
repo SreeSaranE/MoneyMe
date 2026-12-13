@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { View, type StyleProp, type ViewStyle } from "react-native";
+import { StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 
 import { useTheme } from "@/theme";
 
@@ -16,24 +16,30 @@ export function SurfaceCard({
   attention = false,
   style,
 }: SurfaceCardProps) {
-  const { colors, radii, spacing } = useTheme();
+  const { colors, isDark, radii, spacing } = useTheme();
 
   return (
     <View
       style={[
         {
           backgroundColor: soft ? colors.surface : colors.card,
-          borderWidth: 1,
+          borderWidth: soft
+            ? 0
+            : attention
+              ? 1
+              : StyleSheet.hairlineWidth,
           borderColor: soft
             ? "transparent"
             : attention
               ? colors.warningBorder
               : colors.separator,
           borderRadius: radii.card,
+          borderCurve: "continuous",
           paddingVertical: 14,
           paddingHorizontal: spacing.lg,
           marginBottom: spacing.md,
         },
+        !soft && !isDark && styles.lightShadow,
         style,
       ]}
     >
@@ -41,3 +47,13 @@ export function SurfaceCard({
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  lightShadow: {
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+});

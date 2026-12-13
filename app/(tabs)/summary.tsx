@@ -26,7 +26,7 @@ import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatCompactInr, formatMinorCurrency } from "@/utils/formatters";
 
 export default function SummaryScreen() {
-  const { colors, radii, spacing, typography } = useTheme();
+  const { colors, isDark, radii, spacing, typography } = useTheme();
   const transactions = useTransactionStore((s) => s.transactions);
   const refresh = useTransactionStore((s) => s.refresh);
 
@@ -122,6 +122,7 @@ export default function SummaryScreen() {
           <View
             style={[
               styles.bentoTile,
+              !isDark && styles.tileShadow,
               {
                 backgroundColor: colors.card,
                 borderColor: colors.separator,
@@ -156,6 +157,7 @@ export default function SummaryScreen() {
           <View
             style={[
               styles.bentoTile,
+              !isDark && styles.tileShadow,
               {
                 backgroundColor: colors.card,
                 borderColor: colors.separator,
@@ -242,7 +244,7 @@ export default function SummaryScreen() {
                   style={[
                     styles.breakdownRow,
                     idx > 0 && {
-                      borderTopWidth: 1,
+                      borderTopWidth: StyleSheet.hairlineWidth,
                       borderTopColor: colors.separator,
                     },
                     isFirst && styles.firstBreakdownRow,
@@ -329,7 +331,8 @@ const styles = StyleSheet.create({
   },
   currencyLabel: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   content: {
     paddingTop: 4,
@@ -345,11 +348,19 @@ const styles = StyleSheet.create({
   },
   bentoTile: {
     flex: 1,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderCurve: "continuous",
     paddingVertical: 14,
     paddingHorizontal: 16,
     minHeight: 102,
     justifyContent: "space-between",
+  },
+  tileShadow: {
+    shadowColor: "#000000",
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 3,
+    elevation: 1,
   },
   bentoCaption: {
     marginTop: 2,
@@ -380,18 +391,21 @@ const styles = StyleSheet.create({
   categoryTitle: {
     flex: 1,
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 13.5,
+    fontSize: 14.5,
+    lineHeight: 20,
   },
   categoryCount: {
     fontFamily: FONT_FAMILY.regular,
   },
   categoryAmount: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 13.5,
+    fontSize: 14.5,
+    lineHeight: 20,
     fontVariant: ["tabular-nums"],
   },
   categoryPct: {
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 18,
   },
   barTrack: {
     height: 6,

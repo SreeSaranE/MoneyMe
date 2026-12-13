@@ -46,7 +46,7 @@ export const TransactionRow = memo(function TransactionRow({
       style={({ pressed }) => [
         styles.row,
         showTopDivider && {
-          borderTopWidth: 1,
+          borderTopWidth: StyleSheet.hairlineWidth,
           borderTopColor: colors.separator,
         },
         isFirst && styles.firstRow,
@@ -108,7 +108,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 11,
+    paddingVertical: 12,
     gap: 12,
   },
   firstRow: {
@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
   rowMain: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 11,
+    gap: 12,
     flex: 1,
     minWidth: 0,
   },

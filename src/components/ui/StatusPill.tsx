@@ -97,6 +97,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
 });

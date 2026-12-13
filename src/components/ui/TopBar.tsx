@@ -10,6 +10,7 @@ export interface TopBarProps {
   title?: string;
   onBack?: () => void;
   right?: ReactNode;
+  bordered?: boolean;
 }
 
 export function TopBar({
@@ -17,11 +18,23 @@ export function TopBar({
   title,
   onBack,
   right,
+  bordered,
 }: TopBarProps) {
-  const { colors, radii } = useTheme();
+  const { colors, radii, spacing, typography } = useTheme();
+  const showBorder = bordered ?? variant === "back";
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.bg }]}>
+    <View
+      style={[
+        styles.container,
+        {
+          backgroundColor: colors.bg,
+          paddingHorizontal: spacing.screenX,
+          borderBottomWidth: showBorder ? StyleSheet.hairlineWidth : 0,
+          borderBottomColor: colors.separator,
+        },
+      ]}
+    >
       {variant === "back" ? (
         <Pressable
           onPress={onBack}
@@ -40,7 +53,7 @@ export function TopBar({
         </Pressable>
       ) : variant === "title" ? (
         <Text
-          style={[styles.brandTitle, styles.titleTruncate, { color: colors.text }]}
+          style={[typography.headline, styles.titleTruncate, { color: colors.text }]}
           numberOfLines={1}
         >
           {title ?? ""}
@@ -58,7 +71,7 @@ export function TopBar({
           >
             <Text style={[styles.brandMarkText, { color: colors.bg }]}>M</Text>
           </View>
-          <Text style={[styles.brandTitle, { color: colors.text }]}>
+          <Text style={[typography.headline, { color: colors.text }]}>
             MoneyMe
           </Text>
         </View>
@@ -71,8 +84,7 @@ export function TopBar({
 
 const styles = StyleSheet.create({
   container: {
-    height: 50,
-    paddingHorizontal: 18,
+    minHeight: 52,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
@@ -84,35 +96,33 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   brandMark: {
-    width: 22,
-    height: 22,
+    width: 24,
+    height: 24,
     alignItems: "center",
     justifyContent: "center",
   },
   brandMarkText: {
     fontFamily: FONT_FAMILY.bold,
-    fontSize: 11,
+    fontSize: 12,
+    lineHeight: 16,
     letterSpacing: -0.5,
-  },
-  brandTitle: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 15,
-    letterSpacing: -0.3,
   },
   titleTruncate: {
     flexShrink: 1,
   },
   backBtn: {
-    height: 36,
+    minHeight: 44,
+    marginLeft: -4,
     paddingHorizontal: 10,
     paddingLeft: 4,
     flexDirection: "row",
     alignItems: "center",
-    gap: 4,
+    gap: 5,
   },
   backText: {
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 14,
+    fontSize: 15,
+    lineHeight: 20,
   },
   right: {
     flexDirection: "row",

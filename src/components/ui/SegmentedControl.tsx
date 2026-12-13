@@ -59,7 +59,8 @@ export function SegmentedControl<T extends string>({
           styles.button,
           !scrollable && styles.buttonFlex,
           {
-            borderRadius: 9,
+            borderRadius: 8,
+            borderCurve: "continuous",
             backgroundColor: active ? colors.card : "transparent",
             borderColor: active && isDark ? colors.separator : "transparent",
           },
@@ -90,7 +91,8 @@ export function SegmentedControl<T extends string>({
           styles.track,
           {
             backgroundColor: colors.surface,
-            borderRadius: 12,
+            borderRadius: 10,
+            borderCurve: "continuous",
           },
           style,
         ]}
@@ -119,7 +121,8 @@ export function SegmentedControl<T extends string>({
         styles.track,
         {
           backgroundColor: colors.surface,
-          borderRadius: 12,
+          borderRadius: 10,
+          borderCurve: "continuous",
         },
         style,
       ]}
@@ -143,8 +146,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
+    minHeight: 36,
     gap: 6,
-    borderWidth: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     paddingVertical: 7,
     paddingHorizontal: 12,
   },
@@ -153,12 +157,13 @@ const styles = StyleSheet.create({
   },
   activeShadow: {
     shadowColor: "#000000",
-    shadowOpacity: 0.06,
-    shadowRadius: 3,
+    shadowOpacity: 0.05,
+    shadowRadius: 2.5,
     shadowOffset: { width: 0, height: 1 },
     elevation: 1,
   },
   label: {
-    fontSize: 12,
+    fontSize: 13,
+    lineHeight: 18,
   },
 });

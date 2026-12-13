@@ -78,17 +78,21 @@ export const PillButton = memo(function PillButton({
 
   const textSize =
     size === "sm"
-      ? 12
+      ? 12.5
       : size === "lg"
-        ? 14.5
+        ? 15.5
         : variant === "dangerText"
-          ? 13.5
-          : 14;
+          ? 14
+          : 14.5;
 
-  const radius =
-    size === "lg" || size === "sm" || variant === "outline"
-      ? radii.pill
-      : radii.sm;
+  const textLineHeight =
+    size === "sm"
+      ? 17
+      : size === "lg"
+        ? 21
+        : 20;
+
+  const radius = size === "sm" ? radii.pill : radii.md;
 
   return (
     <Pressable
@@ -106,6 +110,7 @@ export const PillButton = memo(function PillButton({
             variant === "outline" ? colors.borderStrong : "transparent",
           borderWidth: variant === "outline" ? 1 : 0,
           borderRadius: radius,
+          borderCurve: "continuous",
           opacity: disabled ? 0.5 : pressed ? 0.86 : 1,
         },
         fullWidth && styles.fullWidth,
@@ -119,6 +124,7 @@ export const PillButton = memo(function PillButton({
           {
             color: fgMap[variant],
             fontSize: textSize,
+            lineHeight: textLineHeight,
           },
         ]}
         numberOfLines={1}
@@ -140,23 +146,24 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   sizeSm: {
+    minHeight: 32,
     paddingVertical: 6,
     paddingHorizontal: 12,
   },
   sizeMd: {
-    height: 38,
-    paddingHorizontal: 16,
-  },
-  sizeOutlineMd: {
-    height: 44,
-    paddingHorizontal: 18,
-  },
-  sizeDangerText: {
     height: 40,
     paddingHorizontal: 16,
   },
+  sizeOutlineMd: {
+    height: 46,
+    paddingHorizontal: 18,
+  },
+  sizeDangerText: {
+    height: 42,
+    paddingHorizontal: 16,
+  },
   sizeLg: {
-    height: 48,
+    height: 50,
     paddingHorizontal: 20,
   },
   label: {

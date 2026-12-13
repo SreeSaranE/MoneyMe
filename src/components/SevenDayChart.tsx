@@ -111,11 +111,13 @@ const styles = StyleSheet.create({
   },
   chartTitle: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 13.5,
+    fontSize: 14.5,
+    lineHeight: 20,
   },
   peakText: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
+    fontSize: 12.5,
+    lineHeight: 18,
     fontVariant: ["tabular-nums"],
   },
   plot: {
@@ -129,7 +131,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     right: 0,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
     borderStyle: "dashed",
   },
   baseline: {
@@ -137,7 +139,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    height: 1,
+    height: StyleSheet.hairlineWidth,
   },
   barCol: {
     flex: 1,
@@ -159,6 +161,7 @@ const styles = StyleSheet.create({
   dayLabel: {
     flex: 1,
     textAlign: "center",
-    fontSize: 10,
+    fontSize: 11,
+    lineHeight: 15,
   },
 });
