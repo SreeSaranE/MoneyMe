@@ -43,6 +43,7 @@ export interface CategorySpendItem {
   categoryId: number | null;
   categoryName: string;
   categoryColor: string;
+  categoryIcon: string | null;
   amountMinor: number;
   transactionCount: number;
   percentage: number; // 0-100 rounded to 1 decimal place
@@ -160,6 +161,7 @@ export function computeMonthlySummary(
       categoryId: number | null;
       categoryName: string;
       categoryColor: string;
+      categoryIcon: string | null;
       amountMinor: number;
       transactionCount: number;
     }
@@ -193,6 +195,7 @@ export function computeMonthlySummary(
         categoryId: tx.categoryId,
         categoryName: tx.categoryName ?? "Uncategorized",
         categoryColor: tx.categoryColor ?? "#D97706",
+        categoryIcon: tx.categoryIcon ?? null,
         amountMinor: tx.amountMinor,
         transactionCount: 1,
       });

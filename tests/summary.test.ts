@@ -108,13 +108,19 @@ describe("monthly and category spending summaries", () => {
       assert.equal(summary.categoryBreakdown.length, 3);
 
       assert.equal(summary.categoryBreakdown[0].categoryName, "Groceries");
+      assert.equal(
+        summary.categoryBreakdown[0].categoryIcon,
+        "shopping-basket"
+      );
       assert.equal(summary.categoryBreakdown[0].amountMinor, 6000);
       assert.equal(summary.categoryBreakdown[0].percentage, 60);
 
       assert.equal(summary.categoryBreakdown[1].categoryName, "Food & Dining");
+      assert.equal(summary.categoryBreakdown[1].categoryIcon, "utensils");
       assert.equal(summary.categoryBreakdown[1].percentage, 30);
 
       assert.equal(summary.categoryBreakdown[2].categoryName, "Uncategorized");
+      assert.equal(summary.categoryBreakdown[2].categoryIcon, null);
       assert.equal(summary.categoryBreakdown[2].percentage, 10);
     } finally {
       close();

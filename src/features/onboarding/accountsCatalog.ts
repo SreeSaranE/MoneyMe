@@ -1,8 +1,25 @@
 export type AccountGroup = "method" | "bank";
 
+export type AccountIconKey =
+  | "gpay"
+  | "phonepe"
+  | "paytm"
+  | "upi-lite"
+  | "cash"
+  | "credit-card"
+  | "debit-card"
+  | "hdfc"
+  | "sbi"
+  | "icici"
+  | "axis"
+  | "kotak"
+  | "federal"
+  | "canara";
+
 export interface AccountPreset {
   label: string;
   badge: string;
+  iconKey: AccountIconKey;
   group: AccountGroup;
   isGpayTone?: boolean;
 }
@@ -11,23 +28,23 @@ export const MAX_CUSTOM_ACCOUNT_LENGTH = 32;
 export const DEFAULT_ONBOARDING_ACCOUNTS: readonly string[] = ["GPay"];
 
 export const PAYMENT_METHOD_PRESETS: readonly AccountPreset[] = [
-  { label: "GPay", badge: "G", group: "method", isGpayTone: true },
-  { label: "PhonePe", badge: "P", group: "method" },
-  { label: "Paytm", badge: "P", group: "method" },
-  { label: "UPI Lite", badge: "U", group: "method", isGpayTone: true },
-  { label: "Cash", badge: "₹", group: "method" },
-  { label: "Credit Card", badge: "C", group: "method" },
-  { label: "Debit Card", badge: "D", group: "method" },
+  { label: "GPay", badge: "G", iconKey: "gpay", group: "method", isGpayTone: true },
+  { label: "PhonePe", badge: "P", iconKey: "phonepe", group: "method" },
+  { label: "Paytm", badge: "P", iconKey: "paytm", group: "method" },
+  { label: "UPI Lite", badge: "U", iconKey: "upi-lite", group: "method", isGpayTone: true },
+  { label: "Cash", badge: "₹", iconKey: "cash", group: "method" },
+  { label: "Credit Card", badge: "C", iconKey: "credit-card", group: "method" },
+  { label: "Debit Card", badge: "D", iconKey: "debit-card", group: "method" },
 ];
 
 export const BANK_ACCOUNT_PRESETS: readonly AccountPreset[] = [
-  { label: "HDFC Bank", badge: "H", group: "bank" },
-  { label: "SBI", badge: "S", group: "bank" },
-  { label: "ICICI Bank", badge: "I", group: "bank" },
-  { label: "Axis Bank", badge: "A", group: "bank" },
-  { label: "Kotak Bank", badge: "K", group: "bank" },
-  { label: "Federal Bank", badge: "F", group: "bank" },
-  { label: "Canara Bank", badge: "C", group: "bank" },
+  { label: "HDFC Bank", badge: "H", iconKey: "hdfc", group: "bank" },
+  { label: "SBI", badge: "S", iconKey: "sbi", group: "bank" },
+  { label: "ICICI Bank", badge: "I", iconKey: "icici", group: "bank" },
+  { label: "Axis Bank", badge: "A", iconKey: "axis", group: "bank" },
+  { label: "Kotak Bank", badge: "K", iconKey: "kotak", group: "bank" },
+  { label: "Federal Bank", badge: "F", iconKey: "federal", group: "bank" },
+  { label: "Canara Bank", badge: "C", iconKey: "canara", group: "bank" },
 ];
 
 export const ALL_ACCOUNT_PRESETS: readonly AccountPreset[] = [
@@ -62,6 +79,22 @@ export function getAccountMeta(label: string): {
     badge: (normalized[0] || "A").toUpperCase(),
     isGpayTone: false,
   };
+}
+
+export function getAccountIconKey(label: string): AccountIconKey | null {
+  const normalized = normalizeAccountLabel(label);
+  if (!normalized) {
+    return null;
+  }
+  const lower = normalized.toLowerCase();
+  const preset = PRESET_BY_LOWER.get(lower);
+  if (preset) {
+    return preset.iconKey;
+  }
+  if (lower === "card") {
+    return "debit-card";
+  }
+  return null;
 }
 
 export function sanitizeAccountList(rawList: readonly string[]): string[] {

@@ -1,7 +1,7 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { StatusDot } from "@/components/ui/StatusDot";
+import { CategoryBadge } from "@/components/ui/CategoryIcon";
 import type { TransactionWithDetails } from "@/data/db/types";
 import { useTheme } from "@/theme";
 import {
@@ -30,10 +30,6 @@ export const TransactionRow = memo(function TransactionRow({
   const isCredit = transaction.direction === "credit";
   const isUncategorized = transaction.categoryId === null;
 
-  const dotColor = isUncategorized
-    ? colors.warning
-    : (transaction.categoryColor ?? colors.textTertiary);
-
   const amountColor = isCredit
     ? colors.success
     : debitRed
@@ -55,7 +51,12 @@ export const TransactionRow = memo(function TransactionRow({
       ]}
     >
       <View style={styles.rowMain}>
-        <StatusDot size={7} color={dotColor} />
+        <CategoryBadge
+          icon={transaction.categoryIcon}
+          color={transaction.categoryColor}
+          size={32}
+          uncategorized={isUncategorized}
+        />
         <View style={styles.textCol}>
           <Text
             style={[typography.rowTitle, { color: colors.text }]}

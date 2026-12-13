@@ -380,13 +380,14 @@ describe("useTransactionStore core", () => {
       assert.equal(
         ctx.store
           .getState()
-          .addCategory({ name: "Subscriptions", color: "#38BDF8" }),
+          .addCategory({ name: "Subscriptions", color: "#38BDF8", icon: "wifi" }),
         true
       );
       assert.equal(ctx.store.getState().transactions, prevTransactions);
 
       const subs = getCategoryByName(ctx.db, "Subscriptions");
       assert.ok(subs);
+      assert.equal(subs.icon, "wifi");
 
       ctx.store.getState().addManualTransaction({
         recipientDisplayName: "StreamBox",
@@ -397,11 +398,11 @@ describe("useTransactionStore core", () => {
         rememberForRecipient: true,
       });
 
-      // Rename updates both categories list and joined transaction rows.
+      // Rename updates categories list, joined transaction rows, and learned recipients.
       assert.equal(
         ctx.store
           .getState()
-          .editCategory(subs.id, { name: "Media", color: "#A855F7" }),
+          .editCategory(subs.id, { name: "Media", color: "#A855F7", icon: "film" }),
         true
       );
       assert.equal(ctx.store.getState().transactions[0].categoryName, "Media");
@@ -409,6 +410,18 @@ describe("useTransactionStore core", () => {
         ctx.store.getState().transactions[0].categoryColor,
         "#A855F7"
       );
+      assert.equal(ctx.store.getState().transactions[0].categoryIcon, "film");
+      assert.equal(
+        ctx.store.getState().learnedRecipients[0].categoryIcon,
+        "film"
+      );
+
+      // Invalid/blank icon falls back to "tag".
+      assert.equal(
+        ctx.store.getState().editCategory(subs.id, { icon: "unknown-icon" }),
+        true
+      );
+      assert.equal(ctx.store.getState().transactions[0].categoryIcon, "tag");
 
       // Remove cascades ON DELETE SET NULL across transactions and learned rules.
       assert.equal(ctx.store.getState().removeCategory(subs.id), true);

@@ -10,14 +10,15 @@ import {
 } from "react-native";
 
 import {
+  AccountLogo,
+  CategoryBadge,
+  CategoryIcon,
   ChevronIcon,
   CloseIcon,
   PillButton,
   PlusIcon,
-  StatusDot,
 } from "@/components/ui";
 import type { CategoryRecord } from "@/data/db/types";
-import { getAccountMeta } from "@/features/onboarding/accountsCatalog";
 import type { TransactionDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -218,7 +219,6 @@ export const DetailsStep = memo(function DetailsStep({
 }: DetailsStepProps) {
   const { colors, radii, spacing } = useTheme();
   const isCredit = direction === "credit";
-  const accountMeta = getAccountMeta(account);
 
   const renderAccountRow = (label: string) => (
     <View>
@@ -236,30 +236,7 @@ export const DetailsStep = memo(function DetailsStep({
             },
           ]}
         >
-          <View
-            style={[
-              styles.partyAvatar,
-              {
-                borderRadius: radii.pill,
-                backgroundColor: accountMeta.isGpayTone
-                  ? colors.gpayBg
-                  : colors.surface,
-                borderWidth: accountMeta.isGpayTone ? 0 : 1,
-                borderColor: colors.separator,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.partyAvatarText,
-                {
-                  color: accountMeta.isGpayTone ? colors.gpayText : colors.text,
-                },
-              ]}
-            >
-              {accountMeta.badge}
-            </Text>
-          </View>
+          <AccountLogo name={account} size={26} shape="circle" />
           <Text style={[styles.partyName, { color: colors.text }]}>
             {account}
           </Text>
@@ -290,6 +267,14 @@ export const DetailsStep = memo(function DetailsStep({
                   label={src}
                   variant={active ? "primary" : "card"}
                   size="sm"
+                  leading={
+                    <AccountLogo
+                      name={src}
+                      size={18}
+                      shape="circle"
+                      selected={active}
+                    />
+                  }
                   style={
                     active
                       ? undefined
@@ -498,14 +483,11 @@ export const DetailsStep = memo(function DetailsStep({
               },
             ]}
           >
-            <StatusDot
-              size={7}
-              color={
-                selectedCategory?.color ??
-                (validCategoryId === null
-                  ? colors.warning
-                  : colors.textTertiary)
-              }
+            <CategoryBadge
+              icon={selectedCategory?.icon}
+              color={selectedCategory?.color}
+              size={22}
+              uncategorized={validCategoryId === null}
             />
             <Text
               style={[styles.detailValText, { color: colors.text }]}
@@ -560,8 +542,15 @@ export const DetailsStep = memo(function DetailsStep({
                         borderColor: colors.separator,
                       }
                 }
-                leadingDotColor={
-                  validCategoryId === null ? undefined : colors.warning
+                leading={
+                  <CategoryIcon
+                    name={null}
+                    size={14}
+                    color={
+                      validCategoryId === null ? colors.bg : colors.warning
+                    }
+                    uncategorized
+                  />
                 }
                 onPress={() => onSelectCategory(null)}
               />
@@ -582,8 +571,16 @@ export const DetailsStep = memo(function DetailsStep({
                             borderColor: colors.separator,
                           }
                     }
-                    leadingDotColor={
-                      active ? undefined : (cat.color ?? undefined)
+                    leading={
+                      <CategoryIcon
+                        name={cat.icon}
+                        size={14}
+                        color={
+                          active
+                            ? colors.bg
+                            : (cat.color ?? colors.textSecondary)
+                        }
+                      />
                     }
                     onPress={() => onSelectCategory(cat.id)}
                   />

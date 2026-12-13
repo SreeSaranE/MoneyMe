@@ -10,6 +10,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
+  CategoryBadge,
   KeyValueRow,
   SectionLabel,
   SegmentedControl,
@@ -252,23 +253,31 @@ export default function SummaryScreen() {
                   ]}
                 >
                   <View style={styles.breakdownHeader}>
-                    <Text
-                      style={[
-                        styles.categoryTitle,
-                        { color: colors.text },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {item.categoryName}{" "}
+                    <View style={styles.breakdownTitleRow}>
+                      <CategoryBadge
+                        icon={item.categoryIcon}
+                        color={item.categoryColor}
+                        size={22}
+                        uncategorized={isUncat}
+                      />
                       <Text
                         style={[
-                          styles.categoryCount,
-                          { color: colors.textTertiary },
+                          styles.categoryTitle,
+                          { color: colors.text },
                         ]}
+                        numberOfLines={1}
                       >
-                        ({item.transactionCount})
+                        {item.categoryName}{" "}
+                        <Text
+                          style={[
+                            styles.categoryCount,
+                            { color: colors.textTertiary },
+                          ]}
+                        >
+                          ({item.transactionCount})
+                        </Text>
                       </Text>
-                    </Text>
+                    </View>
 
                     <Text
                       style={[
@@ -385,11 +394,18 @@ const styles = StyleSheet.create({
   breakdownHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "baseline",
+    alignItems: "center",
     gap: 8,
   },
-  categoryTitle: {
+  breakdownTitleRow: {
     flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minWidth: 0,
+  },
+  categoryTitle: {
+    flexShrink: 1,
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14.5,
     lineHeight: 20,

@@ -1,8 +1,7 @@
 import { memo } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { PillButton, SectionLabel } from "@/components/ui";
-import { getAccountMeta } from "@/features/onboarding/accountsCatalog";
+import { AccountLogo, PillButton, SectionLabel } from "@/components/ui";
 import type { TransactionDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
@@ -54,7 +53,6 @@ export const AccountStep = memo(function AccountStep({
 
   const renderAccountChip = (src: string, onTray: boolean) => {
     const active = src === account;
-    const meta = getAccountMeta(src);
     return (
       <Pressable
         key={src}
@@ -74,34 +72,7 @@ export const AccountStep = memo(function AccountStep({
           },
         ]}
       >
-        <View
-          style={[
-            sharedStyles.tagAvatar,
-            {
-              borderRadius: radii.sm,
-              backgroundColor: active
-                ? colors.accent
-                : meta.isGpayTone
-                  ? colors.gpayBg
-                  : colors.surface,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              sharedStyles.tagAvatarText,
-              {
-                color: active
-                  ? colors.onAccent
-                  : meta.isGpayTone
-                    ? colors.gpayText
-                    : colors.text,
-              },
-            ]}
-          >
-            {meta.badge}
-          </Text>
-        </View>
+        <AccountLogo name={src} size={24} shape="rounded" selected={active} />
         <Text
           style={[
             sharedStyles.tagLabel,

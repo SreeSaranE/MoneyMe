@@ -8,7 +8,9 @@ import {
   saveSelectedAccounts,
 } from "@/data/repositories/settingsRepository";
 import {
+  ALL_ACCOUNT_PRESETS,
   addCustomAccount,
+  getAccountIconKey,
   getAccountMeta,
   parseStoredAccounts,
   serializeStoredAccounts,
@@ -81,6 +83,21 @@ describe("onboarding accounts catalog", () => {
       badge: "A",
       isGpayTone: false,
     });
+  });
+
+  it("resolves icon keys for all presets, legacy Card, and custom accounts", () => {
+    for (const preset of ALL_ACCOUNT_PRESETS) {
+      assert.equal(getAccountIconKey(preset.label), preset.iconKey);
+      assert.equal(
+        getAccountIconKey(`  ${preset.label.toLowerCase()}  `),
+        preset.iconKey
+      );
+    }
+    assert.equal(getAccountIconKey("Card"), "debit-card");
+    assert.equal(getAccountIconKey("card"), "debit-card");
+    assert.equal(getAccountIconKey("Amazon Pay"), null);
+    assert.equal(getAccountIconKey(""), null);
+    assert.equal(getAccountIconKey("   "), null);
   });
 });
 

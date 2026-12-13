@@ -41,6 +41,10 @@ import {
   forgetRecipientCategory,
   learnRecipientCategory,
 } from "@/features/categorization/categorizationService";
+import {
+  DEFAULT_CATEGORY_ICON,
+  resolveCategoryIconKey,
+} from "@/features/categorization/categoryIcons";
 import type { TransactionDirection } from "@/features/parser/types";
 import {
   processIncomingShareIntentBatch,
@@ -112,10 +116,14 @@ export interface TransactionStoreState {
   removeTransaction: (id: number) => boolean;
   assignCategoryToRecipient: (recipientId: number, categoryId: number) => boolean;
   clearLearnedRecipientCategory: (recipientId: number) => boolean;
-  addCategory: (input: { name: string; color?: string | null }) => boolean;
+  addCategory: (input: {
+    name: string;
+    color?: string | null;
+    icon?: string | null;
+  }) => boolean;
   editCategory: (
     id: number,
-    patch: { name?: string; color?: string | null }
+    patch: { name?: string; color?: string | null; icon?: string | null }
   ) => boolean;
   removeCategory: (id: number) => boolean;
   exportBackup: () => Promise<boolean>;
@@ -645,6 +653,9 @@ export function createTransactionStoreState(
         const created = createCategory(db, {
           name: trimmed,
           color: input.color ?? "#64748B",
+          icon: input.icon
+            ? resolveCategoryIconKey(input.icon)
+            : DEFAULT_CATEGORY_ICON,
         });
         set({
           categories: listCategories(db),
@@ -681,7 +692,16 @@ export function createTransactionStoreState(
           }
         }
 
-        const updated = updateCategory(db, id, patch);
+        const nextPatch =
+          patch.icon !== undefined
+            ? {
+                ...patch,
+                icon: patch.icon
+                  ? resolveCategoryIconKey(patch.icon)
+                  : DEFAULT_CATEGORY_ICON,
+              }
+            : patch;
+        const updated = updateCategory(db, id, nextPatch);
         if (!updated) {
           set({ toast: nextToast("error", "Category not found.") });
           return false;

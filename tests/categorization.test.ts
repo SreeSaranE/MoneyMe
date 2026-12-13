@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { DEFAULT_CATEGORIES } from "@/data/db/seed";
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
   getRecipientStatsSnapshot,
@@ -20,6 +21,12 @@ import {
   learnRecipientCategory,
   resolveLearnedCategoryId,
 } from "@/features/categorization/categorizationService";
+import {
+  CATEGORY_ICON_OPTIONS,
+  DEFAULT_CATEGORY_ICON,
+  isValidCategoryIconKey,
+  resolveCategoryIconKey,
+} from "@/features/categorization/categoryIcons";
 import {
   createNotificationController,
   type NotificationPlatformAdapter,
@@ -452,5 +459,27 @@ describe("notification controller concurrency", () => {
     firstSchedule.resolve(undefined);
     await notify1;
     assert.equal(activePosted, true);
+  });
+});
+
+describe("categoryIcons catalog", () => {
+  it("covers all default seed icons and resolves fallbacks safely", () => {
+    for (const seed of DEFAULT_CATEGORIES) {
+      assert.equal(
+        isValidCategoryIconKey(seed.icon),
+        true,
+        `Missing catalog icon for ${seed.name}: ${seed.icon}`
+      );
+      assert.equal(resolveCategoryIconKey(seed.icon), seed.icon);
+    }
+
+    assert.equal(CATEGORY_ICON_OPTIONS.length, 24);
+    assert.equal(resolveCategoryIconKey("  WIFI "), "wifi");
+    assert.equal(resolveCategoryIconKey("unknown-icon"), DEFAULT_CATEGORY_ICON);
+    assert.equal(resolveCategoryIconKey(""), DEFAULT_CATEGORY_ICON);
+    assert.equal(resolveCategoryIconKey(null), DEFAULT_CATEGORY_ICON);
+    assert.equal(resolveCategoryIconKey(undefined), DEFAULT_CATEGORY_ICON);
+    assert.equal(isValidCategoryIconKey("not-a-key"), false);
+    assert.equal(isValidCategoryIconKey(null), false);
   });
 });

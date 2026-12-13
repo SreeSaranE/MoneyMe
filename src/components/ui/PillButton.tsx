@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type ReactNode } from "react";
 import {
   Pressable,
   StyleSheet,
@@ -29,6 +29,7 @@ export interface PillButtonProps {
   size?: PillButtonSize;
   fullWidth?: boolean;
   disabled?: boolean;
+  leading?: ReactNode;
   leadingDotColor?: string;
   style?: StyleProp<ViewStyle>;
 }
@@ -40,6 +41,7 @@ export const PillButton = memo(function PillButton({
   size = "md",
   fullWidth = false,
   disabled = false,
+  leading,
   leadingDotColor,
   style,
 }: PillButtonProps) {
@@ -117,7 +119,7 @@ export const PillButton = memo(function PillButton({
         style,
       ]}
     >
-      {leadingDotColor ? <StatusDot size={6} color={leadingDotColor} /> : null}
+      {leading ?? (leadingDotColor ? <StatusDot size={6} color={leadingDotColor} /> : null)}
       <Text
         style={[
           styles.label,

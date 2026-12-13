@@ -15,6 +15,7 @@ import {
   Platform,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -29,6 +30,8 @@ import {
 } from "react-native-safe-area-context";
 
 import {
+  CategoryBadge,
+  CategoryIcon,
   CloseIcon,
   PillButton,
   SectionLabel,
@@ -44,6 +47,12 @@ import type {
   LearnedRecipientSummary,
   UncategorizedRecipientSummary,
 } from "@/data/repositories/recipientRepository";
+import {
+  CATEGORY_ICON_OPTIONS,
+  DEFAULT_CATEGORY_ICON,
+  resolveCategoryIconKey,
+  type CategoryIconKey,
+} from "@/features/categorization/categoryIcons";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatMinorCurrency } from "@/utils/formatters";
@@ -128,6 +137,7 @@ const CategoryAssignChip = memo(function CategoryAssignChip({
   selected?: boolean;
   onAssign: (recipientId: number, categoryId: number) => void;
 }) {
+  const { colors } = useTheme();
   const handlePress = useCallback(() => {
     onAssign(recipientId, category.id);
   }, [onAssign, recipientId, category.id]);
@@ -137,7 +147,13 @@ const CategoryAssignChip = memo(function CategoryAssignChip({
       label={category.name}
       variant={selected ? "primary" : "secondary"}
       size="sm"
-      leadingDotColor={selected ? undefined : (category.color ?? undefined)}
+      leading={
+        <CategoryIcon
+          name={category.icon}
+          size={14}
+          color={selected ? colors.bg : (category.color ?? colors.textSecondary)}
+        />
+      }
       onPress={handlePress}
     />
   );
@@ -246,7 +262,11 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
       >
         <View style={styles.listRow}>
           <View style={styles.listRowMain}>
-            <StatusDot size={7} color={rule.categoryColor ?? colors.success} />
+            <CategoryBadge
+              icon={rule.categoryIcon}
+              color={rule.categoryColor ?? colors.success}
+              size={32}
+            />
             <View style={styles.listRowLeft}>
               <Text
                 style={[typography.rowTitle, { color: colors.text }]}
@@ -344,9 +364,10 @@ const ManageCategoryRow = memo(function ManageCategoryRow({
         ]}
       >
         <View style={styles.listRowMain}>
-          <StatusDot
-            size={7}
-            color={category.color ?? colors.textTertiary}
+          <CategoryBadge
+            icon={category.icon}
+            color={category.color}
+            size={32}
           />
           <View style={styles.listRowLeft}>
             <Text
@@ -409,6 +430,9 @@ export default function CategoriesScreen() {
     useState<CategoryRecord | null>(null);
   const [nameInput, setNameInput] = useState("");
   const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0]);
+  const [selectedIcon, setSelectedIcon] = useState<CategoryIconKey>(
+    DEFAULT_CATEGORY_ICON
+  );
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [sheetKeyboardInset, setSheetKeyboardInset] = useState(0);
   const editingCategoryIdRef = useRef<number | null>(null);
@@ -462,6 +486,7 @@ export default function CategoriesScreen() {
       setEditingCategory(null);
       setNameInput("");
       setSelectedColor(COLOR_SWATCHES[0]);
+      setSelectedIcon(DEFAULT_CATEGORY_ICON);
       setSheetError(null);
     }, 220);
     return () => clearTimeout(timer);
@@ -471,6 +496,7 @@ export default function CategoriesScreen() {
     setEditingCategory(null);
     setNameInput("");
     setSelectedColor(COLOR_SWATCHES[0]);
+    setSelectedIcon(DEFAULT_CATEGORY_ICON);
     setSheetError(null);
     setSheetVisible(true);
   }, []);
@@ -479,6 +505,7 @@ export default function CategoriesScreen() {
     setEditingCategory(cat);
     setNameInput(cat.name);
     setSelectedColor(cat.color ?? COLOR_SWATCHES[9]);
+    setSelectedIcon(resolveCategoryIconKey(cat.icon));
     setSheetError(null);
     setSheetVisible(true);
   }, []);
@@ -505,8 +532,13 @@ export default function CategoriesScreen() {
       ? editCategory(editingCategory.id, {
           name: trimmed,
           color: selectedColor,
+          icon: selectedIcon,
         })
-      : addCategory({ name: trimmed, color: selectedColor });
+      : addCategory({
+          name: trimmed,
+          color: selectedColor,
+          icon: selectedIcon,
+        });
 
     if (ok) {
       closeSheet();
@@ -880,54 +912,95 @@ export default function CategoriesScreen() {
                 </Text>
               </View>
 
-              <SectionLabel tight>Name</SectionLabel>
-              <TextInput
-                value={nameInput}
-                onChangeText={(text) => {
-                  setNameInput(text);
-                  if (sheetError) {
-                    setSheetError(null);
-                  }
-                }}
-                placeholder="e.g. Subscriptions, Fuel"
-                placeholderTextColor={colors.textTertiary}
-                returnKeyType="done"
-                onSubmitEditing={handleSaveCategory}
-                style={[
-                  styles.textInput,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: sheetError ? colors.danger : colors.separator,
-                    borderRadius: radii.sm,
-                    color: colors.text,
-                  },
-                ]}
-              />
+              <ScrollView
+                style={styles.sheetScroll}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                <SectionLabel tight>Name</SectionLabel>
+                <TextInput
+                  value={nameInput}
+                  onChangeText={(text) => {
+                    setNameInput(text);
+                    if (sheetError) {
+                      setSheetError(null);
+                    }
+                  }}
+                  placeholder="e.g. Subscriptions, Fuel"
+                  placeholderTextColor={colors.textTertiary}
+                  returnKeyType="done"
+                  onSubmitEditing={handleSaveCategory}
+                  style={[
+                    styles.textInput,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: sheetError ? colors.danger : colors.separator,
+                      borderRadius: radii.sm,
+                      color: colors.text,
+                    },
+                  ]}
+                />
 
-              <SectionLabel>Color</SectionLabel>
-              <View style={styles.swatchRow}>
-                {COLOR_SWATCHES.map((hex) => {
-                  const selected = hex === selectedColor;
-                  return (
-                    <Pressable
-                      key={hex}
-                      onPress={() => setSelectedColor(hex)}
-                      accessibilityLabel={`Color ${hex}`}
-                      style={[
-                        styles.swatch,
-                        {
-                          backgroundColor: hex,
-                          borderRadius: radii.pill,
-                        },
-                        selected && {
-                          borderWidth: 2.5,
-                          borderColor: colors.text,
-                        },
-                      ]}
-                    />
-                  );
-                })}
-              </View>
+                <SectionLabel>Color</SectionLabel>
+                <View style={styles.swatchRow}>
+                  {COLOR_SWATCHES.map((hex) => {
+                    const selected = hex === selectedColor;
+                    return (
+                      <Pressable
+                        key={hex}
+                        onPress={() => setSelectedColor(hex)}
+                        accessibilityLabel={`Color ${hex}`}
+                        style={[
+                          styles.swatch,
+                          {
+                            backgroundColor: hex,
+                            borderRadius: radii.pill,
+                          },
+                          selected && {
+                            borderWidth: 2.5,
+                            borderColor: colors.text,
+                          },
+                        ]}
+                      />
+                    );
+                  })}
+                </View>
+
+                <SectionLabel tight>Icon</SectionLabel>
+                <View style={styles.iconGrid}>
+                  {CATEGORY_ICON_OPTIONS.map((opt) => {
+                    const selected = opt.key === selectedIcon;
+                    return (
+                      <Pressable
+                        key={opt.key}
+                        onPress={() => setSelectedIcon(opt.key)}
+                        accessibilityRole="button"
+                        accessibilityLabel={opt.label}
+                        accessibilityState={{ selected }}
+                        style={({ pressed }) => [
+                          styles.iconCell,
+                          {
+                            borderRadius: radii.sm,
+                            backgroundColor: selected
+                              ? selectedColor
+                              : colors.surface,
+                            borderColor: selected
+                              ? selectedColor
+                              : colors.separator,
+                            opacity: pressed ? 0.72 : 1,
+                          },
+                        ]}
+                      >
+                        <CategoryIcon
+                          name={opt.key}
+                          size={18}
+                          color={selected ? "#FFFFFF" : colors.textSecondary}
+                        />
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </ScrollView>
 
               {sheetError ? (
                 <Text style={[styles.sheetError, { color: colors.danger }]}>
@@ -1083,11 +1156,29 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: 10,
     marginTop: 2,
-    marginBottom: 18,
+    marginBottom: 14,
   },
   swatch: {
     width: 28,
     height: 28,
+  },
+  sheetScroll: {
+    maxHeight: 360,
+  },
+  iconGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginTop: 2,
+    marginBottom: 18,
+  },
+  iconCell: {
+    width: 38,
+    height: 38,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderCurve: "continuous",
+    alignItems: "center",
+    justifyContent: "center",
   },
   sheetError: {
     fontFamily: FONT_FAMILY.semiBold,

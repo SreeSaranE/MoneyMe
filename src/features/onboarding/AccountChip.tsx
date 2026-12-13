@@ -1,8 +1,8 @@
 import { memo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text } from "react-native";
 
+import { AccountLogo } from "@/components/ui";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { getAccountMeta } from "./accountsCatalog";
 
 interface AccountChipProps {
   label: string;
@@ -16,7 +16,6 @@ export const AccountChip = memo(function AccountChip({
   onPress,
 }: AccountChipProps) {
   const { colors, radii } = useTheme();
-  const meta = getAccountMeta(label);
   const fg = selected ? colors.bg : colors.text;
 
   return (
@@ -34,34 +33,7 @@ export const AccountChip = memo(function AccountChip({
         },
       ]}
     >
-      <View
-        style={[
-          styles.badge,
-          {
-            borderRadius: radii.pill,
-            backgroundColor: selected
-              ? colors.bg
-              : meta.isGpayTone
-                ? colors.gpayBg
-                : colors.card,
-          },
-        ]}
-      >
-        <Text
-          style={[
-            styles.badgeText,
-            {
-              color: selected
-                ? colors.text
-                : meta.isGpayTone
-                  ? colors.gpayText
-                  : colors.text,
-            },
-          ]}
-        >
-          {meta.badge}
-        </Text>
-      </View>
+      <AccountLogo name={label} size={24} shape="circle" selected={selected} />
       <Text style={[styles.label, { color: fg }]} numberOfLines={1}>
         {label}
       </Text>
@@ -77,16 +49,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     height: 44,
     maxWidth: "100%",
-  },
-  badge: {
-    width: 22,
-    height: 22,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  badgeText: {
-    fontFamily: FONT_FAMILY.bold,
-    fontSize: 10.5,
   },
   label: {
     fontFamily: FONT_FAMILY.semiBold,
