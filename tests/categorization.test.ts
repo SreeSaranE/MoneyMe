@@ -22,8 +22,11 @@ import {
   resolveLearnedCategoryId,
 } from "@/features/categorization/categorizationService";
 import {
+  CATEGORY_ICON_GROUPS,
   CATEGORY_ICON_OPTIONS,
   DEFAULT_CATEGORY_ICON,
+  getGroupedCategoryIcons,
+  getSuggestedCategoryIcons,
   isValidCategoryIconKey,
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
@@ -473,7 +476,13 @@ describe("categoryIcons catalog", () => {
       assert.equal(resolveCategoryIconKey(seed.icon), seed.icon);
     }
 
-    assert.equal(CATEGORY_ICON_OPTIONS.length, 24);
+    assert.equal(CATEGORY_ICON_OPTIONS.length, 51);
+    assert.equal(CATEGORY_ICON_GROUPS.length, 7);
+    const groupKeys = new Set(CATEGORY_ICON_GROUPS.map((g) => g.key));
+    for (const opt of CATEGORY_ICON_OPTIONS) {
+      assert.equal(groupKeys.has(opt.group), true);
+      assert.ok(opt.keywords.length > 0);
+    }
     assert.equal(resolveCategoryIconKey("  WIFI "), "wifi");
     assert.equal(resolveCategoryIconKey("unknown-icon"), DEFAULT_CATEGORY_ICON);
     assert.equal(resolveCategoryIconKey(""), DEFAULT_CATEGORY_ICON);
@@ -481,5 +490,30 @@ describe("categoryIcons catalog", () => {
     assert.equal(resolveCategoryIconKey(undefined), DEFAULT_CATEGORY_ICON);
     assert.equal(isValidCategoryIconKey("not-a-key"), false);
     assert.equal(isValidCategoryIconKey(null), false);
+  });
+
+  it("groups all icons and suggests relevant icons by category name", () => {
+    const grouped = getGroupedCategoryIcons();
+    assert.equal(grouped.length, CATEGORY_ICON_GROUPS.length);
+    const totalGrouped = grouped.reduce((acc, g) => acc + g.icons.length, 0);
+    assert.equal(totalGrouped, CATEGORY_ICON_OPTIONS.length);
+
+    const foodMatches = getSuggestedCategoryIcons("food");
+    assert.equal(foodMatches[0]?.key, "utensils");
+    assert.ok(foodMatches.some((o) => o.key === "pizza"));
+    assert.ok(foodMatches.some((o) => o.key === "coffee"));
+    assert.ok(foodMatches.some((o) => o.key === "shopping-basket"));
+
+    const gameMatches = getSuggestedCategoryIcons("games");
+    assert.equal(gameMatches[0]?.key, "gamepad-2");
+    assert.ok(gameMatches.some((o) => o.key === "dice-5"));
+    assert.ok(gameMatches.some((o) => o.key === "trophy"));
+    assert.ok(gameMatches.some((o) => o.key === "puzzle"));
+
+    assert.equal(getSuggestedCategoryIcons("flights")[0]?.key, "plane");
+    assert.equal(getSuggestedCategoryIcons("invest")[0]?.key, "trending-up");
+    assert.deepEqual(getSuggestedCategoryIcons(""), []);
+    assert.deepEqual(getSuggestedCategoryIcons("a"), []);
+    assert.deepEqual(getSuggestedCategoryIcons("zzzzunknown"), []);
   });
 });
