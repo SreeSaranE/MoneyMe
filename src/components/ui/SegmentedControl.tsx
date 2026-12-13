@@ -1,3 +1,4 @@
+import { useEffect, useRef, type ComponentRef } from "react";
 import {
   Pressable,
   ScrollView,
@@ -23,6 +24,7 @@ export interface SegmentedControlProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   scrollable?: boolean;
+  initialScrollPosition?: "start" | "end";
   style?: StyleProp<ViewStyle>;
 }
 
@@ -31,9 +33,18 @@ export function SegmentedControl<T extends string>({
   value,
   onChange,
   scrollable = false,
+  initialScrollPosition = "start",
   style,
 }: SegmentedControlProps<T>) {
   const { colors, isDark } = useTheme();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const didInitialScrollRef = useRef(false);
+
+  useEffect(() => {
+    if (!scrollable) {
+      didInitialScrollRef.current = false;
+    }
+  }, [scrollable]);
 
   const buttons = options.map((opt) => {
     const active = opt.value === value;
@@ -85,9 +96,16 @@ export function SegmentedControl<T extends string>({
         ]}
       >
         <ScrollView
+          ref={scrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
+          onContentSizeChange={() => {
+            if (initialScrollPosition === "end" && !didInitialScrollRef.current) {
+              didInitialScrollRef.current = true;
+              scrollRef.current?.scrollToEnd({ animated: false });
+            }
+          }}
         >
           {buttons}
         </ScrollView>

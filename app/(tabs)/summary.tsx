@@ -62,7 +62,7 @@ export default function SummaryScreen() {
   }, [months, selectedKey]);
 
   const monthOptions = useMemo<readonly SegmentOption<string>[]>(
-    () => months.map((m) => ({ value: m.key, label: m.label })),
+    () => [...months].reverse().map((m) => ({ value: m.key, label: m.label })),
     [months]
   );
 
@@ -114,6 +114,7 @@ export default function SummaryScreen() {
           value={activeMonth.key}
           onChange={setSelectedKey}
           scrollable={months.length > 3}
+          initialScrollPosition="end"
           style={styles.monthSegment}
         />
 
