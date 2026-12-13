@@ -225,6 +225,77 @@ describe("parseGPayTitle", () => {
     assert.equal(res.ok, true);
     assert.ok(elapsedMs < 100, `Expected < 100ms, took ${elapsedMs}ms`);
   });
+
+  it("parses requested money from you (debit) and you requested money from (credit) formats", () => {
+    const sample = parseGPayTitle(
+      "1796430745 - 900.00 Zerodha Broking Ltd requested money from you on Google Pay.png"
+    );
+    assert.equal(sample.ok, true);
+    if (!sample.ok) return;
+    assert.equal(sample.data.occurredAt, 1796430745000);
+    assert.equal(sample.data.amountMinor, 90000);
+    assert.equal(sample.data.direction, "debit");
+    assert.equal(sample.data.recipientDisplayName, "Zerodha Broking Ltd");
+    assert.equal(sample.data.recipientNormalizedName, "zerodha broking ltd");
+    assert.equal(sample.data.strategy, "gpay_requested_v1");
+    assert.equal(
+      sample.data.fingerprint,
+      "v1:1796430745|90000|debit|zerodha broking ltd"
+    );
+
+    const encodedPath = parseGPayTitle(
+      "/storage/emulated/0/Download/1796430745%20-%20₹1,250.50%20M/S%20Zerodha%20requested%20money%20from%20you%20on%20Google%20Pay%20(1).png"
+    );
+    assert.equal(encodedPath.ok, true);
+    if (!encodedPath.ok) return;
+    assert.equal(encodedPath.data.amountMinor, 125050);
+    assert.equal(encodedPath.data.direction, "debit");
+    assert.equal(encodedPath.data.recipientDisplayName, "M/S Zerodha");
+
+    const shortForm = parseGPayTitle(
+      "1796430745 - 450 Zerodha Broking Ltd requested from you on Google Pay.jpg"
+    );
+    assert.equal(shortForm.ok, true);
+    if (!shortForm.ok) return;
+    assert.equal(shortForm.data.amountMinor, 45000);
+    assert.equal(shortForm.data.direction, "debit");
+    assert.equal(shortForm.data.recipientDisplayName, "Zerodha Broking Ltd");
+
+    const outgoingReq = parseGPayTitle(
+      "1796430745 - 900.00 You requested money from RAHUL SHARMA on Google Pay.png"
+    );
+    assert.equal(outgoingReq.ok, true);
+    if (!outgoingReq.ok) return;
+    assert.equal(outgoingReq.data.amountMinor, 90000);
+    assert.equal(outgoingReq.data.direction, "credit");
+    assert.equal(outgoingReq.data.recipientDisplayName, "RAHUL SHARMA");
+    assert.equal(outgoingReq.data.strategy, "gpay_requested_v1");
+
+    const bareTitle = parseGPayTitle(
+      "1796430745 - 900.00 Zerodha Broking Ltd requested money from you"
+    );
+    assert.equal(bareTitle.ok, true);
+    if (!bareTitle.ok) return;
+    assert.equal(bareTitle.data.direction, "debit");
+    assert.equal(bareTitle.data.recipientDisplayName, "Zerodha Broking Ltd");
+
+    for (const bad of [
+      "1796430745 - 900.00 requested money from you on Google Pay.png",
+      "1796430745 - 900.00 You requested money from on Google Pay.png",
+      "1796430745 - 900.00 You requested money from you on Google Pay.png",
+    ]) {
+      const res = parseGPayTitle(bad);
+      assert.equal(res.ok, false, `Expected failure for "${bad}"`);
+    }
+
+    const start = Date.now();
+    const adv = parseGPayTitle(
+      `1796430745 - 900.00 a${" ".repeat(50000)}requested money from you!`
+    );
+    const elapsedMs = Date.now() - start;
+    assert.equal(adv.ok, false);
+    assert.ok(elapsedMs < 100, `Expected < 100ms, took ${elapsedMs}ms`);
+  });
 });
 
 describe("parseShareCandidates", () => {
