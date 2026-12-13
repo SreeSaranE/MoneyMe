@@ -5,11 +5,13 @@ import { Stack } from "expo-router";
 import { DEFAULT_ONBOARDING_ACCOUNTS } from "@/features/onboarding/accountsCatalog";
 import { OnboardingProvider } from "@/features/onboarding/OnboardingContext";
 import { OnboardingTopBar } from "@/features/onboarding/OnboardingTopBar";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
 
 export default function OnboardingLayout() {
   const { colors } = useTheme();
+  const reduceMotion = useReduceMotion();
   const accounts = useTransactionStore((s) => s.accounts);
   const hasSavedAccounts = useTransactionStore((s) => s.hasSavedAccounts);
 
@@ -24,7 +26,7 @@ export default function OnboardingLayout() {
         <Stack
           screenOptions={{
             headerShown: false,
-            animation: "slide_from_right",
+            animation: reduceMotion ? "none" : "slide_from_right",
             contentStyle: { backgroundColor: colors.bg },
           }}
         />

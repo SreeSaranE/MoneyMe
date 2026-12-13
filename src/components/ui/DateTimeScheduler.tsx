@@ -73,7 +73,7 @@ function SpringSelectionBg({
 
     scaleAnim.setValue(0.7);
     opacityAnim.setValue(0);
-    Animated.parallel([
+    const anim = Animated.parallel([
       Animated.spring(scaleAnim, {
         toValue: 1,
         stiffness: 300,
@@ -88,7 +88,11 @@ function SpringSelectionBg({
         mass: 1,
         useNativeDriver: true,
       }),
-    ]).start();
+    ]);
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [active, reduceMotion, scaleAnim, opacityAnim]);
 
   if (!active) {

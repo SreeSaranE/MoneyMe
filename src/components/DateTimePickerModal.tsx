@@ -10,7 +10,6 @@ import {
 } from "react";
 import {
   Animated,
-  Modal,
   PanResponder,
   Pressable,
   StyleSheet,
@@ -19,7 +18,11 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { DateTimeScheduler, PillButton } from "@/components/ui";
+import {
+  BottomSheetModal,
+  DateTimeScheduler,
+  PillButton,
+} from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -96,6 +99,7 @@ const TimeReadoutDigits = memo(
       if (reduceMotionRef.current) {
         return;
       }
+      anim.stopAnimation();
       anim.setValue(1.08);
       Animated.spring(anim, {
         toValue: 1,
@@ -104,6 +108,13 @@ const TimeReadoutDigits = memo(
         useNativeDriver: true,
       }).start();
     }, []);
+
+    useEffect(() => {
+      return () => {
+        hourPopAnim.stopAnimation();
+        minutePopAnim.stopAnimation();
+      };
+    }, [hourPopAnim, minutePopAnim]);
 
     useImperativeHandle(
       ref,
@@ -444,8 +455,21 @@ export function DateTimePickerModal({
     return () => {
       clearAutoAdvanceTimer();
       stopDragLoop();
+      angleAnim.stopAnimation();
+      knobScaleAnim.stopAnimation();
+      dialOpacityAnim.stopAnimation();
+      dialScaleAnim.stopAnimation();
+      ampmAnim.stopAnimation();
     };
-  }, [clearAutoAdvanceTimer, stopDragLoop]);
+  }, [
+    clearAutoAdvanceTimer,
+    stopDragLoop,
+    angleAnim,
+    knobScaleAnim,
+    dialOpacityAnim,
+    dialScaleAnim,
+    ampmAnim,
+  ]);
 
   const animateHandTo = useCallback(
     (
@@ -491,6 +515,10 @@ export function DateTimePickerModal({
       setDraftMs(initialEpochMs);
       draftMsRef.current = initialEpochMs;
       setClockMode("hour");
+      knobScaleAnim.stopAnimation();
+      dialOpacityAnim.stopAnimation();
+      dialScaleAnim.stopAnimation();
+      ampmAnim.stopAnimation();
       knobScaleAnim.setValue(1);
       dialOpacityAnim.setValue(1);
       dialScaleAnim.setValue(1);
@@ -512,6 +540,10 @@ export function DateTimePickerModal({
       isAwaitingStopRef.current = false;
       didTouchDialRef.current = false;
       angleAnim.stopAnimation();
+      knobScaleAnim.stopAnimation();
+      dialOpacityAnim.stopAnimation();
+      dialScaleAnim.stopAnimation();
+      ampmAnim.stopAnimation();
     }
   }, [
     visible,
@@ -552,6 +584,8 @@ export function DateTimePickerModal({
     prevModeRef.current = clockMode;
 
     if (reduceMotionRef.current) {
+      dialOpacityAnim.stopAnimation();
+      dialScaleAnim.stopAnimation();
       dialOpacityAnim.setValue(1);
       dialScaleAnim.setValue(1);
       return;
@@ -559,7 +593,7 @@ export function DateTimePickerModal({
 
     dialOpacityAnim.setValue(0);
     dialScaleAnim.setValue(clockMode === "minute" ? 0.92 : 1.08);
-    Animated.parallel([
+    const anim = Animated.parallel([
       Animated.timing(dialOpacityAnim, {
         toValue: 1,
         duration: 180,
@@ -571,22 +605,31 @@ export function DateTimePickerModal({
         damping: 24,
         useNativeDriver: true,
       }),
-    ]).start();
+    ]);
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [clockMode, dialOpacityAnim, dialScaleAnim]);
 
   useEffect(() => {
     const targetX = isPm ? AMPM_BTN_WIDTH + AMPM_GAP : 0;
     if (reduceMotionRef.current) {
+      ampmAnim.stopAnimation();
       ampmAnim.setValue(targetX);
       return;
     }
-    Animated.spring(ampmAnim, {
+    const anim = Animated.spring(ampmAnim, {
       toValue: targetX,
       stiffness: 340,
       damping: 26,
       mass: 0.85,
       useNativeDriver: true,
-    }).start();
+    });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
   }, [isPm, ampmAnim]);
 
   const handleToggleAmPm = (nextPm: boolean) => {
@@ -805,37 +848,28 @@ export function DateTimePickerModal({
   };
 
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={handleClose}
+      onClose={handleClose}
+      backdropAccessibilityLabel="Close date and time picker"
+      sheetStyle={[
+        styles.panel,
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.separator,
+          paddingBottom: Math.max(insets.bottom, 20),
+        },
+      ]}
     >
-      <View style={styles.backdrop}>
-        <Pressable
-          style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
-          onPress={handleClose}
-          accessibilityLabel="Close date and time picker"
-        />
-        <View
-          style={[
-            styles.panel,
-            {
-              backgroundColor: colors.card,
-              borderTopColor: colors.separator,
-              paddingBottom: Math.max(insets.bottom, 20),
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.handle,
-              {
-                backgroundColor: colors.borderStrong,
-                borderRadius: radii.pill,
-              },
-            ]}
-          />
+      <View
+        style={[
+          styles.handle,
+          {
+            backgroundColor: colors.borderStrong,
+            borderRadius: radii.pill,
+          },
+        ]}
+      />
 
           <DateTimeScheduler
             value={draftDate}
@@ -999,17 +1033,11 @@ export function DateTimePickerModal({
               style={styles.doneBtn}
             />
           </View>
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
-  },
   panel: {
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,

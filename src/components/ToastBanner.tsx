@@ -1,11 +1,19 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, Keyboard, Pressable, StyleSheet, Text } from "react-native";
+import {
+  Animated,
+  Easing,
+  Keyboard,
+  Pressable,
+  StyleSheet,
+  Text,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StatusDot, type StatusDotTone } from "@/components/ui/StatusDot";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import {
   useTransactionStore,
+  type ToastMessage,
   type ToastTone,
 } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -18,6 +26,8 @@ const TONE_DOT_MAP: Record<ToastTone, StatusDotTone> = {
 };
 
 const AUTO_DISMISS_MS = 2400;
+const ENTER_DURATION_MS = 180;
+const EXIT_DURATION_MS = 140;
 
 export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
   const toast = useTransactionStore((s) => s.toast);
@@ -26,10 +36,11 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
   const { colors, radii } = useTheme();
   const reduceMotion = useReduceMotion();
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [renderedToast, setRenderedToast] = useState<ToastMessage | null>(toast);
+  const renderedToastRef = useRef<ToastMessage | null>(toast);
+  renderedToastRef.current = renderedToast;
 
-  const opacity = useRef(new Animated.Value(0)).current;
-  const translateY = useRef(new Animated.Value(8)).current;
-  const scale = useRef(new Animated.Value(0.96)).current;
+  const progress = useRef(new Animated.Value(toast ? 1 : 0)).current;
 
   useEffect(() => {
     const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
@@ -45,53 +56,81 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
   }, []);
 
   useEffect(() => {
-    if (!toast) {
+    if (toast) {
+      setRenderedToast(toast);
+      progress.stopAnimation();
+
+      let enterAnim: Animated.CompositeAnimation | null = null;
+      if (reduceMotion) {
+        progress.setValue(1);
+      } else {
+        progress.setValue(0);
+        enterAnim = Animated.timing(progress, {
+          toValue: 1,
+          duration: ENTER_DURATION_MS,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        });
+        enterAnim.start();
+      }
+
+      const timer = setTimeout(() => {
+        dismissToast();
+      }, AUTO_DISMISS_MS);
+
+      return () => {
+        clearTimeout(timer);
+        enterAnim?.stop();
+      };
+    }
+
+    if (!renderedToastRef.current) {
       return;
     }
 
-    let anim: Animated.CompositeAnimation | null = null;
-    if (reduceMotion) {
-      opacity.setValue(1);
-      translateY.setValue(0);
-      scale.setValue(1);
-    } else {
-      opacity.setValue(0);
-      translateY.setValue(8);
-      scale.setValue(0.96);
+    progress.stopAnimation();
 
-      anim = Animated.parallel([
-        Animated.timing(opacity, {
-          toValue: 1,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-        Animated.timing(translateY, {
-          toValue: 0,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-        Animated.timing(scale, {
-          toValue: 1,
-          duration: 180,
-          useNativeDriver: true,
-        }),
-      ]);
-      anim.start();
+    if (reduceMotion) {
+      progress.setValue(0);
+      setRenderedToast(null);
+      return;
     }
 
-    const timer = setTimeout(() => {
-      dismissToast();
-    }, AUTO_DISMISS_MS);
-
+    const exitAnim = Animated.timing(progress, {
+      toValue: 0,
+      duration: EXIT_DURATION_MS,
+      easing: Easing.in(Easing.cubic),
+      useNativeDriver: true,
+    });
+    exitAnim.start(({ finished }) => {
+      if (finished) {
+        setRenderedToast(null);
+      }
+    });
     return () => {
-      clearTimeout(timer);
-      anim?.stop();
+      exitAnim.stop();
     };
-  }, [toast, reduceMotion, dismissToast, opacity, translateY, scale]);
+  }, [toast, reduceMotion, dismissToast, progress]);
 
-  if (!toast) {
+  useEffect(() => {
+    return () => {
+      progress.stopAnimation();
+    };
+  }, [progress]);
+
+  const activeToast = toast ?? renderedToast;
+  if (!activeToast) {
     return null;
   }
+
+  const translateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [8, 0],
+  });
+  const scale = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.96, 1],
+  });
 
   const bottomPosition = Math.max(
     Math.max(insets.bottom, 16) + bottomOffset,
@@ -105,13 +144,14 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
         styles.wrapper,
         {
           bottom: bottomPosition,
-          opacity,
+          opacity: progress,
           transform: [{ translateY }, { scale }],
         },
       ]}
     >
       <Pressable
         onPress={dismissToast}
+        disabled={!toast}
         style={[
           styles.container,
           {
@@ -122,12 +162,12 @@ export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
         ]}
         accessibilityRole="alert"
       >
-        <StatusDot size={7} tone={TONE_DOT_MAP[toast.tone]} />
+        <StatusDot size={7} tone={TONE_DOT_MAP[activeToast.tone]} />
         <Text
           style={[styles.message, { color: colors.bg }]}
           numberOfLines={2}
         >
-          {toast.message}
+          {activeToast.message}
         </Text>
       </Pressable>
     </Animated.View>

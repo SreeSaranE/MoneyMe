@@ -1,3 +1,4 @@
+import { useMemo, type ComponentProps } from "react";
 import {
   Poppins_300Light,
   Poppins_400Regular,
@@ -12,35 +13,57 @@ import { View } from "react-native";
 
 import { ToastBanner } from "@/components/ToastBanner";
 import { ShareIntentListener } from "@/features/share-intake/ShareIntentListener";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { ThemeProvider, useTheme } from "@/theme";
 
+type RawStackScreenOptions = ComponentProps<typeof Stack>["screenOptions"];
+type StackScreenOptions = Exclude<
+  RawStackScreenOptions,
+  ((...args: never[]) => unknown) | undefined
+>;
+
 function RootNavigator() {
   const { colors } = useTheme();
+  const reduceMotion = useReduceMotion();
   const onboardingCompleted = useTransactionStore((s) => s.onboardingCompleted);
   const initError = useTransactionStore((s) => s.initError);
 
   const isBootstrapped = onboardingCompleted !== null || initError !== null;
   const showApp = onboardingCompleted !== false || initError !== null;
 
+  const screenOptions = useMemo<StackScreenOptions>(
+    () => ({
+      headerShown: false,
+      animation: reduceMotion ? "none" : "slide_from_right",
+      contentStyle: { backgroundColor: colors.bg },
+    }),
+    [colors.bg, reduceMotion]
+  );
+
+  const fadeScreenOptions = useMemo<StackScreenOptions>(
+    () => ({ animation: reduceMotion ? "none" : "fade" }),
+    [reduceMotion]
+  );
+
+  const formScreenOptions = useMemo<StackScreenOptions>(
+    () => ({ animation: reduceMotion ? "none" : "fade_from_bottom" }),
+    [reduceMotion]
+  );
+
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <ShareIntentListener />
       {!isBootstrapped ? null : (
-        <Stack
-          screenOptions={{
-            headerShown: false,
-            contentStyle: { backgroundColor: colors.bg },
-          }}
-        >
+        <Stack screenOptions={screenOptions}>
           <Stack.Protected guard={showApp} redirectTo="/welcome">
-            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="(tabs)" options={fadeScreenOptions} />
             <Stack.Screen name="categories" />
             <Stack.Screen name="probe" />
-            <Stack.Screen name="transaction-form" />
+            <Stack.Screen name="transaction-form" options={formScreenOptions} />
           </Stack.Protected>
           <Stack.Protected guard={!showApp} redirectTo="/">
-            <Stack.Screen name="(onboarding)" />
+            <Stack.Screen name="(onboarding)" options={fadeScreenOptions} />
           </Stack.Protected>
         </Stack>
       )}

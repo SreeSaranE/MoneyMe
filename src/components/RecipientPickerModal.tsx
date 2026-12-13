@@ -2,7 +2,6 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import {
   FlatList,
   Keyboard,
-  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,6 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  BottomSheetModal,
   CloseIcon,
   SearchIcon,
   SectionLabel,
@@ -121,13 +121,27 @@ export function RecipientPickerModal({
   const insets = useSafeAreaInsets();
   const [query, setQuery] = useState("");
   const [keyboardInset, setKeyboardInset] = useState(0);
+  const [keepActive, setKeepActive] = useState(visible);
+  const isActive = visible || keepActive;
 
   useEffect(() => {
-    setQuery("");
-    setKeyboardInset(0);
+    if (visible) {
+      setKeepActive(true);
+      setQuery("");
+      setKeyboardInset(0);
+    }
   }, [visible]);
 
+  const handleDismissed = useCallback(() => {
+    setKeepActive(false);
+    setQuery("");
+    setKeyboardInset(0);
+  }, []);
+
   useEffect(() => {
+    if (!isActive) {
+      return;
+    }
     const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
       setKeyboardInset(e.endCoordinates.height);
     });
@@ -138,7 +152,7 @@ export function RecipientPickerModal({
       showSub.remove();
       hideSub.remove();
     };
-  }, []);
+  }, [isActive]);
 
   const trimmed = query.trim();
   const lowerQuery = trimmed.toLowerCase();
@@ -146,7 +160,7 @@ export function RecipientPickerModal({
   const partyNoun = direction === "credit" ? "senders" : "recipients";
 
   const frequentRecipients = useMemo(() => {
-    if (!visible) {
+    if (!isActive) {
       return EMPTY_RECIPIENTS;
     }
     return [...recipients]
@@ -156,20 +170,20 @@ export function RecipientPickerModal({
           b.lastSeenAt - a.lastSeenAt
       )
       .slice(0, 5);
-  }, [visible, recipients]);
+  }, [isActive, recipients]);
 
   const sortedRecipients = useMemo(() => {
-    if (!visible) {
+    if (!isActive) {
       return EMPTY_RECIPIENTS;
     }
     return [...recipients].sort(
       (a, b) =>
         b.lastSeenAt - a.lastSeenAt || b.transactionCount - a.transactionCount
     );
-  }, [visible, recipients]);
+  }, [isActive, recipients]);
 
   const recentRecipients = useMemo(() => {
-    if (!visible) {
+    if (!isActive) {
       return EMPTY_RECIPIENTS;
     }
     if (!lowerQuery) {
@@ -183,14 +197,14 @@ export function RecipientPickerModal({
           r.normalizedName.includes(normalizedQuery)) ||
         (r.categoryName ?? "").toLowerCase().includes(lowerQuery)
     );
-  }, [visible, sortedRecipients, lowerQuery, normalizedQuery]);
+  }, [isActive, sortedRecipients, lowerQuery, normalizedQuery]);
 
   const exactMatch = useMemo(() => {
-    if (!visible || !normalizedQuery) {
+    if (!isActive || !normalizedQuery) {
       return null;
     }
     return recipients.find((r) => r.normalizedName === normalizedQuery) ?? null;
-  }, [visible, recipients, normalizedQuery]);
+  }, [isActive, recipients, normalizedQuery]);
 
   const hasExactMatch = !normalizedQuery || exactMatch !== null;
 
@@ -226,37 +240,29 @@ export function RecipientPickerModal({
   };
 
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
+      onClose={onClose}
+      onDismissed={handleDismissed}
+      backdropAccessibilityLabel="Close recipient picker"
+      sheetStyle={[
+        styles.panel,
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.separator,
+          paddingBottom: Math.max(insets.bottom, 22),
+        },
+      ]}
     >
-      <View style={styles.backdrop}>
-        <Pressable
-          style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
-          onPress={onClose}
-          accessibilityLabel="Close recipient picker"
-        />
-        <View
-          style={[
-            styles.panel,
-            {
-              backgroundColor: colors.card,
-              borderTopColor: colors.separator,
-              paddingBottom: Math.max(insets.bottom, 22),
-            },
-          ]}
-        >
-          <View
-            style={[
-              styles.handle,
-              {
-                backgroundColor: colors.borderStrong,
-                borderRadius: radii.pill,
-              },
-            ]}
-          />
+      <View
+        style={[
+          styles.handle,
+          {
+            backgroundColor: colors.borderStrong,
+            borderRadius: radii.pill,
+          },
+        ]}
+      />
 
           <View style={styles.header}>
             <Text style={[styles.title, { color: colors.text }]}>
@@ -428,17 +434,11 @@ export function RecipientPickerModal({
               </View>
             }
           />
-        </View>
-      </View>
-    </Modal>
+    </BottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
-  },
   panel: {
     height: "84%",
     borderTopLeftRadius: 26,

@@ -164,10 +164,18 @@ export function Calendar(props: CalendarProps) {
       return;
     }
 
+    if (reduceMotion) {
+      opacityAnim.stopAnimation();
+      slideAnim.stopAnimation();
+      opacityAnim.setValue(1);
+      slideAnim.setValue(0);
+      return;
+    }
+
     opacityAnim.setValue(0);
-    if (monthChanged && navView === "days" && !reduceMotion) {
+    if (monthChanged && navView === "days") {
       slideAnim.setValue(direction * 12);
-      Animated.parallel([
+      const anim = Animated.parallel([
         Animated.timing(opacityAnim, {
           toValue: 1,
           duration: 180,
@@ -180,15 +188,23 @@ export function Calendar(props: CalendarProps) {
           easing: EASE_OUT,
           useNativeDriver: true,
         }),
-      ]).start();
+      ]);
+      anim.start();
+      return () => {
+        anim.stop();
+      };
     } else {
       slideAnim.setValue(0);
-      Animated.timing(opacityAnim, {
+      const anim = Animated.timing(opacityAnim, {
         toValue: 1,
-        duration: reduceMotion ? 120 : 150,
+        duration: 150,
         easing: EASE_OUT,
         useNativeDriver: true,
-      }).start();
+      });
+      anim.start();
+      return () => {
+        anim.stop();
+      };
     }
   }, [displayedMonth, navView, direction, reduceMotion, opacityAnim, slideAnim]);
 

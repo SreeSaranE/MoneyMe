@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { PillButton } from "@/components/ui";
+import { BottomSheetModal, PillButton } from "@/components/ui";
 import type { TransactionDirection } from "@/features/parser/types";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -68,105 +68,88 @@ export function AmountNumpadModal({
   const prefix = direction === "credit" ? `+${symbol}` : symbol;
 
   return (
-    <Modal
+    <BottomSheetModal
       visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}
+      onClose={onClose}
+      backdropAccessibilityLabel="Close amount pad"
+      sheetStyle={[
+        styles.panel,
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.separator,
+          paddingBottom: Math.max(insets.bottom, 22),
+        },
+      ]}
     >
-      <View style={styles.backdrop}>
-        <Pressable
-          style={[StyleSheet.absoluteFill, { backgroundColor: colors.backdrop }]}
-          onPress={onClose}
-          accessibilityLabel="Close amount pad"
-        />
-        <View
+      <View
+        style={[
+          styles.handle,
+          {
+            backgroundColor: colors.borderStrong,
+            borderRadius: radii.pill,
+          },
+        ]}
+      />
+
+      <View style={styles.header}>
+        <Text style={[styles.headerLabel, { color: colors.textTertiary }]}>
+          Enter Amount
+        </Text>
+        <Text
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.55}
           style={[
-            styles.panel,
-            {
-              backgroundColor: colors.card,
-              borderTopColor: colors.separator,
-              paddingBottom: Math.max(insets.bottom, 22),
-            },
+            styles.display,
+            { color: direction === "credit" ? colors.success : colors.text },
           ]}
         >
-          <View
-            style={[
-              styles.handle,
+          {prefix}
+          {formatNumpadBuffer(buf)}
+        </Text>
+      </View>
+
+      <View style={styles.grid}>
+        {NUMPAD_KEYS.map((k) => (
+          <Pressable
+            key={k}
+            onPress={() => handleKey(k)}
+            onLongPress={k === "⌫" ? () => setBuf("") : undefined}
+            style={({ pressed }) => [
+              styles.key,
               {
-                backgroundColor: colors.borderStrong,
-                borderRadius: radii.pill,
+                backgroundColor: pressed ? keyPressedBg : keyBg,
+                borderRadius: 12,
               },
             ]}
-          />
-
-          <View style={styles.header}>
-            <Text style={[styles.headerLabel, { color: colors.textTertiary }]}>
-              Enter Amount
-            </Text>
-            <Text
-              numberOfLines={1}
-              adjustsFontSizeToFit
-              minimumFontScale={0.55}
-              style={[
-                styles.display,
-                { color: direction === "credit" ? colors.success : colors.text },
-              ]}
-            >
-              {prefix}
-              {formatNumpadBuffer(buf)}
-            </Text>
-          </View>
-
-          <View style={styles.grid}>
-            {NUMPAD_KEYS.map((k) => (
-              <Pressable
-                key={k}
-                onPress={() => handleKey(k)}
-                onLongPress={k === "⌫" ? () => setBuf("") : undefined}
-                style={({ pressed }) => [
-                  styles.key,
-                  {
-                    backgroundColor: pressed ? keyPressedBg : keyBg,
-                    borderRadius: 12,
-                  },
-                ]}
-              >
-                <Text style={[styles.keyText, { color: colors.text }]}>
-                  {k}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-
-          <View style={styles.actions}>
-            <PillButton
-              label="Cancel"
-              variant="outline"
-              size="md"
-              onPress={onClose}
-              style={styles.cancelBtn}
-            />
-            <PillButton
-              label="Done"
-              variant="primary"
-              size="lg"
-              disabled={!isAmountValid}
-              onPress={handleDone}
-              style={styles.doneBtn}
-            />
-          </View>
-        </View>
+          >
+            <Text style={[styles.keyText, { color: colors.text }]}>{k}</Text>
+          </Pressable>
+        ))}
       </View>
-    </Modal>
+
+      <View style={styles.actions}>
+        <PillButton
+          label="Cancel"
+          variant="outline"
+          size="md"
+          onPress={onClose}
+          style={styles.cancelBtn}
+        />
+        <PillButton
+          label="Done"
+          variant="primary"
+          size="lg"
+          disabled={!isAmountValid}
+          onPress={handleDone}
+          style={styles.doneBtn}
+        />
+      </View>
+    </BottomSheetModal>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    justifyContent: "flex-end",
-  },
   panel: {
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,

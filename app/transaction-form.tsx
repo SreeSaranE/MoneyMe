@@ -8,7 +8,9 @@ import {
 } from "react";
 import {
   Alert,
+  Animated,
   BackHandler,
+  Easing,
   Keyboard,
   KeyboardAvoidingView,
   Pressable,
@@ -44,6 +46,7 @@ import {
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
 import type { TransactionDirection } from "@/features/parser/types";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -55,6 +58,15 @@ import {
 
 const EMPTY_RECIPIENTS: RecipientSummary[] = [];
 const EMPTY_ACCOUNTS: readonly string[] = [];
+
+const STEP_ORDER: Record<FormStep, number> = {
+  amount: 0,
+  from: 1,
+  to: 2,
+  details: 3,
+};
+const STEP_TRANSITION_DURATION_MS = 180;
+const STEP_SLIDE_DISTANCE_PX = 14;
 
 export default function TransactionFormScreen() {
   const params = useLocalSearchParams<{ id?: string; mode?: string }>();
@@ -68,6 +80,7 @@ export default function TransactionFormScreen() {
   const isFallback = params.mode === "fallback";
 
   const { colors, radii, spacing } = useTheme();
+  const reduceMotion = useReduceMotion();
 
   const initialized = useTransactionStore((s) => s.initialized);
   const transactions = useTransactionStore((s) => s.transactions);
@@ -173,6 +186,9 @@ export default function TransactionFormScreen() {
   const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedEditIdRef = useRef<number | null>(existingTx?.id ?? null);
   const isSubmittingRef = useRef<boolean>(false);
+  const stepOpacity = useRef(new Animated.Value(1)).current;
+  const stepTranslateX = useRef(new Animated.Value(0)).current;
+  const prevStepRef = useRef<FormStep>(step);
   const isDeletingRef = useRef<boolean>(false);
   const isFallbackRef = useRef<boolean>(isFallback);
   const fallbackHandledRef = useRef<boolean>(false);
@@ -208,6 +224,7 @@ export default function TransactionFormScreen() {
   useEffect(() => {
     if (existingTx !== null && hydratedEditIdRef.current !== existingTx.id) {
       hydratedEditIdRef.current = existingTx.id;
+      prevStepRef.current = "details";
       setStep("details");
       setDirection(existingTx.direction);
       setAmountMinor(existingTx.amountMinor);
@@ -507,6 +524,53 @@ export default function TransactionFormScreen() {
     handleCancel,
     handleDiscardAllFallbacks,
   ]);
+
+  useEffect(() => {
+    if (prevStepRef.current === step) {
+      return;
+    }
+
+    const dir = STEP_ORDER[step] >= STEP_ORDER[prevStepRef.current] ? 1 : -1;
+    prevStepRef.current = step;
+
+    stepOpacity.stopAnimation();
+    stepTranslateX.stopAnimation();
+
+    if (reduceMotion) {
+      stepOpacity.setValue(1);
+      stepTranslateX.setValue(0);
+      return;
+    }
+
+    stepOpacity.setValue(0);
+    stepTranslateX.setValue(dir * STEP_SLIDE_DISTANCE_PX);
+
+    const anim = Animated.parallel([
+      Animated.timing(stepOpacity, {
+        toValue: 1,
+        duration: STEP_TRANSITION_DURATION_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(stepTranslateX, {
+        toValue: 0,
+        duration: STEP_TRANSITION_DURATION_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, [step, reduceMotion, stepOpacity, stepTranslateX]);
+
+  useEffect(() => {
+    return () => {
+      stepOpacity.stopAnimation();
+      stepTranslateX.stopAnimation();
+    };
+  }, [stepOpacity, stepTranslateX]);
 
   const handleBack = useCallback(() => {
     setValidationError(null);
@@ -1084,152 +1148,156 @@ export default function TransactionFormScreen() {
         behavior="padding"
         enabled={step !== "amount"}
       >
-        {step === "amount" ? (
-          <AmountStep
-            fallback={activeFallback}
-            fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
-            amountPrefix={amountPrefix}
-            amountBuf={amountBuf}
-            isCredit={isCredit}
-            isStepAmountValid={isStepAmountValid}
-            validationError={validationError}
-            onKeyPress={handleNumpadKeyPress}
-            onBackspaceLongPress={handleNumpadBackspaceLongPress}
-            onNext={handleAmountNext}
-          />
-        ) : step === "from" || step === "to" ? (
-          isAccountStep ? (
-            <AccountStep
-              step={step}
+        <Animated.View
+          style={[
+            styles.stepContainer,
+            {
+              opacity: stepOpacity,
+              transform: [{ translateX: stepTranslateX }],
+            },
+          ]}
+        >
+          {step === "amount" ? (
+            <AmountStep
               fallback={activeFallback}
               fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
-              direction={direction}
-              amountMinor={amountMinor}
-              currency={currency}
-              account={account}
-              counterparty={counterparty}
-              availableAccounts={availableAccounts}
-              frequentAccounts={frequentAccounts}
-              otherAccounts={otherAccounts}
+              amountPrefix={amountPrefix}
+              amountBuf={amountBuf}
+              isCredit={isCredit}
+              isStepAmountValid={isStepAmountValid}
               validationError={validationError}
-              onGoToAmount={handleGoToAmount}
-              onGoToFrom={handleGoToFrom}
-              onSelectAccount={handleSelectAccount}
-              onNext={handleAccountStepNext}
+              onKeyPress={handleNumpadKeyPress}
+              onBackspaceLongPress={handleNumpadBackspaceLongPress}
+              onNext={handleAmountNext}
             />
+          ) : step === "from" || step === "to" ? (
+            isAccountStep ? (
+              <AccountStep
+                step={step}
+                fallback={activeFallback}
+                fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+                direction={direction}
+                amountMinor={amountMinor}
+                currency={currency}
+                account={account}
+                counterparty={counterparty}
+                availableAccounts={availableAccounts}
+                frequentAccounts={frequentAccounts}
+                otherAccounts={otherAccounts}
+                validationError={validationError}
+                onGoToAmount={handleGoToAmount}
+                onGoToFrom={handleGoToFrom}
+                onSelectAccount={handleSelectAccount}
+                onNext={handleAccountStepNext}
+              />
+            ) : (
+              <PartyStep
+                step={step}
+                fallback={activeFallback}
+                fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+                direction={direction}
+                amountMinor={amountMinor}
+                currency={currency}
+                account={account}
+                counterparty={counterparty}
+                monogram={monogram}
+                partyQuery={partyQuery}
+                trimmedPartyQuery={trimmedPartyQuery}
+                normalizedPartyQuery={normalizedPartyQuery}
+                normalizedCounterparty={normalizedCounterparty}
+                recipients={recipients}
+                frequentRecipients={frequentRecipients}
+                otherRecipients={otherRecipients}
+                isCustomCounterparty={isCustomCounterparty}
+                hasExactPartyMatch={hasExactPartyMatch}
+                validationError={validationError}
+                onGoToAmount={handleGoToAmount}
+                onGoToFrom={handleGoToFrom}
+                onChangePartyQuery={handleChangePartyQuery}
+                onClearPartyQuery={handleClearPartyQuery}
+                onClearCustomCounterparty={handleClearCustomCounterparty}
+                onPickRecipientItem={handlePickRecipientItem}
+                onSelectCustomRecipient={handleSelectCustomRecipient}
+                onNext={handlePartyStepNext}
+              />
+            )
           ) : (
-            <PartyStep
-              step={step}
+            <DetailsStep
+              scrollViewRef={scrollViewRef}
+              noteInputRef={noteInputRef}
               fallback={activeFallback}
               fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+              isEditMode={isEditMode}
               direction={direction}
               amountMinor={amountMinor}
               currency={currency}
               account={account}
+              availableAccounts={availableAccounts}
               counterparty={counterparty}
               monogram={monogram}
-              partyQuery={partyQuery}
-              trimmedPartyQuery={trimmedPartyQuery}
-              normalizedPartyQuery={normalizedPartyQuery}
-              normalizedCounterparty={normalizedCounterparty}
-              recipients={recipients}
-              frequentRecipients={frequentRecipients}
-              otherRecipients={otherRecipients}
-              isCustomCounterparty={isCustomCounterparty}
-              hasExactPartyMatch={hasExactPartyMatch}
+              openDrawer={openDrawer}
+              categories={categories}
+              selectedCategory={selectedCategory}
+              validCategoryId={validCategoryId}
+              categoryAutoApplied={categoryAutoApplied}
+              rememberForRecipient={rememberForRecipient}
+              occurredAt={occurredAt}
+              description={description}
+              products={products}
               validationError={validationError}
-              onGoToAmount={handleGoToAmount}
-              onGoToFrom={handleGoToFrom}
-              onChangePartyQuery={handleChangePartyQuery}
-              onClearPartyQuery={handleClearPartyQuery}
-              onClearCustomCounterparty={handleClearCustomCounterparty}
-              onPickRecipientItem={handlePickRecipientItem}
-              onSelectCustomRecipient={handleSelectCustomRecipient}
-              onNext={handlePartyStepNext}
+              onOpenNumpad={handleOpenNumpad}
+              onToggleDrawer={handleToggleDrawer}
+              onSelectAccount={handleSelectAccount}
+              onOpenRecipientModal={handleOpenRecipientModal}
+              onSelectCategory={handleSelectCategory}
+              onChangeRememberForRecipient={handleChangeRememberForRecipient}
+              onOpenDateTimeModal={handleOpenDateTimeModal}
+              onChangeDescription={setDescription}
+              onScrollToBottom={scrollToBottom}
+              onAddProduct={handleAddProduct}
+              onUpdateProduct={handleUpdateProduct}
+              onRemoveProduct={handleRemoveProduct}
+              registerProductNameRef={registerProductNameRef}
+              registerProductAmountRef={registerProductAmountRef}
+              onFocusProductAmount={focusProductAmount}
+              onSave={handleSave}
+              onDelete={handleDelete}
+              onPromptCancel={handlePromptCancel}
             />
-          )
-        ) : (
-          <DetailsStep
-            scrollViewRef={scrollViewRef}
-            noteInputRef={noteInputRef}
-            fallback={activeFallback}
-            fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
-            isEditMode={isEditMode}
-            direction={direction}
-            amountMinor={amountMinor}
-            currency={currency}
-            account={account}
-            availableAccounts={availableAccounts}
-            counterparty={counterparty}
-            monogram={monogram}
-            openDrawer={openDrawer}
-            categories={categories}
-            selectedCategory={selectedCategory}
-            validCategoryId={validCategoryId}
-            categoryAutoApplied={categoryAutoApplied}
-            rememberForRecipient={rememberForRecipient}
-            occurredAt={occurredAt}
-            description={description}
-            products={products}
-            validationError={validationError}
-            onOpenNumpad={handleOpenNumpad}
-            onToggleDrawer={handleToggleDrawer}
-            onSelectAccount={handleSelectAccount}
-            onOpenRecipientModal={handleOpenRecipientModal}
-            onSelectCategory={handleSelectCategory}
-            onChangeRememberForRecipient={handleChangeRememberForRecipient}
-            onOpenDateTimeModal={handleOpenDateTimeModal}
-            onChangeDescription={setDescription}
-            onScrollToBottom={scrollToBottom}
-            onAddProduct={handleAddProduct}
-            onUpdateProduct={handleUpdateProduct}
-            onRemoveProduct={handleRemoveProduct}
-            registerProductNameRef={registerProductNameRef}
-            registerProductAmountRef={registerProductAmountRef}
-            onFocusProductAmount={focusProductAmount}
-            onSave={handleSave}
-            onDelete={handleDelete}
-            onPromptCancel={handlePromptCancel}
-          />
-        )}
+          )}
+        </Animated.View>
       </KeyboardAvoidingView>
 
-      {numpadOpen ? (
-        <AmountNumpadModal
-          visible
-          initialAmountMinor={amountMinor}
-          direction={direction}
-          currency={currency}
-          onApply={(nextMinor) => {
-            setAmountMinor(nextMinor);
-            setAmountBuf(minorToNumpadBuffer(nextMinor));
-            setNumpadOpen(false);
-          }}
-          onClose={() => setNumpadOpen(false)}
-        />
-      ) : null}
+      <AmountNumpadModal
+        visible={numpadOpen}
+        initialAmountMinor={amountMinor}
+        direction={direction}
+        currency={currency}
+        onApply={(nextMinor) => {
+          setAmountMinor(nextMinor);
+          setAmountBuf(minorToNumpadBuffer(nextMinor));
+          setNumpadOpen(false);
+        }}
+        onClose={() => setNumpadOpen(false)}
+      />
 
-      {recipientModalOpen ? (
-        <RecipientPickerModal
-          visible
-          direction={direction}
-          recipients={recipients}
-          onSelect={handleSelectRecipient}
-          onClose={() => setRecipientModalOpen(false)}
-        />
-      ) : null}
+      <RecipientPickerModal
+        visible={recipientModalOpen}
+        direction={direction}
+        recipients={recipients}
+        onSelect={handleSelectRecipient}
+        onClose={() => setRecipientModalOpen(false)}
+      />
 
-      {dtModalOpen ? (
-        <DateTimePickerModal
-          visible
-          initialEpochMs={occurredAt}
-          onApply={(nextMs) => {
-            setOccurredAt(nextMs);
-            setDtModalOpen(false);
-          }}
-          onClose={() => setDtModalOpen(false)}
-        />
-      ) : null}
+      <DateTimePickerModal
+        visible={dtModalOpen}
+        initialEpochMs={occurredAt}
+        onApply={(nextMs) => {
+          setOccurredAt(nextMs);
+          setDtModalOpen(false);
+        }}
+        onClose={() => setDtModalOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -1239,6 +1307,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   keyboardAvoid: {
+    flex: 1,
+  },
+  stepContainer: {
     flex: 1,
   },
   topBarRight: {

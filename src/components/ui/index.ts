@@ -1,4 +1,5 @@
 export * from "./AccountLogo";
+export * from "./BottomSheetModal";
 export * from "./Calendar";
 export * from "./calendarUtils";
 export * from "./CategoryIcon";

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Animated, Pressable, StyleSheet, View } from "react-native";
+import { Animated, Easing, Pressable, StyleSheet, View } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -27,6 +27,7 @@ export function OnboardingTopBar() {
     const animation = Animated.timing(anim, {
       toValue: step > 0 ? 1 : 0,
       duration: reduceMotion ? 0 : 200,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
 
