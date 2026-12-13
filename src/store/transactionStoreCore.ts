@@ -1,12 +1,17 @@
 import type { ShareIntent } from "expo-share-intent";
 import { createStore, type StateCreator, type StoreApi } from "zustand/vanilla";
 
-import type {
-  CategoryRecord,
-  SqliteExecutor,
-  TransactionProduct,
-  TransactionWithDetails,
+import {
+  TRANSACTION_ACCOUNTS,
+  type CategoryRecord,
+  type SqliteExecutor,
+  type TransactionProduct,
+  type TransactionWithDetails,
 } from "@/data/db/types";
+import {
+  completeOnboarding as persistCompleteOnboarding,
+  getOnboardingState,
+} from "@/data/repositories/settingsRepository";
 import {
   createCategory,
   deleteCategory,
@@ -84,6 +89,9 @@ export interface UpdateTransactionInput {
 export interface TransactionStoreState {
   initialized: boolean;
   initError: string | null;
+  onboardingCompleted: boolean | null;
+  hasSavedAccounts: boolean;
+  accounts: string[];
   transactions: TransactionWithDetails[];
   categories: CategoryRecord[];
   uncategorizedCount: number;
@@ -119,6 +127,8 @@ export interface TransactionStoreState {
   dismissToast: () => void;
   clearPendingFallback: () => void;
   clearAllPendingFallbacks: () => void;
+  completeOnboarding: (accounts: readonly string[]) => boolean;
+  reopenOnboarding: () => void;
 }
 
 export interface TransactionStoreDeps {
@@ -160,7 +170,14 @@ function readCategoriesAndLedgerSnapshot(db: SqliteExecutor) {
 }
 
 function readFullSnapshot(db: SqliteExecutor) {
+  const onboarding = getOnboardingState(db);
   return {
+    onboardingCompleted: onboarding.onboardingCompleted,
+    hasSavedAccounts: onboarding.selectedAccounts.length > 0,
+    accounts:
+      onboarding.selectedAccounts.length > 0
+        ? onboarding.selectedAccounts
+        : [...TRANSACTION_ACCOUNTS],
     categories: listCategories(db),
     transactions: listTransactions(db),
     ...readRecipientSlice(db),
@@ -183,6 +200,9 @@ export function createTransactionStoreState(
   return (set, get) => ({
     initialized: false,
     initError: null,
+    onboardingCompleted: null,
+    hasSavedAccounts: false,
+    accounts: [...TRANSACTION_ACCOUNTS],
     transactions: [],
     categories: [],
     uncategorizedCount: 0,
@@ -763,6 +783,27 @@ export function createTransactionStoreState(
         pendingFallbackQueue: [],
         pendingFallback: null,
       });
+    },
+
+    completeOnboarding(accounts) {
+      try {
+        const db = deps.getDatabase();
+        const persisted = persistCompleteOnboarding(db, accounts);
+        set({
+          onboardingCompleted: true,
+          hasSavedAccounts: true,
+          accounts: persisted.selectedAccounts,
+        });
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ toast: nextToast("error", `Could not save accounts: ${message}`) });
+        return false;
+      }
+    },
+
+    reopenOnboarding() {
+      set({ onboardingCompleted: false });
     },
   });
 }

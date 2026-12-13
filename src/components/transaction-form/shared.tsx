@@ -16,18 +16,6 @@ export interface ProductDraft {
   amount: string;
 }
 
-export const ACCOUNT_META: Record<
-  string,
-  { badge: string; isGpayTone: boolean }
-> = {
-  GPay: { badge: "G", isGpayTone: true },
-  "UPI Lite": { badge: "U", isGpayTone: true },
-  PhonePe: { badge: "P", isGpayTone: false },
-  Cash: { badge: "₹", isGpayTone: false },
-  "HDFC Bank": { badge: "H", isGpayTone: false },
-  Card: { badge: "C", isGpayTone: false },
-};
-
 export function formatBigAmount(
   amountMinor: number,
   direction: TransactionDirection,

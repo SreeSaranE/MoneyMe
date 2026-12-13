@@ -28,6 +28,8 @@ export default function SettingsScreen() {
   const learnedRuleCount = useTransactionStore(
     (s) => s.learnedRecipients.length
   );
+  const accountCount = useTransactionStore((s) => s.accounts.length);
+  const reopenOnboarding = useTransactionStore((s) => s.reopenOnboarding);
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
   const showToast = useTransactionStore((s) => s.showToast);
@@ -264,6 +266,30 @@ export default function SettingsScreen() {
             </SurfaceCard>
           ) : null}
         </SurfaceCard>
+
+        <SectionLabel>Accounts</SectionLabel>
+        <Pressable onPress={reopenOnboarding}>
+          <SurfaceCard style={styles.diagCard}>
+            <View style={styles.diagRow}>
+              <View style={styles.diagText}>
+                <Text style={[typography.rowTitle, { color: colors.text }]}>
+                  Manage Accounts &amp; Intro
+                </Text>
+                <Text
+                  style={[styles.diagSub, { color: colors.textSecondary }]}
+                >
+                  {accountCount} {accountCount === 1 ? "account" : "accounts"}{" "}
+                  active · Replay onboarding
+                </Text>
+              </View>
+              <ChevronIcon
+                size={14}
+                color={colors.textTertiary}
+                direction="right"
+              />
+            </View>
+          </SurfaceCard>
+        </Pressable>
 
         <SectionLabel>Diagnostics</SectionLabel>
         <Pressable onPress={() => router.push("/probe")}>

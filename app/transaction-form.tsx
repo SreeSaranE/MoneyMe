@@ -73,6 +73,7 @@ export default function TransactionFormScreen() {
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
   const recipients = useTransactionStore((s) => s.recipients);
+  const storeAccounts = useTransactionStore((s) => s.accounts);
   const pendingFallback = useTransactionStore((s) => s.pendingFallback);
   const pendingFallbackQueueLength = useTransactionStore(
     (s) => s.pendingFallbackQueue.length
@@ -99,6 +100,19 @@ export default function TransactionFormScreen() {
   const isEditMode = existingTx !== null;
   const currency = existingTx?.currency ?? "INR";
 
+  const availableAccounts = useMemo(() => {
+    const base =
+      storeAccounts.length > 0 ? storeAccounts : [...TRANSACTION_ACCOUNTS];
+    if (existingTx?.account && !base.includes(existingTx.account)) {
+      return [...base, existingTx.account];
+    }
+    return base;
+  }, [storeAccounts, existingTx]);
+
+  const defaultAccount = availableAccounts.includes("GPay")
+    ? "GPay"
+    : (availableAccounts[0] ?? "GPay");
+
   const [step, setStep] = useState<FormStep>(
     isEditMode ? "details" : "amount"
   );
@@ -111,7 +125,9 @@ export default function TransactionFormScreen() {
   const [amountBuf, setAmountBuf] = useState<string>(() =>
     minorToNumpadBuffer(existingTx ? existingTx.amountMinor : 0)
   );
-  const [account, setAccount] = useState<string>(existingTx?.account ?? "GPay");
+  const [account, setAccount] = useState<string>(
+    existingTx?.account ?? defaultAccount
+  );
   const [counterparty, setCounterparty] = useState<string>(
     existingTx?.recipientDisplayName ?? ""
   );
@@ -168,7 +184,7 @@ export default function TransactionFormScreen() {
     setDirection("debit");
     setAmountMinor(0);
     setAmountBuf("");
-    setAccount("GPay");
+    setAccount(defaultAccount);
     setCounterparty("");
     setPartyQuery("");
     setSelectedCategoryId(null);
@@ -187,7 +203,7 @@ export default function TransactionFormScreen() {
     isSubmittingRef.current = false;
     isDeletingRef.current = false;
     fallbackHandledRef.current = false;
-  }, []);
+  }, [defaultAccount]);
 
   useEffect(() => {
     if (existingTx !== null && hydratedEditIdRef.current !== existingTx.id) {
@@ -270,7 +286,7 @@ export default function TransactionFormScreen() {
     if (isEditMode) {
       return {
         frequentAccounts: EMPTY_ACCOUNTS,
-        otherAccounts: TRANSACTION_ACCOUNTS,
+        otherAccounts: availableAccounts,
       };
     }
     const stats = new Map<string, { count: number; lastSeenAt: number }>();
@@ -285,7 +301,7 @@ export default function TransactionFormScreen() {
         stats.set(tx.account, { count: 1, lastSeenAt: tx.occurredAt });
       }
     }
-    const rankedFrequent = [...TRANSACTION_ACCOUNTS]
+    const rankedFrequent = [...availableAccounts]
       .filter((src) => (stats.get(src)?.count ?? 0) > 0)
       .sort((a, b) => {
         const sa = stats.get(a) ?? { count: 0, lastSeenAt: 0 };
@@ -294,11 +310,11 @@ export default function TransactionFormScreen() {
       })
       .slice(0, 3);
     const frequentSet = new Set<string>(rankedFrequent);
-    const remaining = TRANSACTION_ACCOUNTS.filter(
+    const remaining = availableAccounts.filter(
       (src) => !frequentSet.has(src)
     );
     return { frequentAccounts: rankedFrequent, otherAccounts: remaining };
-  }, [isEditMode, transactions]);
+  }, [isEditMode, transactions, availableAccounts]);
 
   const sortedRecipients = useMemo(() => {
     if (isEditMode) {
@@ -1092,6 +1108,7 @@ export default function TransactionFormScreen() {
               currency={currency}
               account={account}
               counterparty={counterparty}
+              availableAccounts={availableAccounts}
               frequentAccounts={frequentAccounts}
               otherAccounts={otherAccounts}
               validationError={validationError}
@@ -1142,6 +1159,7 @@ export default function TransactionFormScreen() {
             amountMinor={amountMinor}
             currency={currency}
             account={account}
+            availableAccounts={availableAccounts}
             counterparty={counterparty}
             monogram={monogram}
             openDrawer={openDrawer}

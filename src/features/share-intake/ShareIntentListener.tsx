@@ -41,6 +41,9 @@ export function ShareIntentListener() {
 
       const route = response.notification.request.content.data?.route;
       if (route === "/categories?tab=rules" || route === "/categorize") {
+        if (useTransactionStore.getState().onboardingCompleted === false) {
+          return;
+        }
         router.navigate({ pathname: "/categories", params: { tab: "rules" } });
         handledNotificationRef.current = dedupeKey;
         try {
@@ -87,7 +90,10 @@ export function ShareIntentListener() {
     const outcome = handleIncomingShare(shareIntent);
     resetShareIntent();
 
-    if (outcome.kind === "unmatched") {
+    if (
+      outcome.kind === "unmatched" &&
+      useTransactionStore.getState().onboardingCompleted !== false
+    ) {
       router.navigate("/transaction-form?mode=fallback");
     }
   }, [hasShareIntent, shareIntent, handleIncomingShare, resetShareIntent]);

@@ -16,13 +16,13 @@ import {
   PlusIcon,
   StatusDot,
 } from "@/components/ui";
-import { TRANSACTION_ACCOUNTS, type CategoryRecord } from "@/data/db/types";
+import type { CategoryRecord } from "@/data/db/types";
+import { getAccountMeta } from "@/features/onboarding/accountsCatalog";
 import type { TransactionDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatTransactionDate } from "@/utils/formatters";
 import {
-  ACCOUNT_META,
   FallbackPreviewCard,
   formatBigAmount,
   sharedStyles,
@@ -135,6 +135,7 @@ interface DetailsStepProps {
   amountMinor: number;
   currency: string;
   account: string;
+  availableAccounts: readonly string[];
   counterparty: string;
   monogram: string;
   openDrawer: OpenDrawer;
@@ -183,6 +184,7 @@ export const DetailsStep = memo(function DetailsStep({
   amountMinor,
   currency,
   account,
+  availableAccounts,
   counterparty,
   monogram,
   openDrawer,
@@ -216,10 +218,7 @@ export const DetailsStep = memo(function DetailsStep({
 }: DetailsStepProps) {
   const { colors, radii, spacing } = useTheme();
   const isCredit = direction === "credit";
-  const accountMeta = ACCOUNT_META[account] ?? {
-    badge: (account[0] || "A").toUpperCase(),
-    isGpayTone: false,
-  };
+  const accountMeta = getAccountMeta(account);
 
   const renderAccountRow = (label: string) => (
     <View>
@@ -283,7 +282,7 @@ export const DetailsStep = memo(function DetailsStep({
           ]}
         >
           <View style={styles.chipWrap}>
-            {TRANSACTION_ACCOUNTS.map((src) => {
+            {availableAccounts.map((src) => {
               const active = src === account;
               return (
                 <PillButton

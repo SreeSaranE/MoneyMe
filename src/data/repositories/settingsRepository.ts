@@ -1,4 +1,17 @@
-import type { SqliteExecutor } from "@/data/db/types";
+import { TRANSACTION_ACCOUNTS, type SqliteExecutor } from "@/data/db/types";
+import {
+  parseStoredAccounts,
+  sanitizeAccountList,
+  serializeStoredAccounts,
+} from "@/features/onboarding/accountsCatalog";
+
+const ONBOARDING_COMPLETED_KEY = "onboarding_completed";
+const SELECTED_ACCOUNTS_KEY = "selected_accounts";
+
+export interface OnboardingPersistenceState {
+  onboardingCompleted: boolean;
+  selectedAccounts: string[];
+}
 
 export function getSetting(db: SqliteExecutor, key: string): string | null {
   const row = db.getFirstSync<{ value: string }>(
@@ -19,4 +32,48 @@ export function setSetting(
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     [key, value]
   );
+}
+
+export function getOnboardingState(
+  db: SqliteExecutor
+): OnboardingPersistenceState {
+  const rows = db.getAllSync<{ key: string; value: string }>(
+    "SELECT key, value FROM app_settings WHERE key IN (?, ?)",
+    [ONBOARDING_COMPLETED_KEY, SELECTED_ACCOUNTS_KEY]
+  );
+  const byKey = new Map<string, string>();
+  for (const row of rows) {
+    byKey.set(row.key, row.value);
+  }
+
+  return {
+    onboardingCompleted: byKey.get(ONBOARDING_COMPLETED_KEY) === "1",
+    selectedAccounts: parseStoredAccounts(
+      byKey.get(SELECTED_ACCOUNTS_KEY) ?? null
+    ),
+  };
+}
+
+export function saveSelectedAccounts(
+  db: SqliteExecutor,
+  accounts: readonly string[]
+): string[] {
+  const cleaned = sanitizeAccountList(accounts);
+  const next = cleaned.length > 0 ? cleaned : [...TRANSACTION_ACCOUNTS];
+  setSetting(db, SELECTED_ACCOUNTS_KEY, serializeStoredAccounts(next));
+  return next;
+}
+
+export function completeOnboarding(
+  db: SqliteExecutor,
+  accounts: readonly string[]
+): OnboardingPersistenceState {
+  return db.withTransactionSync(() => {
+    const selectedAccounts = saveSelectedAccounts(db, accounts);
+    setSetting(db, ONBOARDING_COMPLETED_KEY, "1");
+    return {
+      onboardingCompleted: true,
+      selectedAccounts,
+    };
+  });
 }

@@ -2,12 +2,11 @@ import { memo } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { PillButton, SectionLabel } from "@/components/ui";
-import { TRANSACTION_ACCOUNTS } from "@/data/db/types";
+import { getAccountMeta } from "@/features/onboarding/accountsCatalog";
 import type { TransactionDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
 import {
-  ACCOUNT_META,
   FallbackPreviewCard,
   StepSummaryChips,
   sharedStyles,
@@ -22,6 +21,7 @@ interface AccountStepProps {
   currency: string;
   account: string;
   counterparty: string;
+  availableAccounts: readonly string[];
   frequentAccounts: readonly string[];
   otherAccounts: readonly string[];
   validationError: string | null;
@@ -40,6 +40,7 @@ export const AccountStep = memo(function AccountStep({
   currency,
   account,
   counterparty,
+  availableAccounts,
   frequentAccounts,
   otherAccounts,
   validationError,
@@ -53,10 +54,7 @@ export const AccountStep = memo(function AccountStep({
 
   const renderAccountChip = (src: string, onTray: boolean) => {
     const active = src === account;
-    const meta = ACCOUNT_META[src] ?? {
-      badge: (src[0] || "A").toUpperCase(),
-      isGpayTone: false,
-    };
+    const meta = getAccountMeta(src);
     return (
       <Pressable
         key={src}
@@ -204,7 +202,7 @@ export const AccountStep = memo(function AccountStep({
               Accounts
             </SectionLabel>
             <View style={sharedStyles.tagGrid}>
-              {TRANSACTION_ACCOUNTS.map((src) => renderAccountChip(src, true))}
+              {availableAccounts.map((src) => renderAccountChip(src, true))}
             </View>
           </View>
         </ScrollView>
