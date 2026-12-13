@@ -55,6 +55,7 @@ import {
   type CategoryIconKey,
   type CategoryIconOption,
 } from "@/features/categorization/categoryIcons";
+import type { TransactionDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatMinorCurrency } from "@/utils/formatters";
@@ -73,6 +74,45 @@ const COLOR_SWATCHES = [
 ] as const;
 
 type CategoriesTab = "rules" | "manage";
+
+const SHEET_DIRECTION_OPTIONS: readonly SegmentOption<TransactionDirection>[] =
+  [
+    { value: "debit", label: "Expense" },
+    { value: "credit", label: "Income" },
+  ];
+
+function getRuleKey(
+  recipientId: number,
+  direction: TransactionDirection
+): string {
+  return `${recipientId}:${direction}`;
+}
+
+function DirectionTag({ direction }: { direction: TransactionDirection }) {
+  const { colors, radii } = useTheme();
+  const isCredit = direction === "credit";
+
+  return (
+    <View
+      style={[
+        styles.directionTag,
+        {
+          backgroundColor: isCredit ? colors.successSoft : colors.surface,
+          borderRadius: radii.pill,
+        },
+      ]}
+    >
+      <Text
+        style={[
+          styles.directionTagText,
+          { color: isCredit ? colors.success : colors.textSecondary },
+        ]}
+      >
+        {isCredit ? "Income" : "Expense"}
+      </Text>
+    </View>
+  );
+}
 
 type CategoryListItem =
   | { kind: "section"; key: string; title: string; tight: boolean }
@@ -130,19 +170,25 @@ function buildCardSliceStyle(
 
 const CategoryAssignChip = memo(function CategoryAssignChip({
   recipientId,
+  direction,
   category,
   selected = false,
   onAssign,
 }: {
   recipientId: number;
+  direction: TransactionDirection;
   category: CategoryRecord;
   selected?: boolean;
-  onAssign: (recipientId: number, categoryId: number) => void;
+  onAssign: (
+    recipientId: number,
+    categoryId: number,
+    direction: TransactionDirection
+  ) => void;
 }) {
   const { colors } = useTheme();
   const handlePress = useCallback(() => {
-    onAssign(recipientId, category.id);
-  }, [onAssign, recipientId, category.id]);
+    onAssign(recipientId, category.id, direction);
+  }, [onAssign, recipientId, category.id, direction]);
 
   return (
     <PillButton
@@ -207,10 +253,15 @@ const PendingRecipientCard = memo(function PendingRecipientCard({
 }: {
   recipient: UncategorizedRecipientSummary;
   categories: readonly CategoryRecord[];
-  onAssign: (recipientId: number, categoryId: number) => void;
-  onCreateCategory: () => void;
+  onAssign: (
+    recipientId: number,
+    categoryId: number,
+    direction: TransactionDirection
+  ) => void;
+  onCreateCategory: (direction: TransactionDirection) => void;
 }) {
   const { colors } = useTheme();
+  const isCredit = recipient.direction === "credit";
 
   return (
     <SurfaceCard attention>
@@ -222,6 +273,7 @@ const PendingRecipientCard = memo(function PendingRecipientCard({
         >
           {recipient.displayName}
         </Text>
+        <DirectionTag direction={recipient.direction} />
       </View>
       <Text style={[styles.pendingSub, { color: colors.textSecondary }]}>
         {recipient.transactionCount}{" "}
@@ -232,13 +284,14 @@ const PendingRecipientCard = memo(function PendingRecipientCard({
       {categories.length === 0 ? (
         <View style={styles.emptyActionWrap}>
           <Text style={[styles.emptyHint, { color: colors.textSecondary }]}>
-            No categories yet. Create one to categorize this recipient.
+            No {isCredit ? "income" : "expense"} categories yet. Create one to
+            categorize this {isCredit ? "sender" : "recipient"}.
           </Text>
           <PillButton
             label="+ New Category"
             variant="primary"
             size="sm"
-            onPress={onCreateCategory}
+            onPress={() => onCreateCategory(recipient.direction)}
           />
         </View>
       ) : (
@@ -247,6 +300,7 @@ const PendingRecipientCard = memo(function PendingRecipientCard({
             <CategoryAssignChip
               key={cat.id}
               recipientId={recipient.id}
+              direction={recipient.direction}
               category={cat}
               onAssign={onAssign}
             />
@@ -272,11 +326,16 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
   isFirst: boolean;
   isLast: boolean;
   isExpanded: boolean;
-  onToggleEdit: (recipientId: number) => void;
-  onAssignAndClose: (recipientId: number, categoryId: number) => void;
+  onToggleEdit: (ruleKey: string) => void;
+  onAssignAndClose: (
+    recipientId: number,
+    categoryId: number,
+    direction: TransactionDirection
+  ) => void;
   onDelete: (rule: LearnedRecipientSummary) => void;
 }) {
   const { colors, radii, spacing, typography } = useTheme();
+  const ruleKey = getRuleKey(rule.id, rule.direction);
   const sliceStyle = buildCardSliceStyle(
     isFirst,
     isLast,
@@ -308,12 +367,19 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
               size={32}
             />
             <View style={styles.listRowLeft}>
-              <Text
-                style={[typography.rowTitle, { color: colors.text }]}
-                numberOfLines={1}
-              >
-                {rule.displayName}
-              </Text>
+              <View style={styles.ruleTitleRow}>
+                <Text
+                  style={[
+                    typography.rowTitle,
+                    styles.ruleTitleText,
+                    { color: colors.text },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {rule.displayName}
+                </Text>
+                <DirectionTag direction={rule.direction} />
+              </View>
               <Text
                 style={[
                   typography.rowSub,
@@ -332,7 +398,7 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
               label={isExpanded ? "Done" : "Edit"}
               variant="secondary"
               size="sm"
-              onPress={() => onToggleEdit(rule.id)}
+              onPress={() => onToggleEdit(ruleKey)}
             />
             <PillButton
               label="Delete"
@@ -352,8 +418,9 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
                 <CategoryAssignChip
                   key={cat.id}
                   recipientId={rule.id}
+                  direction={rule.direction}
                   category={cat}
-                  selected={cat.id === rule.categoryId}
+                  selected={cat.id === rule.learnedCategoryId}
                   onAssign={onAssignAndClose}
                 />
               ))}
@@ -464,11 +531,15 @@ export default function CategoriesScreen() {
   const [activeTab, setActiveTab] = useState<CategoriesTab>(
     params.tab === "manage" ? "manage" : "rules"
   );
-  const [editingRuleId, setEditingRuleId] = useState<number | null>(null);
+  const [manageDirection, setManageDirection] =
+    useState<TransactionDirection>("debit");
+  const [editingRuleKey, setEditingRuleKey] = useState<string | null>(null);
 
   const [sheetVisible, setSheetVisible] = useState(false);
   const [editingCategory, setEditingCategory] =
     useState<CategoryRecord | null>(null);
+  const [selectedDirection, setSelectedDirection] =
+    useState<TransactionDirection>("debit");
   const [nameInput, setNameInput] = useState("");
   const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0]);
   const [selectedIcon, setSelectedIcon] = useState<CategoryIconKey>(
@@ -512,6 +583,15 @@ export default function CategoriesScreen() {
       ? Math.max(120, Math.round(availableSheetViewport * 0.28))
       : Math.min(340, Math.round(availableSheetViewport * 0.42));
 
+  const debitCategories = useMemo(
+    () => categories.filter((c) => c.direction === "debit"),
+    [categories]
+  );
+  const creditCategories = useMemo(
+    () => categories.filter((c) => c.direction === "credit"),
+    [categories]
+  );
+
   const groupedIcons = useMemo(() => getGroupedCategoryIcons(), []);
   const suggestedIcons = useMemo(
     () => getSuggestedCategoryIcons(nameInput),
@@ -528,13 +608,15 @@ export default function CategoriesScreen() {
 
   useEffect(() => {
     if (
-      editingRuleId !== null &&
+      editingRuleKey !== null &&
       (activeTab !== "rules" ||
-        !learnedRecipients.some((r) => r.id === editingRuleId))
+        !learnedRecipients.some(
+          (r) => getRuleKey(r.id, r.direction) === editingRuleKey
+        ))
     ) {
-      setEditingRuleId(null);
+      setEditingRuleKey(null);
     }
-  }, [activeTab, learnedRecipients, editingRuleId]);
+  }, [activeTab, learnedRecipients, editingRuleKey]);
 
   useEffect(() => {
     if (!sheetVisible) {
@@ -573,25 +655,33 @@ export default function CategoriesScreen() {
   const handleSheetDismissed = useCallback(() => {
     hasManualIconPickRef.current = false;
     setEditingCategory(null);
+    setSelectedDirection("debit");
     setNameInput("");
     setSelectedColor(COLOR_SWATCHES[0]);
     setSelectedIcon(DEFAULT_CATEGORY_ICON);
     setSheetError(null);
   }, []);
 
-  const handleOpenCreate = useCallback(() => {
-    hasManualIconPickRef.current = false;
-    setEditingCategory(null);
-    setNameInput("");
-    setSelectedColor(COLOR_SWATCHES[0]);
-    setSelectedIcon(DEFAULT_CATEGORY_ICON);
-    setSheetError(null);
-    setSheetVisible(true);
-  }, []);
+  const handleOpenCreate = useCallback(
+    (initialDirection?: TransactionDirection) => {
+      hasManualIconPickRef.current = false;
+      setEditingCategory(null);
+      setSelectedDirection(
+        initialDirection ?? (activeTab === "manage" ? manageDirection : "debit")
+      );
+      setNameInput("");
+      setSelectedColor(COLOR_SWATCHES[0]);
+      setSelectedIcon(DEFAULT_CATEGORY_ICON);
+      setSheetError(null);
+      setSheetVisible(true);
+    },
+    [activeTab, manageDirection]
+  );
 
   const handleOpenEdit = useCallback((cat: CategoryRecord) => {
     hasManualIconPickRef.current = true;
     setEditingCategory(cat);
+    setSelectedDirection(cat.direction);
     setNameInput(cat.name);
     setSelectedColor(cat.color ?? COLOR_SWATCHES[9]);
     setSelectedIcon(resolveCategoryIconKey(cat.icon));
@@ -609,6 +699,7 @@ export default function CategoriesScreen() {
     const lower = trimmed.toLocaleLowerCase();
     const isDuplicate = categories.some(
       (c) =>
+        c.direction === selectedDirection &&
         c.name.trim().toLocaleLowerCase() === lower &&
         c.id !== editingCategory?.id
     );
@@ -620,16 +711,21 @@ export default function CategoriesScreen() {
     const ok = editingCategory
       ? editCategory(editingCategory.id, {
           name: trimmed,
+          direction: selectedDirection,
           color: selectedColor,
           icon: selectedIcon,
         })
       : addCategory({
           name: trimmed,
+          direction: selectedDirection,
           color: selectedColor,
           icon: selectedIcon,
         });
 
     if (ok) {
+      if (activeTab === "manage") {
+        setManageDirection(selectedDirection);
+      }
       closeSheet();
     } else {
       const message =
@@ -666,37 +762,47 @@ export default function CategoriesScreen() {
   );
 
   const handleAssign = useCallback(
-    (recipientId: number, categoryId: number) => {
-      assignCategoryToRecipient(recipientId, categoryId);
+    (
+      recipientId: number,
+      categoryId: number,
+      direction: TransactionDirection
+    ) => {
+      assignCategoryToRecipient(recipientId, categoryId, direction);
     },
     [assignCategoryToRecipient]
   );
 
-  const handleToggleRuleEdit = useCallback((recipientId: number) => {
-    setEditingRuleId((prev) => (prev === recipientId ? null : recipientId));
+  const handleToggleRuleEdit = useCallback((ruleKey: string) => {
+    setEditingRuleKey((prev) => (prev === ruleKey ? null : ruleKey));
   }, []);
 
   const handleAssignRuleAndClose = useCallback(
-    (recipientId: number, categoryId: number) => {
-      assignCategoryToRecipient(recipientId, categoryId);
-      setEditingRuleId(null);
+    (
+      recipientId: number,
+      categoryId: number,
+      direction: TransactionDirection
+    ) => {
+      assignCategoryToRecipient(recipientId, categoryId, direction);
+      setEditingRuleKey(null);
     },
     [assignCategoryToRecipient]
   );
 
   const handleDeleteRule = useCallback(
     (rule: LearnedRecipientSummary) => {
+      const directionWord = rule.direction === "credit" ? "income" : "expense";
+      const targetKey = getRuleKey(rule.id, rule.direction);
       Alert.alert(
         "Remove learned rule?",
-        `Stop auto-categorizing future transactions for ${rule.displayName}? Past transactions will keep their category.`,
+        `Stop auto-categorizing future ${directionWord} transactions for ${rule.displayName}? Past transactions will keep their category.`,
         [
           { text: "Cancel", style: "cancel" },
           {
             text: "Remove",
             style: "destructive",
             onPress: () => {
-              clearLearnedRecipientCategory(rule.id);
-              setEditingRuleId((prev) => (prev === rule.id ? null : prev));
+              clearLearnedRecipientCategory(rule.id, rule.direction);
+              setEditingRuleKey((prev) => (prev === targetKey ? null : prev));
             },
           },
         ]
@@ -720,6 +826,16 @@ export default function CategoriesScreen() {
     [uncategorizedRecipients.length, categories.length]
   );
 
+  const manageDirectionOptions = useMemo<
+    readonly SegmentOption<TransactionDirection>[]
+  >(
+    () => [
+      { value: "debit", label: `Expense (${debitCategories.length})` },
+      { value: "credit", label: `Income (${creditCategories.length})` },
+    ],
+    [debitCategories.length, creditCategories.length]
+  );
+
   const listItems = useMemo<CategoryListItem[]>(() => {
     if (activeTab === "rules") {
       const items: CategoryListItem[] = [];
@@ -733,7 +849,7 @@ export default function CategoriesScreen() {
         for (const r of uncategorizedRecipients) {
           items.push({
             kind: "pending",
-            key: `pending-${r.id}`,
+            key: `pending-${r.id}-${r.direction}`,
             recipient: r,
           });
         }
@@ -754,7 +870,7 @@ export default function CategoriesScreen() {
           const rule = learnedRecipients[i];
           items.push({
             kind: "learned",
-            key: `learned-${rule.id}`,
+            key: `learned-${rule.id}-${rule.direction}`,
             rule,
             isFirst: i === 0,
             isLast: i === len - 1,
@@ -764,18 +880,28 @@ export default function CategoriesScreen() {
       return items;
     }
 
-    if (categories.length === 0) {
+    const manageCategories =
+      manageDirection === "credit" ? creditCategories : debitCategories;
+
+    if (manageCategories.length === 0) {
       return [{ kind: "emptyCategories", key: "empty-categories" }];
     }
 
-    return categories.map((cat, idx) => ({
+    return manageCategories.map((cat, idx) => ({
       kind: "category",
       key: `cat-${cat.id}`,
       category: cat,
       isFirst: idx === 0,
-      isLast: idx === categories.length - 1,
+      isLast: idx === manageCategories.length - 1,
     }));
-  }, [activeTab, uncategorizedRecipients, learnedRecipients, categories]);
+  }, [
+    activeTab,
+    uncategorizedRecipients,
+    learnedRecipients,
+    manageDirection,
+    debitCategories,
+    creditCategories,
+  ]);
 
   const keyExtractor = useCallback((item: CategoryListItem) => item.key, []);
 
@@ -788,7 +914,11 @@ export default function CategoriesScreen() {
           return (
             <PendingRecipientCard
               recipient={item.recipient}
-              categories={categories}
+              categories={
+                item.recipient.direction === "credit"
+                  ? creditCategories
+                  : debitCategories
+              }
               onAssign={handleAssign}
               onCreateCategory={handleOpenCreate}
             />
@@ -806,10 +936,16 @@ export default function CategoriesScreen() {
           return (
             <LearnedRuleRow
               rule={item.rule}
-              categories={categories}
+              categories={
+                item.rule.direction === "credit"
+                  ? creditCategories
+                  : debitCategories
+              }
               isFirst={item.isFirst}
               isLast={item.isLast}
-              isExpanded={editingRuleId === item.rule.id}
+              isExpanded={
+                editingRuleKey === getRuleKey(item.rule.id, item.rule.direction)
+              }
               onToggleEdit={handleToggleRuleEdit}
               onAssignAndClose={handleAssignRuleAndClose}
               onDelete={handleDeleteRule}
@@ -819,14 +955,16 @@ export default function CategoriesScreen() {
           return (
             <SurfaceCard style={styles.emptyCategoriesCard}>
               <Text style={[typography.body, { color: colors.textSecondary }]}>
-                No categories yet. Create your first category to start
-                organizing transactions.
+                No {manageDirection === "credit" ? "income" : "expense"}{" "}
+                categories yet. Create your first{" "}
+                {manageDirection === "credit" ? "income" : "expense"} category
+                to start organizing transactions.
               </Text>
               <PillButton
                 label="+ New Category"
                 variant="primary"
                 size="md"
-                onPress={handleOpenCreate}
+                onPress={() => handleOpenCreate(manageDirection)}
               />
             </SurfaceCard>
           );
@@ -843,9 +981,11 @@ export default function CategoriesScreen() {
       }
     },
     [
-      categories,
+      debitCategories,
+      creditCategories,
+      manageDirection,
       colors.textSecondary,
-      editingRuleId,
+      editingRuleKey,
       handleAssign,
       handleAssignRuleAndClose,
       handleConfirmDelete,
@@ -883,7 +1023,7 @@ export default function CategoriesScreen() {
               label="+ New"
               variant="primary"
               size="sm"
-              onPress={handleOpenCreate}
+              onPress={() => handleOpenCreate()}
             />
           </>
         }
@@ -911,11 +1051,20 @@ export default function CategoriesScreen() {
           onChange={setActiveTab}
           style={styles.tabSegment}
         />
+
+        {activeTab === "manage" ? (
+          <SegmentedControl
+            options={manageDirectionOptions}
+            value={manageDirection}
+            onChange={setManageDirection}
+            style={styles.directionSegment}
+          />
+        ) : null}
       </View>
 
       <FlatList
         data={listItems}
-        extraData={editingRuleId}
+        extraData={editingRuleKey}
         keyExtractor={keyExtractor}
         renderItem={renderItem}
         keyboardShouldPersistTaps="handled"
@@ -991,6 +1140,19 @@ export default function CategoriesScreen() {
                 </Text>
               </View>
 
+              <SectionLabel tight>Type</SectionLabel>
+              <SegmentedControl
+                options={SHEET_DIRECTION_OPTIONS}
+                value={selectedDirection}
+                onChange={(dir) => {
+                  setSelectedDirection(dir);
+                  if (sheetError) {
+                    setSheetError(null);
+                  }
+                }}
+                style={styles.sheetDirectionSegment}
+              />
+
               <SectionLabel tight>Name</SectionLabel>
               <TextInput
                 value={nameInput}
@@ -1000,7 +1162,11 @@ export default function CategoriesScreen() {
                     setSheetError(null);
                   }
                 }}
-                placeholder="e.g. Subscriptions, Fuel"
+                placeholder={
+                  selectedDirection === "credit"
+                    ? "e.g. Salary, Dividend"
+                    : "e.g. Subscriptions, Fuel"
+                }
                 placeholderTextColor={colors.textTertiary}
                 returnKeyType="done"
                 onSubmitEditing={handleSaveCategory}
@@ -1136,6 +1302,29 @@ const styles = StyleSheet.create({
   },
   tabSegment: {
     marginBottom: 14,
+  },
+  directionSegment: {
+    marginBottom: 14,
+  },
+  sheetDirectionSegment: {
+    marginBottom: 12,
+  },
+  directionTag: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  directionTagText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  ruleTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  ruleTitleText: {
+    flexShrink: 1,
   },
   titleLine: {
     flexDirection: "row",

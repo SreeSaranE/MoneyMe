@@ -68,6 +68,18 @@ const STEP_ORDER: Record<FormStep, number> = {
 const STEP_TRANSITION_DURATION_MS = 180;
 const STEP_SLIDE_DISTANCE_PX = 14;
 
+function getRecipientCategoryId(
+  recipient: RecipientSummary | null | undefined,
+  direction: TransactionDirection
+): number | null {
+  if (!recipient) {
+    return null;
+  }
+  return direction === "credit"
+    ? recipient.creditCategoryId
+    : recipient.categoryId;
+}
+
 export default function TransactionFormScreen() {
   const params = useLocalSearchParams<{ id?: string; mode?: string }>();
   const rawId = typeof params.id === "string" ? params.id.trim() : "";
@@ -262,9 +274,14 @@ export default function TransactionFormScreen() {
     }
   }, [hasEditingParam, editingId, existingTx, resetCreateForm]);
 
+  const directionCategories = useMemo(
+    () => categories.filter((c) => c.direction === direction),
+    [categories, direction]
+  );
+
   const selectedCategory = useMemo(
-    () => categories.find((c) => c.id === selectedCategoryId) ?? null,
-    [categories, selectedCategoryId]
+    () => directionCategories.find((c) => c.id === selectedCategoryId) ?? null,
+    [directionCategories, selectedCategoryId]
   );
   const validCategoryId = selectedCategory?.id ?? null;
 
@@ -350,15 +367,18 @@ export default function TransactionFormScreen() {
     if (!lowerPartyQuery) {
       return sortedRecipients;
     }
-    return sortedRecipients.filter(
-      (r) =>
+    return sortedRecipients.filter((r) => {
+      const catName =
+        (direction === "credit" ? r.creditCategoryName : r.categoryName) ?? "";
+      return (
         r.displayName.toLowerCase().includes(lowerPartyQuery) ||
         r.normalizedName.includes(lowerPartyQuery) ||
         (normalizedPartyQuery.length > 0 &&
           r.normalizedName.includes(normalizedPartyQuery)) ||
-        (r.categoryName ?? "").toLowerCase().includes(lowerPartyQuery)
-    );
-  }, [isEditMode, sortedRecipients, lowerPartyQuery, normalizedPartyQuery]);
+        catName.toLowerCase().includes(lowerPartyQuery)
+      );
+    });
+  }, [isEditMode, sortedRecipients, lowerPartyQuery, normalizedPartyQuery, direction]);
 
   const hasExactPartyMatch = useMemo(() => {
     if (isEditMode || !normalizedPartyQuery) {
@@ -421,11 +441,11 @@ export default function TransactionFormScreen() {
     (r: RecipientSummary) => {
       handleSelectRecipient({
         displayName: r.displayName,
-        categoryId: r.categoryId,
+        categoryId: getRecipientCategoryId(r, direction),
         isExisting: true,
       });
     },
-    [handleSelectRecipient]
+    [handleSelectRecipient, direction]
   );
 
   const handleSelectCustomRecipient = useCallback(
@@ -619,9 +639,30 @@ export default function TransactionFormScreen() {
     setDirection(nextDir);
     setValidationError(null);
     setPartyQuery("");
-    if (openDrawer === "account") {
+    if (openDrawer === "account" || openDrawer === "category") {
       setOpenDrawer(null);
     }
+
+    if (isEditMode) {
+      setSelectedCategoryId(
+        existingTx && existingTx.direction === nextDir
+          ? existingTx.categoryId
+          : null
+      );
+      setCategoryAutoApplied(false);
+    } else {
+      const nextLearnedId = getRecipientCategoryId(matchedRecipient, nextDir);
+      if (nextLearnedId !== null) {
+        setSelectedCategoryId(nextLearnedId);
+        setCategoryAutoApplied(true);
+      } else {
+        setSelectedCategoryId(null);
+        setCategoryAutoApplied(false);
+      }
+    }
+    setRememberForRecipient(false);
+    rememberTouchedRef.current = false;
+
     if (!isEditMode && step === "to") {
       if (nextDir === "credit" && !counterparty.trim()) {
         setStep("from");
@@ -706,8 +747,9 @@ export default function TransactionFormScreen() {
       if (matched) {
         resolved = matched.displayName;
         setCounterparty(matched.displayName);
-        if (matched.categoryId !== null) {
-          setSelectedCategoryId(matched.categoryId);
+        const learnedCategoryId = getRecipientCategoryId(matched, direction);
+        if (learnedCategoryId !== null) {
+          setSelectedCategoryId(learnedCategoryId);
           setCategoryAutoApplied(true);
         } else {
           if (categoryAutoApplied) {
@@ -742,6 +784,7 @@ export default function TransactionFormScreen() {
     trimmedPartyQuery,
     recipients,
     normalizedPartyQuery,
+    direction,
     categoryAutoApplied,
     isCredit,
   ]);
@@ -762,11 +805,13 @@ export default function TransactionFormScreen() {
       if (categoryId === null) {
         setRememberForRecipient(false);
       } else if (!rememberTouchedRef.current) {
-        setRememberForRecipient(!matchedRecipient?.categoryId);
+        setRememberForRecipient(
+          !getRecipientCategoryId(matchedRecipient, direction)
+        );
       }
       setOpenDrawer(null);
     },
-    [matchedRecipient]
+    [matchedRecipient, direction]
   );
 
   const handleOpenNumpad = useCallback(() => {
@@ -1236,7 +1281,7 @@ export default function TransactionFormScreen() {
               counterparty={counterparty}
               monogram={monogram}
               openDrawer={openDrawer}
-              categories={categories}
+              categories={directionCategories}
               selectedCategory={selectedCategory}
               validCategoryId={validCategoryId}
               categoryAutoApplied={categoryAutoApplied}

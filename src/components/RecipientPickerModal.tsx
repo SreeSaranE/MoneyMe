@@ -42,12 +42,18 @@ const EMPTY_RECIPIENTS: RecipientSummary[] = [];
 
 const RecipientRowItem = memo(function RecipientRowItem({
   item,
+  direction,
   onPick,
 }: {
   item: RecipientSummary;
+  direction: TransactionDirection;
   onPick: (recipient: RecipientSummary) => void;
 }) {
   const { colors, radii } = useTheme();
+  const catName =
+    direction === "credit" ? item.creditCategoryName : item.categoryName;
+  const catColor =
+    direction === "credit" ? item.creditCategoryColor : item.categoryColor;
 
   return (
     <Pressable
@@ -81,17 +87,14 @@ const RecipientRowItem = memo(function RecipientRowItem({
             {item.displayName}
           </Text>
           <View style={styles.rowMeta}>
-            {item.categoryName ? (
+            {catName ? (
               <>
-                <StatusDot
-                  size={7}
-                  color={item.categoryColor ?? colors.success}
-                />
+                <StatusDot size={7} color={catColor ?? colors.success} />
                 <Text
                   style={[styles.rowMetaText, { color: colors.textSecondary }]}
                   numberOfLines={1}
                 >
-                  {item.categoryName}
+                  {catName}
                 </Text>
               </>
             ) : (
@@ -189,15 +192,18 @@ export function RecipientPickerModal({
     if (!lowerQuery) {
       return sortedRecipients;
     }
-    return sortedRecipients.filter(
-      (r) =>
+    return sortedRecipients.filter((r) => {
+      const catName =
+        (direction === "credit" ? r.creditCategoryName : r.categoryName) ?? "";
+      return (
         r.displayName.toLowerCase().includes(lowerQuery) ||
         r.normalizedName.includes(lowerQuery) ||
         (normalizedQuery.length > 0 &&
           r.normalizedName.includes(normalizedQuery)) ||
-        (r.categoryName ?? "").toLowerCase().includes(lowerQuery)
-    );
-  }, [isActive, sortedRecipients, lowerQuery, normalizedQuery]);
+        catName.toLowerCase().includes(lowerQuery)
+      );
+    });
+  }, [isActive, sortedRecipients, lowerQuery, normalizedQuery, direction]);
 
   const exactMatch = useMemo(() => {
     if (!isActive || !normalizedQuery) {
@@ -212,20 +218,24 @@ export function RecipientPickerModal({
     (r: RecipientSummary) => {
       onSelect({
         displayName: r.displayName,
-        categoryId: r.categoryId,
+        categoryId: direction === "credit" ? r.creditCategoryId : r.categoryId,
         isExisting: true,
       });
     },
-    [onSelect]
+    [onSelect, direction]
   );
 
   const keyExtractor = useCallback((item: RecipientSummary) => String(item.id), []);
 
   const renderItem = useCallback(
     ({ item }: ListRenderItemInfo<RecipientSummary>) => (
-      <RecipientRowItem item={item} onPick={handlePickExisting} />
+      <RecipientRowItem
+        item={item}
+        direction={direction}
+        onPick={handlePickExisting}
+      />
     ),
-    [handlePickExisting]
+    [direction, handlePickExisting]
   );
 
   const handleCreateNew = () => {
