@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { DEFAULT_CATEGORIES } from "@/data/db/seed";
+import { ALL_DEFAULT_CATEGORIES } from "@/data/db/seed";
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
   getRecipientStatsSnapshot,
@@ -287,6 +287,48 @@ describe("smart memory-based auto-categorization", () => {
         seenAtMs: 1796368000000,
       });
 
+      // Mixed debit + credit recipient: uncategorized credit + learned credit.
+      const dividend = getCategoryByName(db, "Dividend", "credit");
+      const otherDebit = getCategoryByName(db, "Other", "debit");
+      assert.ok(dividend && otherDebit);
+
+      const zerodhaDebit = recordTransaction(db, {
+        amountMinor: 50000,
+        direction: "debit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: 1796369500000,
+      });
+      const zerodhaCredit = recordTransaction(db, {
+        amountMinor: 12000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: 1796369600000,
+      });
+      assert.equal(zerodhaDebit.status, "created");
+      assert.equal(zerodhaCredit.status, "created");
+      if (
+        zerodhaDebit.status !== "created" ||
+        zerodhaCredit.status !== "created"
+      ) {
+        return;
+      }
+      learnRecipientCategory(db, {
+        recipientId: zerodhaDebit.recipient.id,
+        categoryId: otherDebit.id,
+        direction: "debit",
+      });
+      learnRecipientCategory(db, {
+        recipientId: zerodhaCredit.recipient.id,
+        categoryId: dividend.id,
+        direction: "credit",
+      });
+      recordTransaction(db, {
+        amountMinor: 8000,
+        direction: "credit",
+        recipientDisplayName: "Friend Payback",
+        occurredAt: 1796369700000,
+      });
+
       const snap = getRecipientStatsSnapshot(db);
       assert.deepEqual(snap.recipients, listRecipientsWithStats(db));
       assert.deepEqual(
@@ -299,7 +341,108 @@ describe("smart memory-based auto-categorization", () => {
         snap.pendingTransactionCount,
         countUncategorizedTransactions(db)
       );
-      assert.equal(snap.pendingTransactionCount, 3);
+      assert.equal(snap.pendingTransactionCount, 4);
+    } finally {
+      close();
+    }
+  });
+
+  it("learns, backfills, auto-categorizes, and forgets debit and credit rules independently per recipient", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const otherDebit = getCategoryByName(db, "Other", "debit");
+      const dividend = getCategoryByName(db, "Dividend", "credit");
+      assert.ok(otherDebit && dividend);
+
+      const debit1 = recordTransaction(db, {
+        amountMinor: 90000,
+        direction: "debit",
+        recipientDisplayName: "Zerodha Broking Ltd",
+        occurredAt: 1796430745000,
+      });
+      const credit1 = recordTransaction(db, {
+        amountMinor: 25000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha Broking Ltd",
+        occurredAt: 1796430845000,
+      });
+      assert.equal(debit1.status, "created");
+      assert.equal(credit1.status, "created");
+      if (debit1.status !== "created" || credit1.status !== "created") return;
+
+      const queueBefore = getCategorizationQueue(db);
+      assert.equal(queueBefore.pendingRecipientCount, 2);
+      assert.equal(queueBefore.pendingTransactionCount, 2);
+
+      // Mismatched category direction must throw.
+      assert.throws(
+        () =>
+          learnRecipientCategory(db, {
+            recipientId: debit1.recipient.id,
+            categoryId: dividend.id,
+            direction: "debit",
+          }),
+        /is for credit transactions, not debit/
+      );
+
+      // Learn debit rule -> backfills only debit tx.
+      const learnedDebit = learnRecipientCategory(db, {
+        recipientId: debit1.recipient.id,
+        categoryId: otherDebit.id,
+        direction: "debit",
+      });
+      assert.equal(learnedDebit.backfilledCount, 1);
+      assert.equal(learnedDebit.direction, "debit");
+      assert.equal(
+        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "debit"),
+        otherDebit.id
+      );
+      assert.equal(
+        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
+        null
+      );
+
+      // Learn credit rule -> backfills only credit tx.
+      const learnedCredit = learnRecipientCategory(db, {
+        recipientId: credit1.recipient.id,
+        categoryId: dividend.id,
+        direction: "credit",
+      });
+      assert.equal(learnedCredit.backfilledCount, 1);
+      assert.equal(learnedCredit.direction, "credit");
+      assert.equal(
+        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
+        dividend.id
+      );
+
+      // Future transactions inherit per direction.
+      const debit2 = recordTransaction(db, {
+        amountMinor: 15000,
+        direction: "debit",
+        recipientDisplayName: "Zerodha Broking Ltd",
+        occurredAt: 1796430945000,
+      });
+      const credit2 = recordTransaction(db, {
+        amountMinor: 30000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha Broking Ltd",
+        occurredAt: 1796431045000,
+      });
+      assert.equal(debit2.status, "created");
+      assert.equal(credit2.status, "created");
+      if (debit2.status !== "created" || credit2.status !== "created") return;
+      assert.equal(debit2.transaction.categoryId, otherDebit.id);
+      assert.equal(credit2.transaction.categoryId, dividend.id);
+
+      // Forgetting credit rule leaves debit rule intact.
+      const afterForgetCredit = forgetRecipientCategory(
+        db,
+        debit1.recipient.id,
+        "credit"
+      );
+      assert.equal(afterForgetCredit?.categoryId, otherDebit.id);
+      assert.equal(afterForgetCredit?.creditCategoryId, null);
+      assert.equal(getCategorizationQueue(db).learnedRecipients.length, 1);
     } finally {
       close();
     }
@@ -467,7 +610,7 @@ describe("notification controller concurrency", () => {
 
 describe("categoryIcons catalog", () => {
   it("covers all default seed icons and resolves fallbacks safely", () => {
-    for (const seed of DEFAULT_CATEGORIES) {
+    for (const seed of ALL_DEFAULT_CATEGORIES) {
       assert.equal(
         isValidCategoryIconKey(seed.icon),
         true,

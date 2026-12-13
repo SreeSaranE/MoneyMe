@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { getSchemaVersion, MIGRATIONS, runMigrations } from "@/data/db/migrations";
-import { DEFAULT_CATEGORIES, seedDefaultCategories } from "@/data/db/seed";
+import {
+  ALL_DEFAULT_CATEGORIES,
+  DEFAULT_CATEGORIES,
+  DEFAULT_INCOME_CATEGORIES,
+  seedDefaultCategories,
+} from "@/data/db/seed";
 import {
   createCategory,
   deleteCategory,
@@ -50,18 +55,26 @@ describe("SQLite migrations and seeding", () => {
     const { db, close } = createTestDatabase({ seed: true });
     try {
       const first = listCategories(db);
-      assert.equal(first.length, DEFAULT_CATEGORIES.length);
+      assert.equal(first.length, ALL_DEFAULT_CATEGORIES.length);
+      assert.equal(
+        listCategories(db, { direction: "debit" }).length,
+        DEFAULT_CATEGORIES.length
+      );
+      assert.equal(
+        listCategories(db, { direction: "credit" }).length,
+        DEFAULT_INCOME_CATEGORIES.length
+      );
       assert.ok(first.every((c) => c.isDefault));
 
       seedDefaultCategories(db);
       const second = listCategories(db);
-      assert.equal(second.length, DEFAULT_CATEGORIES.length);
+      assert.equal(second.length, ALL_DEFAULT_CATEGORIES.length);
     } finally {
       close();
     }
   });
 
-  it("upgrades a populated v1 database cleanly to v4 and collapses duplicate categories", () => {
+  it("upgrades a populated v1 database cleanly to v5 and scopes categories by direction", () => {
     const { db, close } = createTestDatabase({ migrate: false });
     try {
       // Apply only v1 schema.
@@ -78,7 +91,9 @@ describe("SQLite migrations and seeding", () => {
         `INSERT INTO categories (name, color, icon, is_default, created_at)
          VALUES ('food', '#16A34A', 'tag', 0, 1796369483000)`
       );
-      const cat1 = getCategoryByName(db, "Food");
+      const cat1 = db.getFirstSync<{ id: number }>(
+        "SELECT id FROM categories WHERE name = 'Food'"
+      );
       const dupCat = db.getFirstSync<{ id: number }>(
         "SELECT id FROM categories WHERE name = 'food'"
       );
@@ -89,7 +104,9 @@ describe("SQLite migrations and seeding", () => {
          VALUES ('zomato', 'Zomato', ?, 1796369482000)`,
         [dupCat.id]
       );
-      const rec = getRecipientByNormalizedName(db, "zomato");
+      const rec = db.getFirstSync<{ id: number }>(
+        "SELECT id FROM recipients WHERE normalized_name = 'zomato'"
+      );
       assert.ok(rec);
 
       db.runSync(
@@ -99,6 +116,13 @@ describe("SQLite migrations and seeding", () => {
          ) VALUES (12000, 'INR', 'debit', ?, ?, 1796369482000, 'v1:1796369482|12000|debit|zomato', NULL, 'manual', 1796369482000)`,
         [rec.id, dupCat.id]
       );
+      db.runSync(
+        `INSERT INTO transactions (
+           amount_minor, currency, direction, recipient_id, category_id,
+           occurred_at, fingerprint, raw_share_title, source, created_at
+         ) VALUES (50000, 'INR', 'credit', ?, ?, 1796369490000, 'v1:1796369490|50000|credit|zomato', NULL, 'manual', 1796369490000)`,
+        [rec.id, cat1.id]
+      );
 
       const finalVersion = runMigrations(db);
       assert.equal(finalVersion, MIGRATIONS[MIGRATIONS.length - 1].version);
@@ -106,25 +130,39 @@ describe("SQLite migrations and seeding", () => {
       const catsAfter = listCategories(db);
       assert.equal(catsAfter.length, 1);
       assert.equal(catsAfter[0].id, cat1.id);
+      assert.equal(catsAfter[0].direction, "debit");
 
       const recAfter = getRecipientByNormalizedName(db, "zomato");
       assert.equal(recAfter?.categoryId, cat1.id);
+      assert.equal(recAfter?.creditCategoryId, null);
 
       const txs = listTransactions(db);
-      assert.equal(txs.length, 1);
-      assert.equal(txs[0].categoryId, cat1.id);
-      assert.equal(txs[0].account, "GPay");
-      assert.equal(txs[0].description, null);
-      assert.deepEqual(txs[0].products, []);
+      assert.equal(txs.length, 2);
+      const debitTx = txs.find((t) => t.direction === "debit");
+      const creditTx = txs.find((t) => t.direction === "credit");
+      assert.equal(debitTx?.categoryId, cat1.id);
+      assert.equal(creditTx?.categoryId, null);
+      assert.equal(debitTx?.account, "GPay");
+      assert.equal(debitTx?.description, null);
+      assert.deepEqual(debitTx?.products, []);
 
       const indexes = db.getAllSync<{ name: string }>(
         "SELECT name FROM sqlite_master WHERE type = 'index'"
       );
       const indexNames = new Set(indexes.map((idx) => idx.name));
-      assert.ok(indexNames.has("idx_categories_name_nocase"));
+      assert.ok(indexNames.has("idx_categories_direction_name_nocase"));
+      assert.ok(indexNames.has("idx_recipients_credit_category_id"));
       assert.ok(indexNames.has("idx_transactions_occurred_at_id"));
       assert.ok(indexNames.has("idx_transactions_category_occurred"));
       assert.ok(indexNames.has("idx_recipients_last_seen_at"));
+
+      // Seeding after upgrade populates income defaults without resurrecting missing debit defaults.
+      seedDefaultCategories(db);
+      assert.equal(listCategories(db, { direction: "debit" }).length, 1);
+      assert.equal(
+        listCategories(db, { direction: "credit" }).length,
+        DEFAULT_INCOME_CATEGORIES.length
+      );
     } finally {
       close();
     }
@@ -202,13 +240,47 @@ describe("category repository", () => {
       const txs = listTransactions(db);
       assert.equal(txs[0].categoryId, null);
 
-      // Case-insensitive and Unicode duplicate names must be rejected on create & update.
-      createCategory(db, { name: "Café" });
-      assert.throws(() => createCategory(db, { name: "CAFÉ" }), /already exists/);
-      const snacks = createCategory(db, { name: "Snacks" });
+      // Case-insensitive and Unicode duplicate names must be rejected within the same direction.
+      createCategory(db, { name: "Café", direction: "debit" });
+      assert.throws(
+        () => createCategory(db, { name: "CAFÉ", direction: "debit" }),
+        /already exists/
+      );
+      const snacks = createCategory(db, { name: "Snacks", direction: "debit" });
       assert.throws(
         () => updateCategory(db, snacks.id, { name: "café" }),
         /already exists/
+      );
+
+      // Same name is allowed across debit and credit directions.
+      const creditCafe = createCategory(db, {
+        name: "CAFÉ",
+        direction: "credit",
+        color: "#0891B2",
+        icon: "coffee",
+      });
+      assert.equal(creditCafe.direction, "credit");
+      assert.equal(getCategoryByName(db, "CAFÉ", "credit")?.id, creditCafe.id);
+      assert.notEqual(
+        getCategoryByName(db, "Other", "debit")?.id,
+        getCategoryByName(db, "Other", "credit")?.id
+      );
+
+      // ON DELETE SET NULL on recipients.credit_category_id.
+      const creditTx = recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "credit",
+        recipientDisplayName: "Bonus Sender",
+        occurredAt: 1796369499000,
+        categoryIdOverride: creditCafe.id,
+      });
+      assert.equal(creditTx.status, "created");
+      if (creditTx.status !== "created") return;
+      assignRecipientCategory(db, creditTx.recipient.id, creditCafe.id, "credit");
+      assert.equal(deleteCategory(db, creditCafe.id), true);
+      assert.equal(
+        getRecipientByNormalizedName(db, "bonus sender")?.creditCategoryId,
+        null
       );
     } finally {
       close();
@@ -538,12 +610,30 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
       assert.equal(getRecipientByNormalizedName(db, "typo merchant"), null);
 
       // Learned 0-transaction recipients remain preserved after deleting their transactions.
-      const food = getCategoryByName(db, "Food & Dining");
+      const food = getCategoryByName(db, "Food & Dining", "debit");
       assert.ok(food);
-      assignRecipientCategory(db, newer.recipient.id, food.id);
+      assignRecipientCategory(db, newer.recipient.id, food.id, "debit");
       assert.equal(deleteTransaction(db, newer.transaction.id), true);
       assert.equal(deleteTransaction(db, recreated.transaction.id), true);
       assert.equal(getRecipientByNormalizedName(db, "swiggy")?.categoryId, food.id);
+
+      // 0-tx recipient with only creditCategoryId is also preserved.
+      const salary = getCategoryByName(db, "Salary", "credit");
+      assert.ok(salary);
+      const employerTx = recordTransaction(db, {
+        amountMinor: 100000,
+        direction: "credit",
+        recipientDisplayName: "Acme Corp",
+        occurredAt: 1796390000000,
+      });
+      assert.equal(employerTx.status, "created");
+      if (employerTx.status !== "created") return;
+      assignRecipientCategory(db, employerTx.recipient.id, salary.id, "credit");
+      assert.equal(deleteTransaction(db, employerTx.transaction.id), true);
+      assert.equal(
+        getRecipientByNormalizedName(db, "acme corp")?.creditCategoryId,
+        salary.id
+      );
     } finally {
       close();
     }

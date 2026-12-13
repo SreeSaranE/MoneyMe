@@ -41,6 +41,7 @@ export type TransactionAccount = (typeof TRANSACTION_ACCOUNTS)[number];
 export interface CategoryRecord {
   id: number;
   name: string;
+  direction: TransactionDirection;
   color: string | null;
   icon: string | null;
   isDefault: boolean;
@@ -52,6 +53,7 @@ export interface RecipientRecord {
   normalizedName: string;
   displayName: string;
   categoryId: number | null;
+  creditCategoryId: number | null;
   lastSeenAt: number;
 }
 

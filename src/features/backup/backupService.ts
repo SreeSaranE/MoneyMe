@@ -24,6 +24,7 @@ const ICON_NAME_REGEX = /^[a-z0-9_-]{1,40}$/i;
 
 export interface BackupCategoryEntry {
   name: string;
+  direction?: TransactionDirection;
   color: string | null;
   icon: string | null;
   isDefault: boolean;
@@ -34,6 +35,7 @@ export interface BackupRecipientEntry {
   normalizedName: string;
   displayName: string;
   categoryName: string | null;
+  creditCategoryName?: string | null;
   lastSeenAt: number;
 }
 
@@ -78,6 +80,7 @@ interface RawRecipientExportRow {
   normalized_name: string;
   display_name: string;
   category_name: string | null;
+  credit_category_name: string | null;
   last_seen_at: number;
 }
 
@@ -91,6 +94,7 @@ export function exportBackupSnapshot(
 ): MoneyMeBackupV1 {
   const categories = listCategories(db).map((cat) => ({
     name: cat.name,
+    direction: cat.direction,
     color: cat.color,
     icon: cat.icon,
     isDefault: cat.isDefault,
@@ -101,10 +105,12 @@ export function exportBackupSnapshot(
     `SELECT
        r.normalized_name,
        r.display_name,
-       c.name AS category_name,
+       dc.name AS category_name,
+       cc.name AS credit_category_name,
        r.last_seen_at
      FROM recipients r
-     LEFT JOIN categories c ON c.id = r.category_id
+     LEFT JOIN categories dc ON dc.id = r.category_id
+     LEFT JOIN categories cc ON cc.id = r.credit_category_id
      ORDER BY r.last_seen_at DESC`
   );
 
@@ -112,6 +118,7 @@ export function exportBackupSnapshot(
     normalizedName: row.normalized_name,
     displayName: row.display_name,
     categoryName: row.category_name,
+    creditCategoryName: row.credit_category_name,
     lastSeenAt: row.last_seen_at,
   }));
 
@@ -209,6 +216,13 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     if (!isObject(item) || typeof item.name !== "string" || !item.name.trim()) {
       throw new Error(`Invalid category entry at index ${i}.`);
     }
+    let direction: TransactionDirection = "debit";
+    if (item.direction !== undefined && item.direction !== null) {
+      if (item.direction !== "debit" && item.direction !== "credit") {
+        throw new Error(`Invalid category direction at index ${i}.`);
+      }
+      direction = item.direction;
+    }
     let createdAt: number;
     if (item.createdAt === undefined || item.createdAt === null) {
       createdAt = Date.now();
@@ -222,6 +236,7 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     const trimmedIcon = typeof item.icon === "string" ? item.icon.trim() : "";
     return {
       name: item.name.trim(),
+      direction,
       color: HEX_COLOR_REGEX.test(trimmedColor) ? trimmedColor : null,
       icon: ICON_NAME_REGEX.test(trimmedIcon) ? trimmedIcon : null,
       isDefault: Boolean(item.isDefault),
@@ -263,6 +278,11 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
       categoryName:
         typeof item.categoryName === "string" && item.categoryName.trim()
           ? item.categoryName.trim()
+          : null,
+      creditCategoryName:
+        typeof item.creditCategoryName === "string" &&
+        item.creditCategoryName.trim()
+          ? item.creditCategoryName.trim()
           : null,
       lastSeenAt,
     };
@@ -408,26 +428,27 @@ export function restoreBackupSnapshot(
     let transactionsImported = 0;
     let transactionsSkipped = 0;
 
-    const categoryIdByLowerName = new Map<string, number>();
+    const categoryIdByKey = new Map<string, number>();
     for (const existingCat of listCategories(db)) {
-      categoryIdByLowerName.set(
-        existingCat.name.trim().toLowerCase(),
+      categoryIdByKey.set(
+        `${existingCat.direction}:${existingCat.name.trim().toLowerCase()}`,
         existingCat.id
       );
     }
 
     const ensureCategory = (
       name: string,
+      direction: TransactionDirection = "debit",
       meta?: {
-        color: string | null;
-        icon: string | null;
-        isDefault: boolean;
-        createdAt: number;
+        color?: string | null;
+        icon?: string | null;
+        isDefault?: boolean;
+        createdAt?: number;
       }
     ): number => {
       const trimmedName = name.trim();
-      const key = trimmedName.toLowerCase();
-      const cached = categoryIdByLowerName.get(key);
+      const key = `${direction}:${trimmedName.toLowerCase()}`;
+      const cached = categoryIdByKey.get(key);
       if (cached !== undefined) {
         return cached;
       }
@@ -435,10 +456,11 @@ export function restoreBackupSnapshot(
       const color = meta?.color?.trim() ? meta.color.trim() : "#64748B";
       const icon = meta?.icon?.trim() ? meta.icon.trim() : "tag";
       const res = db.runSync(
-        `INSERT INTO categories (name, color, icon, is_default, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO categories (name, direction, color, icon, is_default, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         [
           trimmedName,
+          direction,
           color,
           icon,
           meta?.isDefault ? 1 : 0,
@@ -446,12 +468,12 @@ export function restoreBackupSnapshot(
         ]
       );
       categoriesAdded += 1;
-      categoryIdByLowerName.set(key, res.lastInsertRowId);
+      categoryIdByKey.set(key, res.lastInsertRowId);
       return res.lastInsertRowId;
     };
 
     for (const cat of backup.data.categories) {
-      ensureCategory(cat.name, cat);
+      ensureCategory(cat.name, cat.direction ?? "debit", cat);
     }
 
     const recipientsByNormalized = new Map<string, RecipientRecord>();
@@ -460,9 +482,10 @@ export function restoreBackupSnapshot(
       normalized_name: string;
       display_name: string;
       category_id: number | null;
+      credit_category_id: number | null;
       last_seen_at: number;
     }>(
-      "SELECT id, normalized_name, display_name, category_id, last_seen_at FROM recipients"
+      "SELECT id, normalized_name, display_name, category_id, credit_category_id, last_seen_at FROM recipients"
     );
     for (const row of recipientRows) {
       recipientsByNormalized.set(row.normalized_name, {
@@ -470,6 +493,7 @@ export function restoreBackupSnapshot(
         normalizedName: row.normalized_name,
         displayName: row.display_name,
         categoryId: row.category_id,
+        creditCategoryId: row.credit_category_id,
         lastSeenAt: row.last_seen_at,
       });
     }
@@ -477,7 +501,10 @@ export function restoreBackupSnapshot(
     const processedBackupRecipients = new Set<string>();
     for (const rec of backup.data.recipients) {
       const categoryId = rec.categoryName
-        ? ensureCategory(rec.categoryName)
+        ? ensureCategory(rec.categoryName, "debit")
+        : null;
+      const creditCategoryId = rec.creditCategoryName
+        ? ensureCategory(rec.creditCategoryName, "credit")
         : null;
 
       const existing = recipientsByNormalized.get(rec.normalizedName);
@@ -489,6 +516,10 @@ export function restoreBackupSnapshot(
           options.mode === "replace" && !seenInThisBackup
             ? categoryId
             : existing.categoryId ?? categoryId;
+        const nextCreditCategoryId =
+          options.mode === "replace" && !seenInThisBackup
+            ? creditCategoryId
+            : existing.creditCategoryId ?? creditCategoryId;
         const isNewerOrSame = rec.lastSeenAt >= existing.lastSeenAt;
         const nextDisplay = isNewerOrSame
           ? rec.displayName
@@ -500,13 +531,20 @@ export function restoreBackupSnapshot(
         if (
           nextDisplay !== existing.displayName ||
           nextCategoryId !== existing.categoryId ||
+          nextCreditCategoryId !== existing.creditCategoryId ||
           nextLastSeen !== existing.lastSeenAt
         ) {
           db.runSync(
             `UPDATE recipients
-             SET display_name = ?, category_id = ?, last_seen_at = ?
+             SET display_name = ?, category_id = ?, credit_category_id = ?, last_seen_at = ?
              WHERE id = ?`,
-            [nextDisplay, nextCategoryId, nextLastSeen, existing.id]
+            [
+              nextDisplay,
+              nextCategoryId,
+              nextCreditCategoryId,
+              nextLastSeen,
+              existing.id,
+            ]
           );
         }
 
@@ -518,8 +556,21 @@ export function restoreBackupSnapshot(
           db.runSync(
             `UPDATE transactions
              SET category_id = ?
-             WHERE recipient_id = ? AND category_id IS NULL`,
+             WHERE recipient_id = ? AND direction = 'debit' AND category_id IS NULL`,
             [nextCategoryId, existing.id]
+          );
+        }
+
+        if (
+          options.mode === "merge" &&
+          existing.creditCategoryId === null &&
+          nextCreditCategoryId !== null
+        ) {
+          db.runSync(
+            `UPDATE transactions
+             SET category_id = ?
+             WHERE recipient_id = ? AND direction = 'credit' AND category_id IS NULL`,
+            [nextCreditCategoryId, existing.id]
           );
         }
 
@@ -527,19 +578,27 @@ export function restoreBackupSnapshot(
           ...existing,
           displayName: nextDisplay,
           categoryId: nextCategoryId,
+          creditCategoryId: nextCreditCategoryId,
           lastSeenAt: nextLastSeen,
         });
       } else {
         const insertRecipient = db.runSync(
-          `INSERT INTO recipients (normalized_name, display_name, category_id, last_seen_at)
-           VALUES (?, ?, ?, ?)`,
-          [rec.normalizedName, rec.displayName, categoryId, rec.lastSeenAt]
+          `INSERT INTO recipients (normalized_name, display_name, category_id, credit_category_id, last_seen_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          [
+            rec.normalizedName,
+            rec.displayName,
+            categoryId,
+            creditCategoryId,
+            rec.lastSeenAt,
+          ]
         );
         recipientsByNormalized.set(rec.normalizedName, {
           id: insertRecipient.lastInsertRowId,
           normalizedName: rec.normalizedName,
           displayName: rec.displayName,
           categoryId,
+          creditCategoryId,
           lastSeenAt: rec.lastSeenAt,
         });
       }
@@ -584,8 +643,8 @@ export function restoreBackupSnapshot(
         }
       } else {
         const insertRec = db.runSync(
-          `INSERT INTO recipients (normalized_name, display_name, category_id, last_seen_at)
-           VALUES (?, ?, NULL, ?)`,
+          `INSERT INTO recipients (normalized_name, display_name, category_id, credit_category_id, last_seen_at)
+           VALUES (?, ?, NULL, NULL, ?)`,
           [tx.recipientNormalizedName, tx.recipientDisplayName, tx.occurredAt]
         );
         recipient = {
@@ -593,13 +652,14 @@ export function restoreBackupSnapshot(
           normalizedName: tx.recipientNormalizedName,
           displayName: tx.recipientDisplayName,
           categoryId: null,
+          creditCategoryId: null,
           lastSeenAt: tx.occurredAt,
         };
         recipientsByNormalized.set(tx.recipientNormalizedName, recipient);
       }
 
       const categoryId = tx.categoryName
-        ? ensureCategory(tx.categoryName)
+        ? ensureCategory(tx.categoryName, tx.direction)
         : null;
 
       db.runSync(

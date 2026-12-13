@@ -1,24 +1,30 @@
 import type { RecipientRecord, SqliteExecutor } from "@/data/db/types";
+import { getCategoryById } from "@/data/repositories/categoryRepository";
 import {
   cleanRecipientDisplayName,
   isValidTimestampMs,
   normalizeRecipientName,
 } from "@/features/parser/normalizer";
+import type { TransactionDirection } from "@/features/parser/types";
 
 interface RecipientRow {
   id: number;
   normalized_name: string;
   display_name: string;
   category_id: number | null;
+  credit_category_id: number | null;
   last_seen_at: number;
 }
 
 export interface UncategorizedRecipientSummary extends RecipientRecord {
+  direction: TransactionDirection;
   transactionCount: number;
   totalAmountMinor: number;
 }
 
 export interface LearnedRecipientSummary extends RecipientRecord {
+  direction: TransactionDirection;
+  learnedCategoryId: number;
   categoryName: string;
   categoryColor: string | null;
   categoryIcon: string | null;
@@ -28,6 +34,8 @@ export interface LearnedRecipientSummary extends RecipientRecord {
 export interface RecipientSummary extends RecipientRecord {
   categoryName: string | null;
   categoryColor: string | null;
+  creditCategoryName: string | null;
+  creditCategoryColor: string | null;
   transactionCount: number;
 }
 
@@ -40,11 +48,14 @@ export interface RecipientStatsSnapshot {
 }
 
 interface UncategorizedRecipientRow extends RecipientRow {
+  direction: TransactionDirection;
   transaction_count: number;
   total_amount_minor: number;
 }
 
 interface LearnedRecipientRow extends RecipientRow {
+  direction: TransactionDirection;
+  learned_category_id: number;
   category_name: string;
   category_color: string | null;
   category_icon: string | null;
@@ -54,6 +65,8 @@ interface LearnedRecipientRow extends RecipientRow {
 interface RecipientSummaryRow extends RecipientRow {
   category_name: string | null;
   category_color: string | null;
+  credit_category_name: string | null;
+  credit_category_color: string | null;
   transaction_count: number;
 }
 
@@ -61,9 +74,16 @@ interface RecipientStatsSnapshotRow extends RecipientRow {
   category_name: string | null;
   category_color: string | null;
   category_icon: string | null;
+  credit_category_name: string | null;
+  credit_category_color: string | null;
+  credit_category_icon: string | null;
   transaction_count: number;
-  uncategorized_count: number;
-  uncategorized_total_minor: number;
+  debit_tx_count: number;
+  credit_tx_count: number;
+  debit_uncat_count: number;
+  debit_uncat_total_minor: number;
+  credit_uncat_count: number;
+  credit_uncat_total_minor: number;
 }
 
 function mapRecipientRow(row: RecipientRow): RecipientRecord {
@@ -72,8 +92,20 @@ function mapRecipientRow(row: RecipientRow): RecipientRecord {
     normalizedName: row.normalized_name,
     displayName: row.display_name,
     categoryId: row.category_id,
+    creditCategoryId: row.credit_category_id,
     lastSeenAt: row.last_seen_at,
   };
+}
+
+function compareByRecencyDirectionAndId(
+  a: { lastSeenAt: number; direction: TransactionDirection; id: number },
+  b: { lastSeenAt: number; direction: TransactionDirection; id: number }
+): number {
+  return (
+    b.lastSeenAt - a.lastSeenAt ||
+    (a.direction === b.direction ? 0 : a.direction === "debit" ? -1 : 1) ||
+    a.id - b.id
+  );
 }
 
 export function getRecipientById(
@@ -81,7 +113,7 @@ export function getRecipientById(
   id: number
 ): RecipientRecord | null {
   const row = db.getFirstSync<RecipientRow>(
-    `SELECT id, normalized_name, display_name, category_id, last_seen_at
+    `SELECT id, normalized_name, display_name, category_id, credit_category_id, last_seen_at
      FROM recipients
      WHERE id = ?`,
     [id]
@@ -94,7 +126,7 @@ export function getRecipientByNormalizedName(
   normalizedName: string
 ): RecipientRecord | null {
   const row = db.getFirstSync<RecipientRow>(
-    `SELECT id, normalized_name, display_name, category_id, last_seen_at
+    `SELECT id, normalized_name, display_name, category_id, credit_category_id, last_seen_at
      FROM recipients
      WHERE normalized_name = ?`,
     [normalizedName]
@@ -144,8 +176,8 @@ export function upsertRecipient(
   }
 
   const result = db.runSync(
-    `INSERT INTO recipients (normalized_name, display_name, category_id, last_seen_at)
-     VALUES (?, ?, NULL, ?)`,
+    `INSERT INTO recipients (normalized_name, display_name, category_id, credit_category_id, last_seen_at)
+     VALUES (?, ?, NULL, NULL, ?)`,
     [normalizedName, cleanedDisplay, input.seenAtMs]
   );
 
@@ -165,18 +197,21 @@ export function listUncategorizedRecipients(
        r.normalized_name,
        r.display_name,
        r.category_id,
+       r.credit_category_id,
        r.last_seen_at,
+       t.direction,
        COUNT(t.id) AS transaction_count,
        COALESCE(SUM(t.amount_minor), 0) AS total_amount_minor
      FROM recipients r
      INNER JOIN transactions t
        ON t.recipient_id = r.id AND t.category_id IS NULL
-     GROUP BY r.id
-     ORDER BY r.last_seen_at DESC`
+     GROUP BY r.id, t.direction
+     ORDER BY r.last_seen_at DESC, CASE t.direction WHEN 'debit' THEN 0 ELSE 1 END, r.id ASC`
   );
 
   return rows.map((row) => ({
     ...mapRecipientRow(row),
+    direction: row.direction,
     transactionCount: row.transaction_count,
     totalAmountMinor: row.total_amount_minor,
   }));
@@ -186,26 +221,52 @@ export function listLearnedRecipients(
   db: SqliteExecutor
 ): LearnedRecipientSummary[] {
   const rows = db.getAllSync<LearnedRecipientRow>(
-    `SELECT
-       r.id,
-       r.normalized_name,
-       r.display_name,
-       r.category_id,
-       r.last_seen_at,
-       c.name AS category_name,
-       c.color AS category_color,
-       c.icon AS category_icon,
-       COUNT(t.id) AS transaction_count
-     FROM recipients r
-     INNER JOIN categories c ON c.id = r.category_id
-     LEFT JOIN transactions t ON t.recipient_id = r.id
-     WHERE r.category_id IS NOT NULL
-     GROUP BY r.id
-     ORDER BY r.last_seen_at DESC`
+    `SELECT * FROM (
+       SELECT
+         r.id,
+         r.normalized_name,
+         r.display_name,
+         r.category_id,
+         r.credit_category_id,
+         r.last_seen_at,
+         'debit' AS direction,
+         dc.id AS learned_category_id,
+         dc.name AS category_name,
+         dc.color AS category_color,
+         dc.icon AS category_icon,
+         COUNT(t.id) AS transaction_count
+       FROM recipients r
+       INNER JOIN categories dc ON dc.id = r.category_id
+       LEFT JOIN transactions t ON t.recipient_id = r.id AND t.direction = 'debit'
+       WHERE r.category_id IS NOT NULL
+       GROUP BY r.id
+       UNION ALL
+       SELECT
+         r.id,
+         r.normalized_name,
+         r.display_name,
+         r.category_id,
+         r.credit_category_id,
+         r.last_seen_at,
+         'credit' AS direction,
+         cc.id AS learned_category_id,
+         cc.name AS category_name,
+         cc.color AS category_color,
+         cc.icon AS category_icon,
+         COUNT(t.id) AS transaction_count
+       FROM recipients r
+       INNER JOIN categories cc ON cc.id = r.credit_category_id
+       LEFT JOIN transactions t ON t.recipient_id = r.id AND t.direction = 'credit'
+       WHERE r.credit_category_id IS NOT NULL
+       GROUP BY r.id
+     )
+     ORDER BY last_seen_at DESC, CASE direction WHEN 'debit' THEN 0 ELSE 1 END, id ASC`
   );
 
   return rows.map((row) => ({
     ...mapRecipientRow(row),
+    direction: row.direction,
+    learnedCategoryId: row.learned_category_id,
     categoryName: row.category_name,
     categoryColor: row.category_color,
     categoryIcon: row.category_icon,
@@ -222,21 +283,27 @@ export function listRecipientsWithStats(
        r.normalized_name,
        r.display_name,
        r.category_id,
+       r.credit_category_id,
        r.last_seen_at,
-       c.name AS category_name,
-       c.color AS category_color,
+       dc.name AS category_name,
+       dc.color AS category_color,
+       cc.name AS credit_category_name,
+       cc.color AS credit_category_color,
        COUNT(t.id) AS transaction_count
      FROM recipients r
-     LEFT JOIN categories c ON c.id = r.category_id
+     LEFT JOIN categories dc ON dc.id = r.category_id
+     LEFT JOIN categories cc ON cc.id = r.credit_category_id
      LEFT JOIN transactions t ON t.recipient_id = r.id
      GROUP BY r.id
-     ORDER BY r.last_seen_at DESC, transaction_count DESC`
+     ORDER BY r.last_seen_at DESC, transaction_count DESC, r.id ASC`
   );
 
   return rows.map((row) => ({
     ...mapRecipientRow(row),
     categoryName: row.category_name,
     categoryColor: row.category_color,
+    creditCategoryName: row.credit_category_name,
+    creditCategoryColor: row.credit_category_color,
     transactionCount: row.transaction_count,
   }));
 }
@@ -250,18 +317,27 @@ export function getRecipientStatsSnapshot(
        r.normalized_name,
        r.display_name,
        r.category_id,
+       r.credit_category_id,
        r.last_seen_at,
-       c.name AS category_name,
-       c.color AS category_color,
-       c.icon AS category_icon,
+       dc.name AS category_name,
+       dc.color AS category_color,
+       dc.icon AS category_icon,
+       cc.name AS credit_category_name,
+       cc.color AS credit_category_color,
+       cc.icon AS credit_category_icon,
        COUNT(t.id) AS transaction_count,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.category_id IS NULL THEN 1 ELSE 0 END), 0) AS uncategorized_count,
-       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.category_id IS NULL THEN t.amount_minor ELSE 0 END), 0) AS uncategorized_total_minor
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.direction = 'debit' THEN 1 ELSE 0 END), 0) AS debit_tx_count,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.direction = 'credit' THEN 1 ELSE 0 END), 0) AS credit_tx_count,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.direction = 'debit' AND t.category_id IS NULL THEN 1 ELSE 0 END), 0) AS debit_uncat_count,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.direction = 'debit' AND t.category_id IS NULL THEN t.amount_minor ELSE 0 END), 0) AS debit_uncat_total_minor,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.direction = 'credit' AND t.category_id IS NULL THEN 1 ELSE 0 END), 0) AS credit_uncat_count,
+       COALESCE(SUM(CASE WHEN t.id IS NOT NULL AND t.direction = 'credit' AND t.category_id IS NULL THEN t.amount_minor ELSE 0 END), 0) AS credit_uncat_total_minor
      FROM recipients r
-     LEFT JOIN categories c ON c.id = r.category_id
+     LEFT JOIN categories dc ON dc.id = r.category_id
+     LEFT JOIN categories cc ON cc.id = r.credit_category_id
      LEFT JOIN transactions t ON t.recipient_id = r.id
      GROUP BY r.id
-     ORDER BY r.last_seen_at DESC, transaction_count DESC`
+     ORDER BY r.last_seen_at DESC, transaction_count DESC, r.id ASC`
   );
 
   const recipients: RecipientSummary[] = [];
@@ -275,28 +351,58 @@ export function getRecipientStatsSnapshot(
       ...base,
       categoryName: row.category_name,
       categoryColor: row.category_color,
+      creditCategoryName: row.credit_category_name,
+      creditCategoryColor: row.credit_category_color,
       transactionCount: row.transaction_count,
     });
 
-    if (row.uncategorized_count > 0) {
-      pendingTransactionCount += row.uncategorized_count;
+    if (row.debit_uncat_count > 0) {
+      pendingTransactionCount += row.debit_uncat_count;
       uncategorizedRecipients.push({
         ...base,
-        transactionCount: row.uncategorized_count,
-        totalAmountMinor: row.uncategorized_total_minor,
+        direction: "debit",
+        transactionCount: row.debit_uncat_count,
+        totalAmountMinor: row.debit_uncat_total_minor,
+      });
+    }
+
+    if (row.credit_uncat_count > 0) {
+      pendingTransactionCount += row.credit_uncat_count;
+      uncategorizedRecipients.push({
+        ...base,
+        direction: "credit",
+        transactionCount: row.credit_uncat_count,
+        totalAmountMinor: row.credit_uncat_total_minor,
       });
     }
 
     if (row.category_id !== null && row.category_name !== null) {
       learnedRecipients.push({
         ...base,
+        direction: "debit",
+        learnedCategoryId: row.category_id,
         categoryName: row.category_name,
         categoryColor: row.category_color,
         categoryIcon: row.category_icon,
-        transactionCount: row.transaction_count,
+        transactionCount: row.debit_tx_count,
+      });
+    }
+
+    if (row.credit_category_id !== null && row.credit_category_name !== null) {
+      learnedRecipients.push({
+        ...base,
+        direction: "credit",
+        learnedCategoryId: row.credit_category_id,
+        categoryName: row.credit_category_name,
+        categoryColor: row.credit_category_color,
+        categoryIcon: row.credit_category_icon,
+        transactionCount: row.credit_tx_count,
       });
     }
   }
+
+  uncategorizedRecipients.sort(compareByRecencyDirectionAndId);
+  learnedRecipients.sort(compareByRecencyDirectionAndId);
 
   return {
     recipients,
@@ -308,23 +414,43 @@ export function getRecipientStatsSnapshot(
 }
 
 /**
- * Learns a recipient-to-category mapping locally and backfills all existing
- * uncategorized transactions for that recipient.
+ * Learns a direction-scoped recipient-to-category mapping locally and
+ * backfills existing uncategorized transactions matching that direction.
  */
 export function assignRecipientCategory(
   db: SqliteExecutor,
   recipientId: number,
-  categoryId: number | null
+  categoryId: number | null,
+  direction?: TransactionDirection
 ): { recipient: RecipientRecord | null; backfilledCount: number } {
   return db.withTransactionSync(() => {
+    let effectiveDirection: TransactionDirection;
+
+    if (categoryId !== null) {
+      const category = getCategoryById(db, categoryId);
+      if (!category) {
+        throw new Error(`Category ${categoryId} not found`);
+      }
+      if (direction !== undefined && category.direction !== direction) {
+        throw new Error(
+          `Category "${category.name}" is for ${category.direction} transactions, not ${direction}`
+        );
+      }
+      effectiveDirection = direction ?? category.direction;
+    } else {
+      effectiveDirection = direction ?? "debit";
+    }
+
     const existing = getRecipientById(db, recipientId);
     if (!existing) {
       return { recipient: null, backfilledCount: 0 };
     }
 
+    const column =
+      effectiveDirection === "credit" ? "credit_category_id" : "category_id";
     db.runSync(
       `UPDATE recipients
-       SET category_id = ?
+       SET ${column} = ?
        WHERE id = ?`,
       [categoryId, recipientId]
     );
@@ -334,8 +460,8 @@ export function assignRecipientCategory(
       const updateResult = db.runSync(
         `UPDATE transactions
          SET category_id = ?
-         WHERE recipient_id = ? AND category_id IS NULL`,
-        [categoryId, recipientId]
+         WHERE recipient_id = ? AND direction = ? AND category_id IS NULL`,
+        [categoryId, recipientId, effectiveDirection]
       );
       backfilledCount = updateResult.changes;
     }

@@ -259,7 +259,9 @@ export function recordTransaction(
     const effectiveCategoryId =
       input.categoryIdOverride !== undefined
         ? input.categoryIdOverride
-        : recipient.categoryId;
+        : input.direction === "credit"
+          ? recipient.creditCategoryId
+          : recipient.categoryId;
 
     const currency = input.currency?.trim()
       ? input.currency.trim().toUpperCase()
@@ -503,7 +505,7 @@ export function deleteTransaction(db: SqliteExecutor, id: number): boolean {
       ]);
     } else {
       db.runSync(
-        "DELETE FROM recipients WHERE id = ? AND category_id IS NULL",
+        "DELETE FROM recipients WHERE id = ? AND category_id IS NULL AND credit_category_id IS NULL",
         [existing.recipient_id]
       );
     }

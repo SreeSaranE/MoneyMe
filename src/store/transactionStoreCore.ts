@@ -15,6 +15,7 @@ import {
 import {
   createCategory,
   deleteCategory,
+  getCategoryById,
   getCategoryByName,
   listCategories,
   updateCategory,
@@ -114,16 +115,29 @@ export interface TransactionStoreState {
   addManualTransaction: (input: ManualTransactionInput) => boolean;
   editTransaction: (id: number, patch: UpdateTransactionInput) => boolean;
   removeTransaction: (id: number) => boolean;
-  assignCategoryToRecipient: (recipientId: number, categoryId: number) => boolean;
-  clearLearnedRecipientCategory: (recipientId: number) => boolean;
+  assignCategoryToRecipient: (
+    recipientId: number,
+    categoryId: number,
+    direction?: TransactionDirection
+  ) => boolean;
+  clearLearnedRecipientCategory: (
+    recipientId: number,
+    direction?: TransactionDirection
+  ) => boolean;
   addCategory: (input: {
     name: string;
+    direction?: TransactionDirection;
     color?: string | null;
     icon?: string | null;
   }) => boolean;
   editCategory: (
     id: number,
-    patch: { name?: string; color?: string | null; icon?: string | null }
+    patch: {
+      name?: string;
+      direction?: TransactionDirection;
+      color?: string | null;
+      icon?: string | null;
+    }
   ) => boolean;
   removeCategory: (id: number) => boolean;
   exportBackup: () => Promise<boolean>;
@@ -437,6 +451,18 @@ export function createTransactionStoreState(
       try {
         const db = deps.getDatabase();
         const result = db.withTransactionSync(() => {
+          if (input.categoryId !== null) {
+            const category = getCategoryById(db, input.categoryId);
+            if (!category) {
+              throw new Error(`Category ${input.categoryId} not found`);
+            }
+            if (category.direction !== input.direction) {
+              throw new Error(
+                `Category "${category.name}" is for ${category.direction} transactions, not ${input.direction}`
+              );
+            }
+          }
+
           const recorded = recordTransaction(db, {
             amountMinor: input.amountMinor,
             direction: input.direction,
@@ -459,6 +485,7 @@ export function createTransactionStoreState(
             learnRecipientCategory(db, {
               recipientId: recorded.recipient.id,
               categoryId: input.categoryId,
+              direction: input.direction,
             });
           }
 
@@ -499,7 +526,7 @@ export function createTransactionStoreState(
       try {
         const db = deps.getDatabase();
         const updated = db.withTransactionSync(() => {
-          const nextTx = updateTransaction(db, id, {
+          let nextTx = updateTransaction(db, id, {
             amountMinor: patch.amountMinor,
             direction: patch.direction,
             occurredAt: patch.occurredAt,
@@ -512,6 +539,31 @@ export function createTransactionStoreState(
             return null;
           }
 
+          if (patch.categoryId !== undefined && patch.categoryId !== null) {
+            const category = getCategoryById(db, patch.categoryId);
+            if (!category) {
+              throw new Error(`Category ${patch.categoryId} not found`);
+            }
+            if (category.direction !== nextTx.direction) {
+              throw new Error(
+                `Category "${category.name}" is for ${category.direction} transactions, not ${nextTx.direction}`
+              );
+            }
+          } else if (
+            patch.categoryId === undefined &&
+            patch.direction !== undefined &&
+            nextTx.categoryId !== null
+          ) {
+            const existingCategory = getCategoryById(db, nextTx.categoryId);
+            if (
+              existingCategory &&
+              existingCategory.direction !== nextTx.direction
+            ) {
+              nextTx =
+                updateTransaction(db, id, { categoryId: null }) ?? nextTx;
+            }
+          }
+
           if (
             patch.rememberForRecipient &&
             patch.categoryId !== undefined &&
@@ -520,6 +572,7 @@ export function createTransactionStoreState(
             learnRecipientCategory(db, {
               recipientId: nextTx.recipientId,
               categoryId: patch.categoryId,
+              direction: nextTx.direction,
             });
           }
 
@@ -577,10 +630,14 @@ export function createTransactionStoreState(
       }
     },
 
-    assignCategoryToRecipient(recipientId, categoryId) {
+    assignCategoryToRecipient(recipientId, categoryId, direction) {
       try {
         const db = deps.getDatabase();
-        const learned = learnRecipientCategory(db, { recipientId, categoryId });
+        const learned = learnRecipientCategory(db, {
+          recipientId,
+          categoryId,
+          direction,
+        });
         const snapshot = readLedgerSnapshot(db);
 
         if (snapshot.pendingRecipientCount === 0) {
@@ -607,10 +664,10 @@ export function createTransactionStoreState(
       }
     },
 
-    clearLearnedRecipientCategory(recipientId) {
+    clearLearnedRecipientCategory(recipientId, direction = "debit") {
       try {
         const db = deps.getDatabase();
-        const cleared = forgetRecipientCategory(db, recipientId);
+        const cleared = forgetRecipientCategory(db, recipientId, direction);
         if (!cleared) {
           set({ toast: nextToast("error", "Recipient not found.") });
           return false;
@@ -639,8 +696,9 @@ export function createTransactionStoreState(
           set({ toast: nextToast("error", "Category name cannot be empty.") });
           return false;
         }
+        const direction: TransactionDirection = input.direction ?? "debit";
         const db = deps.getDatabase();
-        if (getCategoryByName(db, trimmed)) {
+        if (getCategoryByName(db, trimmed, direction)) {
           set({
             toast: nextToast(
               "warning",
@@ -652,6 +710,7 @@ export function createTransactionStoreState(
 
         const created = createCategory(db, {
           name: trimmed,
+          direction,
           color: input.color ?? "#64748B",
           icon: input.icon
             ? resolveCategoryIconKey(input.icon)
@@ -672,24 +731,31 @@ export function createTransactionStoreState(
     editCategory(id, patch) {
       try {
         const db = deps.getDatabase();
-        if (patch.name !== undefined) {
-          const trimmed = patch.name.trim();
-          if (!trimmed) {
-            set({
-              toast: nextToast("error", "Category name cannot be empty."),
-            });
-            return false;
-          }
-          const existingByName = getCategoryByName(db, trimmed);
-          if (existingByName && existingByName.id !== id) {
-            set({
-              toast: nextToast(
-                "warning",
-                `Category "${trimmed}" already exists.`
-              ),
-            });
-            return false;
-          }
+        const existing = getCategoryById(db, id);
+        if (!existing) {
+          set({ toast: nextToast("error", "Category not found.") });
+          return false;
+        }
+
+        const nextName =
+          patch.name !== undefined ? patch.name.trim() : existing.name;
+        if (!nextName) {
+          set({
+            toast: nextToast("error", "Category name cannot be empty."),
+          });
+          return false;
+        }
+
+        const nextDirection = patch.direction ?? existing.direction;
+        const existingByName = getCategoryByName(db, nextName, nextDirection);
+        if (existingByName && existingByName.id !== id) {
+          set({
+            toast: nextToast(
+              "warning",
+              `Category "${nextName}" already exists.`
+            ),
+          });
+          return false;
         }
 
         const nextPatch =

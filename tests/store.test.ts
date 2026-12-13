@@ -179,8 +179,8 @@ describe("useTransactionStore core", () => {
     const ctx = createTestStore();
     try {
       ctx.store.getState().bootstrap();
-      const dining = getCategoryByName(ctx.db, "Food & Dining");
-      assert.ok(dining);
+      const refunds = getCategoryByName(ctx.db, "Refunds", "credit");
+      assert.ok(refunds);
 
       ctx.store.getState().addManualTransaction({
         recipientDisplayName: "Cafe Corner",
@@ -197,7 +197,7 @@ describe("useTransactionStore core", () => {
       const edited = ctx.store.getState().editTransaction(tx.id, {
         amountMinor: 6500,
         direction: "credit",
-        categoryId: dining.id,
+        categoryId: refunds.id,
         rememberForRecipient: true,
         description: "Refund",
         products: [{ name: "Latte", amount: "65" }],
@@ -208,10 +208,11 @@ describe("useTransactionStore core", () => {
       let updated = ctx.store.getState().transactions[0];
       assert.equal(updated.amountMinor, 6500);
       assert.equal(updated.direction, "credit");
-      assert.equal(updated.categoryId, dining.id);
+      assert.equal(updated.categoryId, refunds.id);
       assert.equal(updated.description, "Refund");
       assert.deepEqual(updated.products, [{ name: "Latte", amount: "65" }]);
       assert.equal(ctx.store.getState().learnedRecipients.length, 1);
+      assert.equal(ctx.store.getState().learnedRecipients[0].direction, "credit");
 
       // Missing transaction IDs return false cleanly.
       assert.equal(
@@ -427,6 +428,136 @@ describe("useTransactionStore core", () => {
       assert.equal(ctx.store.getState().removeCategory(subs.id), true);
       assert.equal(ctx.store.getState().transactions[0].categoryId, null);
       assert.equal(ctx.store.getState().learnedRecipients.length, 0);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("enforces direction-scoped categories, independent recipient rules, and transaction validation", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+
+      // Same category name allowed across debit and credit, duplicate rejected in same direction.
+      assert.equal(
+        ctx.store.getState().addCategory({ name: "Bonus", direction: "debit" }),
+        true
+      );
+      assert.equal(
+        ctx.store.getState().addCategory({ name: "Bonus", direction: "credit" }),
+        true
+      );
+      assert.equal(
+        ctx.store.getState().addCategory({ name: "bonus", direction: "credit" }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "warning");
+
+      const debitBonus = getCategoryByName(ctx.db, "Bonus", "debit");
+      const creditBonus = getCategoryByName(ctx.db, "Bonus", "credit");
+      const dividend = getCategoryByName(ctx.db, "Dividend", "credit");
+      const transfers = getCategoryByName(ctx.db, "Transfers", "debit");
+      assert.ok(debitBonus && creditBonus && dividend && transfers);
+
+      // Moving debit "Bonus" to credit fails while credit "Bonus" exists.
+      assert.equal(
+        ctx.store.getState().editCategory(debitBonus.id, { direction: "credit" }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "warning");
+
+      // Manual transaction rejects mismatched category direction.
+      assert.equal(
+        ctx.store.getState().addManualTransaction({
+          recipientDisplayName: "Zerodha",
+          amountMinor: 50000,
+          direction: "debit",
+          occurredAt: 1796369482000,
+          categoryId: dividend.id,
+        }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "error");
+      assert.equal(ctx.store.getState().transactions.length, 0);
+
+      // Valid debit and credit transactions for the same recipient.
+      assert.equal(
+        ctx.store.getState().addManualTransaction({
+          recipientDisplayName: "Zerodha",
+          amountMinor: 50000,
+          direction: "debit",
+          occurredAt: 1796369482000,
+          categoryId: null,
+        }),
+        true
+      );
+      assert.equal(
+        ctx.store.getState().addManualTransaction({
+          recipientDisplayName: "Zerodha",
+          amountMinor: 12000,
+          direction: "credit",
+          occurredAt: 1796369582000,
+          categoryId: null,
+        }),
+        true
+      );
+
+      const recipientId = ctx.store.getState().recipients[0]?.id;
+      assert.ok(recipientId);
+
+      // Independent learned rules per direction.
+      assert.equal(
+        ctx.store
+          .getState()
+          .assignCategoryToRecipient(recipientId, transfers.id, "debit"),
+        true
+      );
+      assert.equal(
+        ctx.store
+          .getState()
+          .assignCategoryToRecipient(recipientId, dividend.id, "credit"),
+        true
+      );
+      assert.equal(ctx.store.getState().learnedRecipients.length, 2);
+
+      // Clearing credit rule leaves debit rule intact.
+      assert.equal(
+        ctx.store.getState().clearLearnedRecipientCategory(recipientId, "credit"),
+        true
+      );
+      assert.equal(ctx.store.getState().learnedRecipients.length, 1);
+      assert.equal(ctx.store.getState().learnedRecipients[0].direction, "debit");
+
+      // Edit rejects mismatched category direction without mutating stored tx.
+      const debitTx = ctx.store
+        .getState()
+        .transactions.find((t) => t.direction === "debit");
+      assert.ok(debitTx);
+      assert.equal(
+        ctx.store
+          .getState()
+          .editTransaction(debitTx.id, { categoryId: dividend.id }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "error");
+      assert.equal(
+        ctx.store.getState().transactions.find((t) => t.id === debitTx.id)
+          ?.categoryId,
+        transfers.id
+      );
+
+      // Flipping direction without categoryId clears stale opposite-direction category.
+      assert.equal(
+        ctx.store
+          .getState()
+          .editTransaction(debitTx.id, { direction: "credit" }),
+        true
+      );
+      const flipped = ctx.store
+        .getState()
+        .transactions.find((t) => t.id === debitTx.id);
+      assert.equal(flipped?.direction, "credit");
+      assert.equal(flipped?.categoryId, null);
     } finally {
       ctx.close();
     }

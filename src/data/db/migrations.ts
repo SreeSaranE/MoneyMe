@@ -3,6 +3,7 @@ import type { SqliteExecutor } from "./types";
 export interface Migration {
   version: number;
   name: string;
+  disableForeignKeys?: boolean;
   up(db: SqliteExecutor): void;
 }
 
@@ -135,6 +136,45 @@ export const MIGRATIONS: readonly Migration[] = [
       }
     },
   },
+  {
+    version: 5,
+    name: "direction_scoped_categories",
+    disableForeignKeys: true,
+    up(db) {
+      db.execSync(`
+        CREATE TABLE categories_v5 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          direction TEXT NOT NULL DEFAULT 'debit' CHECK (direction IN ('debit', 'credit')),
+          color TEXT,
+          icon TEXT,
+          is_default INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+
+        INSERT INTO categories_v5 (id, name, direction, color, icon, is_default, created_at)
+        SELECT id, name, 'debit', color, icon, is_default, created_at
+        FROM categories;
+
+        DROP TABLE categories;
+        ALTER TABLE categories_v5 RENAME TO categories;
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_direction_name_nocase
+          ON categories (direction, lower(name));
+
+        ALTER TABLE recipients
+          ADD COLUMN credit_category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL;
+
+        CREATE INDEX IF NOT EXISTS idx_recipients_credit_category_id
+          ON recipients (credit_category_id);
+
+        UPDATE transactions
+        SET category_id = NULL
+        WHERE direction = 'credit'
+          AND category_id IN (SELECT id FROM categories WHERE direction = 'debit');
+      `);
+    },
+  },
 ];
 
 export function getSchemaVersion(db: SqliteExecutor): number {
@@ -151,10 +191,29 @@ export function runMigrations(db: SqliteExecutor): number {
       continue;
     }
 
-    db.withTransactionSync(() => {
-      migration.up(db);
-      db.execSync(`PRAGMA user_version = ${migration.version};`);
-    });
+    if (migration.disableForeignKeys) {
+      db.execSync("PRAGMA foreign_keys = OFF;");
+    }
+    try {
+      db.withTransactionSync(() => {
+        migration.up(db);
+        db.execSync(`PRAGMA user_version = ${migration.version};`);
+        if (migration.disableForeignKeys) {
+          const fkViolations = db.getAllSync<Record<string, unknown>>(
+            "PRAGMA foreign_key_check;"
+          );
+          if (fkViolations.length > 0) {
+            throw new Error(
+              `Foreign key violation after migration v${migration.version}`
+            );
+          }
+        }
+      });
+    } finally {
+      if (migration.disableForeignKeys) {
+        db.execSync("PRAGMA foreign_keys = ON;");
+      }
+    }
 
     currentVersion = migration.version;
   }
