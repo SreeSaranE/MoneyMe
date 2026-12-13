@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { useShareIntentContext } from "expo-share-intent";
 
 import { configureLocalNotifications } from "@/features/categorization/notifications";
+import { createShareIntentDeduplicator } from "@/features/share-intake/shareDeduplicator";
 import { useTransactionStore } from "@/store/useTransactionStore";
 
 /**
@@ -19,7 +21,7 @@ export function ShareIntentListener() {
   const handleIncomingShare = useTransactionStore((s) => s.handleIncomingShare);
   const showToast = useTransactionStore((s) => s.showToast);
 
-  const lastProcessedRef = useRef<string>("");
+  const [deduplicator] = useState(() => createShareIntentDeduplicator());
   const handledNotificationRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -69,6 +71,19 @@ export function ShareIntentListener() {
   }, []);
 
   useEffect(() => {
+    let prevState = AppState.currentState;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (prevState !== "background" && nextState === "background") {
+        deduplicator.reset();
+      }
+      prevState = nextState;
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [deduplicator]);
+
+  useEffect(() => {
     if (error) {
       showToast("error", `Share error: ${error}`);
       resetShareIntent();
@@ -77,15 +92,13 @@ export function ShareIntentListener() {
 
   useEffect(() => {
     if (!hasShareIntent) {
-      lastProcessedRef.current = "";
       return;
     }
 
-    const signature = JSON.stringify(shareIntent);
-    if (signature === lastProcessedRef.current) {
+    if (!deduplicator.shouldProcess(shareIntent)) {
+      resetShareIntent();
       return;
     }
-    lastProcessedRef.current = signature;
 
     const outcome = handleIncomingShare(shareIntent);
     resetShareIntent();
@@ -96,7 +109,13 @@ export function ShareIntentListener() {
     ) {
       router.navigate("/transaction-form?mode=fallback");
     }
-  }, [hasShareIntent, shareIntent, handleIncomingShare, resetShareIntent]);
+  }, [
+    hasShareIntent,
+    shareIntent,
+    deduplicator,
+    handleIncomingShare,
+    resetShareIntent,
+  ]);
 
   return null;
 }
