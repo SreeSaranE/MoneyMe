@@ -59,6 +59,7 @@ function RootNavigator() {
           <Stack.Protected guard={showApp} redirectTo="/welcome">
             <Stack.Screen name="(tabs)" options={fadeScreenOptions} />
             <Stack.Screen name="transactions" />
+            <Stack.Screen name="manage-accounts" />
             <Stack.Screen name="categories" />
             <Stack.Screen name="probe" />
             <Stack.Screen name="transaction-form" options={formScreenOptions} />

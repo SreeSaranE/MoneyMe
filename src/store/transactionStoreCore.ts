@@ -13,6 +13,7 @@ import {
   getHideAmounts,
   getOnboardingState,
   saveHideAmounts,
+  saveSelectedAccounts,
 } from "@/data/repositories/settingsRepository";
 import {
   createCategory,
@@ -48,6 +49,7 @@ import {
   DEFAULT_CATEGORY_ICON,
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
+import { sanitizeAccountList } from "@/features/onboarding/accountsCatalog";
 import type { TransactionDirection } from "@/features/parser/types";
 import {
   processIncomingShareIntentBatch,
@@ -157,6 +159,7 @@ export interface TransactionStoreState {
     accounts: readonly string[],
     userName?: string
   ) => boolean;
+  updateAccounts: (accounts: readonly string[]) => boolean;
   reopenOnboarding: () => void;
   setHideAmounts: (hidden: boolean) => void;
   toggleHideAmounts: () => void;
@@ -906,6 +909,33 @@ export function createTransactionStoreState(
 
     reopenOnboarding() {
       set({ onboardingCompleted: false });
+    },
+
+    updateAccounts(accounts) {
+      const cleaned = sanitizeAccountList(accounts);
+      if (cleaned.length === 0) {
+        set({
+          toast: nextToast("error", "Select at least one account."),
+        });
+        return false;
+      }
+
+      try {
+        const db = deps.getDatabase();
+        const persisted = saveSelectedAccounts(db, cleaned);
+        set({
+          hasSavedAccounts: true,
+          accounts: persisted,
+          toast: nextToast("success", "Accounts updated."),
+        });
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({
+          toast: nextToast("error", `Could not update accounts: ${message}`),
+        });
+        return false;
+      }
     },
 
     setHideAmounts(hidden) {
