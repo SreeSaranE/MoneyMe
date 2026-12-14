@@ -27,9 +27,21 @@ export interface SqliteExecutor {
 
 export type TransactionSource = "gpay_share" | "manual";
 
+export const TRANSACTION_ACCOUNTS = [
+  "GPay",
+  "UPI Lite",
+  "PhonePe",
+  "Cash",
+  "HDFC Bank",
+  "Card",
+] as const;
+
+export type TransactionAccount = (typeof TRANSACTION_ACCOUNTS)[number];
+
 export interface CategoryRecord {
   id: number;
   name: string;
+  direction: TransactionDirection;
   color: string | null;
   icon: string | null;
   isDefault: boolean;
@@ -41,7 +53,13 @@ export interface RecipientRecord {
   normalizedName: string;
   displayName: string;
   categoryId: number | null;
+  creditCategoryId: number | null;
   lastSeenAt: number;
+}
+
+export interface TransactionProduct {
+  name: string;
+  amount: string;
 }
 
 export interface TransactionRecord {
@@ -55,6 +73,9 @@ export interface TransactionRecord {
   fingerprint: string;
   rawShareTitle: string | null;
   source: TransactionSource;
+  account: string;
+  description: string | null;
+  products: TransactionProduct[];
   createdAt: number;
 }
 

@@ -7,9 +7,16 @@ import {
   listCategories,
 } from "@/data/repositories/categoryRepository";
 import {
+  getRecipientByNormalizedName,
   listLearnedRecipients,
+  listUncategorizedRecipients,
 } from "@/data/repositories/recipientRepository";
 import {
+  getSetting,
+  setSetting,
+} from "@/data/repositories/settingsRepository";
+import {
+  countUncategorizedTransactions,
   listTransactions,
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
@@ -165,28 +172,559 @@ describe("offline JSON backup and restore", () => {
         ),
       /Unsupported backup schema version/
     );
-    assert.throws(
-      () =>
-        parseAndValidateBackup(
-          JSON.stringify({
-            app: "MoneyMe",
-            schemaVersion: 1,
-            data: {
-              categories: [],
-              recipients: [],
-              transactions: [
-                {
-                  amountMinor: -50,
-                  direction: "debit",
-                  recipientDisplayName: "Bad",
-                  occurredAt: 1796369482000,
-                  fingerprint: "fp1",
-                },
-              ],
+      assert.throws(
+        () =>
+          parseAndValidateBackup(
+            JSON.stringify({
+              app: "MoneyMe",
+              schemaVersion: 1,
+              data: {
+                categories: [],
+                recipients: [],
+                transactions: [
+                  {
+                    amountMinor: -50,
+                    direction: "debit",
+                    recipientDisplayName: "Bad",
+                    occurredAt: 1796369482000,
+                    fingerprint: "fp1",
+                  },
+                ],
+              },
+            })
+          ),
+        /Invalid transaction amountMinor/
+      );
+  });
+
+  it("round-trips account and description, imports legacy v1 without them, and preserves app_settings in replace mode", () => {
+    const source = createTestDatabase();
+    const target = createTestDatabase();
+    try {
+      recordTransaction(source.db, {
+        amountMinor: 4200,
+        direction: "debit",
+        recipientDisplayName: "Metro",
+        occurredAt: 1796369482000,
+        account: "UPI Lite",
+        description: "Morning commute",
+        products: [
+          { name: "Token", amount: "30" },
+          { name: "Water", amount: "12" },
+        ],
+      });
+
+      const roundTripped = parseAndValidateBackup(serializeBackup(source.db));
+      assert.equal(roundTripped.data.transactions[0].account, "UPI Lite");
+      assert.equal(
+        roundTripped.data.transactions[0].description,
+        "Morning commute"
+      );
+      assert.deepEqual(roundTripped.data.transactions[0].products, [
+        { name: "Token", amount: "30" },
+        { name: "Water", amount: "12" },
+      ]);
+
+      // Legacy v1 JSON without account/description/products
+      const legacyJson = JSON.stringify({
+        app: "MoneyMe",
+        schemaVersion: 1,
+        exportedAt: "2026-12-01T00:00:00.000Z",
+        data: {
+          categories: [],
+          recipients: [],
+          transactions: [
+            {
+              amountMinor: 1000,
+              currency: "INR",
+              direction: "debit",
+              recipientNormalizedName: "legacy shop",
+              recipientDisplayName: "Legacy Shop",
+              categoryName: null,
+              occurredAt: 1796369482000,
+              fingerprint: "v1:1796369482|1000|debit|legacy shop",
+              rawShareTitle: null,
+              source: "manual",
+              createdAt: 1796369482000,
             },
-          })
-        ),
-      /Invalid transaction amountMinor/
+          ],
+        },
+      });
+      const legacyParsed = parseAndValidateBackup(legacyJson);
+      assert.equal(legacyParsed.data.transactions[0].account, "GPay");
+      assert.equal(legacyParsed.data.transactions[0].description, null);
+      assert.deepEqual(legacyParsed.data.transactions[0].products, []);
+
+      setSetting(target.db, "custom_flag", "enabled");
+
+      restoreBackupSnapshot(target.db, roundTripped, { mode: "replace" });
+      const restoredTxs = listTransactions(target.db);
+      assert.equal(restoredTxs.length, 1);
+      assert.equal(restoredTxs[0].account, "UPI Lite");
+      assert.equal(restoredTxs[0].description, "Morning commute");
+      assert.deepEqual(restoredTxs[0].products, [
+        { name: "Token", amount: "30" },
+        { name: "Water", amount: "12" },
+      ]);
+
+      assert.equal(getSetting(target.db, "custom_flag"), "enabled");
+    } finally {
+      source.close();
+      target.close();
+    }
+  });
+
+  it("rejects out-of-range/float timestamps and invalid fields during backup validation", () => {
+    const wrapTx = (txOverride: Record<string, unknown>) =>
+      JSON.stringify({
+        app: "MoneyMe",
+        schemaVersion: 1,
+        data: {
+          categories: [],
+          recipients: [],
+          transactions: [
+            {
+              amountMinor: 1000,
+              direction: "debit",
+              recipientDisplayName: "Shop",
+              occurredAt: 1796369482000,
+              fingerprint: "fp1",
+              ...txOverride,
+            },
+          ],
+        },
+      });
+
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ occurredAt: 1e20 })),
+      /Invalid transaction occurredAt/
     );
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ occurredAt: 1796369482000.5 })),
+      /Invalid transaction occurredAt/
+    );
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ createdAt: -1 })),
+      /Invalid transaction createdAt/
+    );
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ direction: "other" })),
+      /Invalid transaction direction/
+    );
+    assert.throws(
+      () => parseAndValidateBackup(wrapTx({ fingerprint: "  " })),
+      /Invalid transaction fingerprint/
+    );
+  });
+
+  it("backfills local uncategorized transactions, preserves newer display names, normalizes whitespace, and deduplicates Unicode categories on restore", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      createCategory(db, { name: "Café", color: "#9333EA" });
+      recordTransaction(db, {
+        amountMinor: 2500,
+        direction: "debit",
+        recipientDisplayName: "K M Stores",
+        occurredAt: 1796400000000,
+      });
+
+      const backup = parseAndValidateBackup(
+        JSON.stringify({
+          app: "MoneyMe",
+          schemaVersion: 1,
+          exportedAt: "2026-12-01T00:00:00.000Z",
+          data: {
+            categories: [
+              {
+                name: "CAFÉ",
+                color: "",
+                icon: "",
+                isDefault: false,
+                createdAt: 1796300000000,
+              },
+            ],
+            recipients: [
+              {
+                normalizedName: "k  m  stores",
+                displayName: "To K  M  STORES",
+                categoryName: "CAFÉ",
+                lastSeenAt: 1796300000000,
+              },
+              {
+                normalizedName: "k m stores",
+                displayName: "K M STORES DUP",
+                categoryName: null,
+                lastSeenAt: 1796300000000,
+              },
+            ],
+            transactions: [
+              {
+                amountMinor: 1200,
+                currency: "inr",
+                direction: "debit",
+                recipientNormalizedName: "To  k  m  stores",
+                recipientDisplayName: "Paid to k m stores",
+                categoryName: "CAFÉ",
+                occurredAt: 1796300000000,
+                fingerprint: "v1:1796300000|1200|debit|k m stores",
+                rawShareTitle: null,
+                source: "manual",
+                createdAt: 1796300000000,
+              },
+              {
+                amountMinor: 1200,
+                currency: "INR",
+                direction: "debit",
+                recipientNormalizedName: "k m stores",
+                recipientDisplayName: "K M Stores",
+                categoryName: "CAFÉ",
+                occurredAt: 1796300000000,
+                fingerprint: "v1:1796300000|1200|debit|k m stores",
+                rawShareTitle: null,
+                source: "manual",
+                createdAt: 1796300000000,
+              },
+            ],
+          },
+        })
+      );
+
+      const res = restoreBackupSnapshot(db, backup, { mode: "merge" });
+      assert.equal(res.categoriesAdded, 0); // Unicode "CAFÉ" matched local "Café"
+      assert.equal(res.recipientsUpserted, 1); // Duplicate normalized recipient counted once
+      assert.equal(res.transactionsImported, 1);
+      assert.equal(res.transactionsSkipped, 1); // Duplicate fp within backup skipped
+
+      // Local uncategorized tx was backfilled when recipient learned "Café" from backup.
+      assert.equal(countUncategorizedTransactions(db), 0);
+      assert.equal(listUncategorizedRecipients(db).length, 0);
+
+      // Newer local display name and timestamp were preserved over older backup.
+      const rec = getRecipientByNormalizedName(db, "k m stores");
+      assert.equal(rec?.displayName, "K M Stores");
+      assert.equal(rec?.lastSeenAt, 1796400000000);
+      assert.ok(rec?.categoryId !== null);
+
+      // In replace mode, duplicate recipient entries in same backup do not wipe learned category.
+      const replaceTarget = createTestDatabase();
+      try {
+        const repRes = restoreBackupSnapshot(replaceTarget.db, backup, {
+          mode: "replace",
+        });
+        assert.equal(repRes.recipientsUpserted, 1);
+        const repRec = getRecipientByNormalizedName(
+          replaceTarget.db,
+          "k m stores"
+        );
+        assert.ok(repRec?.categoryId !== null);
+        // Empty color "" in backup fell back to default non-empty "#64748B".
+        const cafeCat = getCategoryByName(replaceTarget.db, "CAFÉ");
+      assert.equal(cafeCat?.color, "#64748B");
+      } finally {
+        replaceTarget.close();
+      }
+    } finally {
+      close();
+    }
+  });
+
+  it("sanitizes invalid color and icon formats to defaults while preserving valid ones", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const backup = parseAndValidateBackup(
+        JSON.stringify({
+          app: "MoneyMe",
+          schemaVersion: 1,
+          exportedAt: "2026-12-01T00:00:00.000Z",
+          data: {
+            categories: [
+              {
+                name: "MaliciousColor",
+                color: "not-a-color",
+                icon: "<script>alert(1)</script>",
+                createdAt: 1796300000000,
+              },
+              {
+                name: "LongIcon",
+                color: "rgb(1,2,3)",
+                icon: "x".repeat(60),
+                createdAt: 1796300000000,
+              },
+              {
+                name: "ValidHex",
+                color: "#abc",
+                icon: "shopping-basket",
+                createdAt: 1796300000000,
+              },
+            ],
+            recipients: [],
+            transactions: [],
+          },
+        })
+      );
+
+      assert.equal(backup.data.categories[0].color, null);
+      assert.equal(backup.data.categories[0].icon, null);
+      assert.equal(backup.data.categories[1].color, null);
+      assert.equal(backup.data.categories[1].icon, null);
+      assert.equal(backup.data.categories[2].color, "#abc");
+      assert.equal(backup.data.categories[2].icon, "shopping-basket");
+
+      restoreBackupSnapshot(db, backup, { mode: "replace" });
+      const mal = getCategoryByName(db, "MaliciousColor");
+      const valid = getCategoryByName(db, "ValidHex");
+      assert.equal(mal?.color, "#64748B");
+      assert.equal(mal?.icon, "tag");
+      assert.equal(valid?.color, "#abc");
+      assert.equal(valid?.icon, "shopping-basket");
+    } finally {
+      close();
+    }
+  });
+
+  it("round-trips category direction and per-direction recipient rules across replace and merge", () => {
+    const source = createTestDatabase();
+    const replaceTarget = createTestDatabase();
+    const mergeTarget = createTestDatabase();
+
+    try {
+      const transfers = getCategoryByName(source.db, "Transfers", "debit");
+      const dividend = getCategoryByName(source.db, "Dividend", "credit");
+      assert.ok(transfers && dividend);
+
+      const stipend = createCategory(source.db, {
+        name: "Stipend",
+        direction: "credit",
+        color: "#0891B2",
+        icon: "wallet",
+      });
+      const bonusDebit = createCategory(source.db, {
+        name: "Bonus",
+        direction: "debit",
+        color: "#EA580C",
+        icon: "gift",
+      });
+      const bonusCredit = createCategory(source.db, {
+        name: "Bonus",
+        direction: "credit",
+        color: "#16A34A",
+        icon: "gift",
+      });
+      assert.notEqual(bonusDebit.id, bonusCredit.id);
+
+      const debitTx = recordTransaction(source.db, {
+        amountMinor: 50000,
+        direction: "debit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: 1796369482000,
+      });
+      const creditTx = recordTransaction(source.db, {
+        amountMinor: 12000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: 1796369582000,
+      });
+      assert.equal(debitTx.status, "created");
+      assert.equal(creditTx.status, "created");
+      if (debitTx.status !== "created" || creditTx.status !== "created") return;
+
+      learnRecipientCategory(source.db, {
+        recipientId: debitTx.recipient.id,
+        categoryId: transfers.id,
+        direction: "debit",
+      });
+      learnRecipientCategory(source.db, {
+        recipientId: creditTx.recipient.id,
+        categoryId: dividend.id,
+        direction: "credit",
+      });
+
+      const backup = parseAndValidateBackup(serializeBackup(source.db));
+      const stipendEntry = backup.data.categories.find(
+        (c) => c.name === "Stipend"
+      );
+      assert.equal(stipendEntry?.direction, "credit");
+      const bonusEntries = backup.data.categories.filter(
+        (c) => c.name === "Bonus"
+      );
+      assert.equal(bonusEntries.length, 2);
+      const zerodhaRec = backup.data.recipients.find(
+        (r) => r.normalizedName === "zerodha"
+      );
+      assert.equal(zerodhaRec?.categoryName, "Transfers");
+      assert.equal(zerodhaRec?.creditCategoryName, "Dividend");
+
+      // Replace restores all categories with their directions and both recipient rules.
+      restoreBackupSnapshot(replaceTarget.db, backup, { mode: "replace" });
+      assert.equal(
+        getCategoryByName(replaceTarget.db, "Stipend", "credit")?.id !== undefined,
+        true
+      );
+      assert.equal(
+        getCategoryByName(replaceTarget.db, "Stipend", "debit"),
+        null
+      );
+      const restoredDebitBonus = getCategoryByName(
+        replaceTarget.db,
+        "Bonus",
+        "debit"
+      );
+      const restoredCreditBonus = getCategoryByName(
+        replaceTarget.db,
+        "Bonus",
+        "credit"
+      );
+      assert.ok(restoredDebitBonus && restoredCreditBonus);
+      assert.notEqual(restoredDebitBonus.id, restoredCreditBonus.id);
+
+      const restoredZerodha = getRecipientByNormalizedName(
+        replaceTarget.db,
+        "zerodha"
+      );
+      assert.equal(
+        restoredZerodha?.categoryId,
+        getCategoryByName(replaceTarget.db, "Transfers", "debit")?.id
+      );
+      assert.equal(
+        restoredZerodha?.creditCategoryId,
+        getCategoryByName(replaceTarget.db, "Dividend", "credit")?.id
+      );
+
+      // Merge mode backfills local uncategorized credit tx without touching local debit rule or debit uncategorized tx.
+      const localOtherDebit = getCategoryByName(mergeTarget.db, "Other", "debit");
+      assert.ok(localOtherDebit);
+      const localCredit = recordTransaction(mergeTarget.db, {
+        amountMinor: 9000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: 1796400000000,
+      });
+      const localDebit = recordTransaction(mergeTarget.db, {
+        amountMinor: 8000,
+        direction: "debit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: 1796400100000,
+      });
+      assert.equal(localCredit.status, "created");
+      assert.equal(localDebit.status, "created");
+      if (localCredit.status !== "created" || localDebit.status !== "created") {
+        return;
+      }
+
+      // Give mergeTarget an existing debit rule so we verify merge preserves it while learning credit rule.
+      learnRecipientCategory(mergeTarget.db, {
+        recipientId: localDebit.recipient.id,
+        categoryId: localOtherDebit.id,
+        direction: "debit",
+      });
+      // Also create a second uncategorized debit tx on mergeTarget after clearing debit rule?
+      // Better: verify credit-only backfill separately on another recipient with only credit learned in backup!
+      const creditOnlyBackup = parseAndValidateBackup(
+        JSON.stringify({
+          app: "MoneyMe",
+          schemaVersion: 1,
+          exportedAt: "2026-12-01T00:00:00.000Z",
+          data: {
+            categories: [
+              {
+                name: "Stipend",
+                direction: "credit",
+                color: "#0891B2",
+                icon: "wallet",
+                isDefault: false,
+                createdAt: stipend.createdAt,
+              },
+            ],
+            recipients: [
+              {
+                normalizedName: "university lab",
+                displayName: "University Lab",
+                categoryName: null,
+                creditCategoryName: "Stipend",
+                lastSeenAt: 1796300000000,
+              },
+            ],
+            transactions: [],
+          },
+        })
+      );
+      recordTransaction(mergeTarget.db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "University Lab",
+        occurredAt: 1796410000000,
+      });
+      recordTransaction(mergeTarget.db, {
+        amountMinor: 30000,
+        direction: "credit",
+        recipientDisplayName: "University Lab",
+        occurredAt: 1796410100000,
+      });
+
+      restoreBackupSnapshot(mergeTarget.db, creditOnlyBackup, { mode: "merge" });
+      restoreBackupSnapshot(mergeTarget.db, backup, { mode: "merge" });
+
+      const mergeZerodha = getRecipientByNormalizedName(
+        mergeTarget.db,
+        "zerodha"
+      );
+      assert.equal(mergeZerodha?.categoryId, localOtherDebit.id);
+      assert.equal(
+        mergeZerodha?.creditCategoryId,
+        getCategoryByName(mergeTarget.db, "Dividend", "credit")?.id
+      );
+
+      const labTxs = listTransactions(mergeTarget.db).filter(
+        (t) => t.recipientNormalizedName === "university lab"
+      );
+      const labCredit = labTxs.find((t) => t.direction === "credit");
+      const labDebit = labTxs.find((t) => t.direction === "debit");
+      assert.equal(labCredit?.categoryName, "Stipend");
+      assert.equal(labDebit?.categoryId, null);
+
+      // Legacy v1 JSON without direction/creditCategoryName defaults cleanly.
+      const legacy = parseAndValidateBackup(
+        JSON.stringify({
+          app: "MoneyMe",
+          schemaVersion: 1,
+          data: {
+            categories: [
+              { name: "LegacyCat", color: "#64748B", icon: "tag", isDefault: false },
+            ],
+            recipients: [
+              {
+                normalizedName: "legacy",
+                displayName: "Legacy",
+                categoryName: "LegacyCat",
+              },
+            ],
+            transactions: [],
+          },
+        })
+      );
+      assert.equal(legacy.data.categories[0].direction, "debit");
+      assert.equal(legacy.data.recipients[0].creditCategoryName, null);
+
+      // Invalid category direction must be rejected.
+      assert.throws(
+        () =>
+          parseAndValidateBackup(
+            JSON.stringify({
+              app: "MoneyMe",
+              schemaVersion: 1,
+              data: {
+                categories: [{ name: "Bad", direction: "invalid" }],
+                recipients: [],
+                transactions: [],
+              },
+            })
+          ),
+        /Invalid category direction/
+      );
+    } finally {
+      source.close();
+      replaceTarget.close();
+      mergeTarget.close();
+    }
   });
 });

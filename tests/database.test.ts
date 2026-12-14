@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { getSchemaVersion, MIGRATIONS, runMigrations } from "@/data/db/migrations";
-import { DEFAULT_CATEGORIES, seedDefaultCategories } from "@/data/db/seed";
+import {
+  ALL_DEFAULT_CATEGORIES,
+  DEFAULT_CATEGORIES,
+  DEFAULT_INCOME_CATEGORIES,
+  seedDefaultCategories,
+} from "@/data/db/seed";
 import {
   createCategory,
   deleteCategory,
@@ -13,11 +18,18 @@ import {
 import {
   assignRecipientCategory,
   getRecipientByNormalizedName,
+  listRecipientsWithStats,
   listUncategorizedRecipients,
+  upsertRecipient,
 } from "@/data/repositories/recipientRepository";
+import {
+  getSetting,
+  setSetting,
+} from "@/data/repositories/settingsRepository";
 import {
   countUncategorizedTransactions,
   deleteTransaction,
+  findTransactionByFingerprint,
   listTransactions,
   recordTransaction,
   updateTransaction,
@@ -43,12 +55,150 @@ describe("SQLite migrations and seeding", () => {
     const { db, close } = createTestDatabase({ seed: true });
     try {
       const first = listCategories(db);
-      assert.equal(first.length, DEFAULT_CATEGORIES.length);
+      assert.equal(first.length, ALL_DEFAULT_CATEGORIES.length);
+      assert.equal(
+        listCategories(db, { direction: "debit" }).length,
+        DEFAULT_CATEGORIES.length
+      );
+      assert.equal(
+        listCategories(db, { direction: "credit" }).length,
+        DEFAULT_INCOME_CATEGORIES.length
+      );
       assert.ok(first.every((c) => c.isDefault));
 
       seedDefaultCategories(db);
       const second = listCategories(db);
-      assert.equal(second.length, DEFAULT_CATEGORIES.length);
+      assert.equal(second.length, ALL_DEFAULT_CATEGORIES.length);
+    } finally {
+      close();
+    }
+  });
+
+  it("upgrades a populated v1 database cleanly to v5 and scopes categories by direction", () => {
+    const { db, close } = createTestDatabase({ migrate: false });
+    try {
+      // Apply only v1 schema.
+      db.withTransactionSync(() => {
+        MIGRATIONS[0].up(db);
+        db.execSync("PRAGMA user_version = 1;");
+      });
+
+      db.runSync(
+        `INSERT INTO categories (name, color, icon, is_default, created_at)
+         VALUES ('Food', '#EA580C', 'utensils', 0, 1796369482000)`
+      );
+      db.runSync(
+        `INSERT INTO categories (name, color, icon, is_default, created_at)
+         VALUES ('food', '#16A34A', 'tag', 0, 1796369483000)`
+      );
+      const cat1 = db.getFirstSync<{ id: number }>(
+        "SELECT id FROM categories WHERE name = 'Food'"
+      );
+      const dupCat = db.getFirstSync<{ id: number }>(
+        "SELECT id FROM categories WHERE name = 'food'"
+      );
+      assert.ok(cat1 && dupCat);
+
+      db.runSync(
+        `INSERT INTO recipients (normalized_name, display_name, category_id, last_seen_at)
+         VALUES ('zomato', 'Zomato', ?, 1796369482000)`,
+        [dupCat.id]
+      );
+      const rec = db.getFirstSync<{ id: number }>(
+        "SELECT id FROM recipients WHERE normalized_name = 'zomato'"
+      );
+      assert.ok(rec);
+
+      db.runSync(
+        `INSERT INTO transactions (
+           amount_minor, currency, direction, recipient_id, category_id,
+           occurred_at, fingerprint, raw_share_title, source, created_at
+         ) VALUES (12000, 'INR', 'debit', ?, ?, 1796369482000, 'v1:1796369482|12000|debit|zomato', NULL, 'manual', 1796369482000)`,
+        [rec.id, dupCat.id]
+      );
+      db.runSync(
+        `INSERT INTO transactions (
+           amount_minor, currency, direction, recipient_id, category_id,
+           occurred_at, fingerprint, raw_share_title, source, created_at
+         ) VALUES (50000, 'INR', 'credit', ?, ?, 1796369490000, 'v1:1796369490|50000|credit|zomato', NULL, 'manual', 1796369490000)`,
+        [rec.id, cat1.id]
+      );
+
+      const finalVersion = runMigrations(db);
+      assert.equal(finalVersion, MIGRATIONS[MIGRATIONS.length - 1].version);
+
+      const catsAfter = listCategories(db);
+      assert.equal(catsAfter.length, 1);
+      assert.equal(catsAfter[0].id, cat1.id);
+      assert.equal(catsAfter[0].direction, "debit");
+
+      const recAfter = getRecipientByNormalizedName(db, "zomato");
+      assert.equal(recAfter?.categoryId, cat1.id);
+      assert.equal(recAfter?.creditCategoryId, null);
+
+      const txs = listTransactions(db);
+      assert.equal(txs.length, 2);
+      const debitTx = txs.find((t) => t.direction === "debit");
+      const creditTx = txs.find((t) => t.direction === "credit");
+      assert.equal(debitTx?.categoryId, cat1.id);
+      assert.equal(creditTx?.categoryId, null);
+      assert.equal(debitTx?.account, "GPay");
+      assert.equal(debitTx?.description, null);
+      assert.deepEqual(debitTx?.products, []);
+
+      const indexes = db.getAllSync<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'index'"
+      );
+      const indexNames = new Set(indexes.map((idx) => idx.name));
+      assert.ok(indexNames.has("idx_categories_direction_name_nocase"));
+      assert.ok(indexNames.has("idx_recipients_credit_category_id"));
+      assert.ok(indexNames.has("idx_transactions_occurred_at_id"));
+      assert.ok(indexNames.has("idx_transactions_category_occurred"));
+      assert.ok(indexNames.has("idx_recipients_last_seen_at"));
+
+      // Seeding after upgrade populates income defaults without resurrecting missing debit defaults.
+      seedDefaultCategories(db);
+      assert.equal(listCategories(db, { direction: "debit" }).length, 1);
+      assert.equal(
+        listCategories(db, { direction: "credit" }).length,
+        DEFAULT_INCOME_CATEGORIES.length
+      );
+    } finally {
+      close();
+    }
+  });
+
+  it("does not resurrect deleted default categories on restart once seeded", () => {
+    const { db, close } = createTestDatabase({ seed: true });
+    try {
+      for (const cat of listCategories(db)) {
+        deleteCategory(db, cat.id);
+      }
+      assert.equal(listCategories(db).length, 0);
+
+      seedDefaultCategories(db);
+      assert.equal(listCategories(db).length, 0);
+    } finally {
+      close();
+    }
+  });
+
+  it("supports savepoint rollback inside nested withTransactionSync", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const outerCat = db.withTransactionSync(() => {
+        const created = createCategory(db, { name: "Outer Keep" });
+        assert.throws(() => {
+          db.withTransactionSync(() => {
+            createCategory(db, { name: "Inner Rollback" });
+            throw new Error("inner abort");
+          });
+        }, /inner abort/);
+        return created;
+      });
+
+      assert.ok(getCategoryByName(db, outerCat.name));
+      assert.equal(getCategoryByName(db, "Inner Rollback"), null);
     } finally {
       close();
     }
@@ -89,6 +239,49 @@ describe("category repository", () => {
       assert.equal(recipient?.categoryId, null);
       const txs = listTransactions(db);
       assert.equal(txs[0].categoryId, null);
+
+      // Case-insensitive and Unicode duplicate names must be rejected within the same direction.
+      createCategory(db, { name: "Café", direction: "debit" });
+      assert.throws(
+        () => createCategory(db, { name: "CAFÉ", direction: "debit" }),
+        /already exists/
+      );
+      const snacks = createCategory(db, { name: "Snacks", direction: "debit" });
+      assert.throws(
+        () => updateCategory(db, snacks.id, { name: "café" }),
+        /already exists/
+      );
+
+      // Same name is allowed across debit and credit directions.
+      const creditCafe = createCategory(db, {
+        name: "CAFÉ",
+        direction: "credit",
+        color: "#0891B2",
+        icon: "coffee",
+      });
+      assert.equal(creditCafe.direction, "credit");
+      assert.equal(getCategoryByName(db, "CAFÉ", "credit")?.id, creditCafe.id);
+      assert.notEqual(
+        getCategoryByName(db, "Other", "debit")?.id,
+        getCategoryByName(db, "Other", "credit")?.id
+      );
+
+      // ON DELETE SET NULL on recipients.credit_category_id.
+      const creditTx = recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "credit",
+        recipientDisplayName: "Bonus Sender",
+        occurredAt: 1796369499000,
+        categoryIdOverride: creditCafe.id,
+      });
+      assert.equal(creditTx.status, "created");
+      if (creditTx.status !== "created") return;
+      assignRecipientCategory(db, creditTx.recipient.id, creditCafe.id, "credit");
+      assert.equal(deleteCategory(db, creditCafe.id), true);
+      assert.equal(
+        getRecipientByNormalizedName(db, "bonus sender")?.creditCategoryId,
+        null
+      );
     } finally {
       close();
     }
@@ -239,6 +432,386 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
 
       assert.equal(deleteTransaction(db, created.transaction.id), true);
       assert.equal(listTransactions(db).length, 0);
+    } finally {
+      close();
+    }
+  });
+
+  it("persists account and description with GPay defaults in migration v2", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      assert.ok(getSchemaVersion(db) >= 2);
+
+      const first = recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Default Store",
+        occurredAt: 1796369482000,
+      });
+      assert.equal(first.status, "created");
+      if (first.status !== "created") return;
+      assert.equal(first.transaction.account, "GPay");
+      assert.equal(first.transaction.description, null);
+
+      const second = recordTransaction(db, {
+        amountMinor: 12000,
+        direction: "credit",
+        recipientDisplayName: "Freelance Client",
+        occurredAt: 1796373082000,
+        account: "HDFC Bank",
+        description: "  Design milestone  ",
+      });
+      assert.equal(second.status, "created");
+      if (second.status !== "created") return;
+      assert.equal(second.transaction.account, "HDFC Bank");
+      assert.equal(second.transaction.description, "Design milestone");
+
+      const updated = updateTransaction(db, second.transaction.id, {
+        account: "Cash",
+        description: "",
+      });
+      assert.equal(updated?.account, "Cash");
+      assert.equal(updated?.description, null);
+    } finally {
+      close();
+    }
+  });
+
+  it("persists, updates, and safely parses products in migration v3", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      assert.ok(getSchemaVersion(db) >= 3);
+
+      const emptyTx = recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Tea Stall",
+        occurredAt: 1796369482000,
+      });
+      assert.equal(emptyTx.status, "created");
+      if (emptyTx.status !== "created") return;
+      assert.deepEqual(emptyTx.transaction.products, []);
+
+      const withProducts = recordTransaction(db, {
+        amountMinor: 15000,
+        direction: "debit",
+        recipientDisplayName: "Supermarket",
+        occurredAt: 1796373082000,
+        products: [
+          { name: "  Milk  ", amount: " 60 " },
+          { name: "   ", amount: "  " },
+          { name: "Bread", amount: "" },
+        ],
+      });
+      assert.equal(withProducts.status, "created");
+      if (withProducts.status !== "created") return;
+      assert.deepEqual(withProducts.transaction.products, [
+        { name: "Milk", amount: "60" },
+        { name: "Bread", amount: "" },
+      ]);
+
+      const updated = updateTransaction(db, withProducts.transaction.id, {
+        products: [{ name: "Butter", amount: "90" }],
+      });
+      assert.deepEqual(updated?.products, [{ name: "Butter", amount: "90" }]);
+
+      const cleared = updateTransaction(db, withProducts.transaction.id, {
+        products: [],
+      });
+      assert.deepEqual(cleared?.products, []);
+
+      // Malformed JSON in products column should safely parse as [].
+      db.runSync("UPDATE transactions SET products = ? WHERE id = ?", [
+        "{not-valid-json",
+        withProducts.transaction.id,
+      ]);
+      const reloaded = listTransactions(db).find(
+        (t) => t.id === withProducts.transaction.id
+      );
+      assert.deepEqual(reloaded?.products, []);
+    } finally {
+      close();
+    }
+  });
+
+  it("recomputes fingerprint, checks collisions, and updates recipient recency on update/delete", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const older = recordTransaction(db, {
+        amountMinor: 10000,
+        direction: "debit",
+        recipientDisplayName: "Swiggy",
+        occurredAt: 1796300000000,
+      });
+      const newer = recordTransaction(db, {
+        amountMinor: 20000,
+        direction: "debit",
+        recipientDisplayName: "Swiggy",
+        occurredAt: 1796369482000,
+      });
+      assert.equal(older.status, "created");
+      assert.equal(newer.status, "created");
+      if (older.status !== "created" || newer.status !== "created") return;
+
+      const oldFp = older.transaction.fingerprint;
+      const updated = updateTransaction(db, older.transaction.id, {
+        amountMinor: 15000,
+        direction: "credit",
+        occurredAt: 1796380000000,
+      });
+      assert.ok(updated);
+      assert.notEqual(updated.fingerprint, oldFp);
+      assert.equal(updated.fingerprint, "v1:1796380000|15000|credit|swiggy");
+      assert.equal(findTransactionByFingerprint(db, oldFp), null);
+
+      // Recipient last_seen_at must reflect the new max timestamp.
+      assert.equal(
+        getRecipientByNormalizedName(db, "swiggy")?.lastSeenAt,
+        1796380000000
+      );
+
+      // Re-recording the old amount/timestamp is now allowed (no stale fingerprint lock).
+      const recreated = recordTransaction(db, {
+        amountMinor: 10000,
+        direction: "debit",
+        recipientDisplayName: "Swiggy",
+        occurredAt: 1796300000000,
+      });
+      assert.equal(recreated.status, "created");
+      if (recreated.status !== "created") return;
+
+      // Editing a transaction so its fingerprint matches another existing row must fail.
+      assert.throws(
+        () =>
+          updateTransaction(db, recreated.transaction.id, {
+            amountMinor: 20000,
+            occurredAt: 1796369482000,
+          }),
+        /already exists/
+      );
+
+      // Deleting the newest transaction rolls recipient last_seen_at back to next newest.
+      assert.equal(deleteTransaction(db, updated.id), true);
+      assert.equal(
+        getRecipientByNormalizedName(db, "swiggy")?.lastSeenAt,
+        1796369482000
+      );
+
+      // Deleting all transactions for an unlearned recipient prunes the orphan recipient.
+      const typo = recordTransaction(db, {
+        amountMinor: 500,
+        direction: "debit",
+        recipientDisplayName: "Typo Merchant",
+        occurredAt: 1796350000000,
+      });
+      assert.equal(typo.status, "created");
+      if (typo.status !== "created") return;
+      assert.equal(deleteTransaction(db, typo.transaction.id), true);
+      assert.equal(getRecipientByNormalizedName(db, "typo merchant"), null);
+
+      // Learned 0-transaction recipients remain preserved after deleting their transactions.
+      const food = getCategoryByName(db, "Food & Dining", "debit");
+      assert.ok(food);
+      assignRecipientCategory(db, newer.recipient.id, food.id, "debit");
+      assert.equal(deleteTransaction(db, newer.transaction.id), true);
+      assert.equal(deleteTransaction(db, recreated.transaction.id), true);
+      assert.equal(getRecipientByNormalizedName(db, "swiggy")?.categoryId, food.id);
+
+      // 0-tx recipient with only creditCategoryId is also preserved.
+      const salary = getCategoryByName(db, "Salary", "credit");
+      assert.ok(salary);
+      const employerTx = recordTransaction(db, {
+        amountMinor: 100000,
+        direction: "credit",
+        recipientDisplayName: "Acme Corp",
+        occurredAt: 1796390000000,
+      });
+      assert.equal(employerTx.status, "created");
+      if (employerTx.status !== "created") return;
+      assignRecipientCategory(db, employerTx.recipient.id, salary.id, "credit");
+      assert.equal(deleteTransaction(db, employerTx.transaction.id), true);
+      assert.equal(
+        getRecipientByNormalizedName(db, "acme corp")?.creditCategoryId,
+        salary.id
+      );
+    } finally {
+      close();
+    }
+  });
+
+  it("preserves newer recipient display names, strips direction prefixes, and aligns uncategorized queue", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const food = getCategoryByName(db, "Food & Dining");
+      assert.ok(food);
+
+      const newer = upsertRecipient(db, {
+        displayName: "K M Stores",
+        seenAtMs: 1796400000000,
+      });
+      assert.equal(newer.displayName, "K M Stores");
+
+      // Older transaction with direction prefix must not overwrite newer display name.
+      const afterOlder = upsertRecipient(db, {
+        displayName: "Paid to k m stores",
+        seenAtMs: 1796300000000,
+      });
+      assert.equal(afterOlder.displayName, "K M Stores");
+      assert.equal(afterOlder.lastSeenAt, 1796400000000);
+
+      // Standalone direction-prefixed new recipient strips prefix from displayName.
+      const prefixed = upsertRecipient(db, {
+        displayName: "To Fresh Mart",
+        seenAtMs: 1796350000000,
+      });
+      assert.equal(prefixed.displayName, "Fresh Mart");
+      assert.equal(prefixed.normalizedName, "fresh mart");
+
+      // Explicit categoryIdOverride: null must NOT inherit learned category, and must appear in queue.
+      assignRecipientCategory(db, newer.id, food.id);
+      const explicitUncat = recordTransaction(db, {
+        amountMinor: 3500,
+        direction: "debit",
+        recipientDisplayName: "K M Stores",
+        occurredAt: 1796410000000,
+        categoryIdOverride: null,
+      });
+      assert.equal(explicitUncat.status, "created");
+      if (explicitUncat.status !== "created") return;
+      assert.equal(explicitUncat.transaction.categoryId, null);
+      assert.equal(countUncategorizedTransactions(db), 1);
+      assert.equal(listUncategorizedRecipients(db).length, 1);
+      assert.equal(listUncategorizedRecipients(db)[0].id, newer.id);
+    } finally {
+      close();
+    }
+  });
+
+  it("validates timestamps/fingerprints and supports offset without limit", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "debit",
+            recipientDisplayName: "Bad Time",
+            occurredAt: Number.NaN,
+          }),
+        /occurredAt/
+      );
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "debit",
+            recipientDisplayName: "Future Time",
+            occurredAt: 1e20,
+          }),
+        /occurredAt/
+      );
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "debit",
+            recipientDisplayName: "Float Time",
+            occurredAt: 1796369482000.5,
+          }),
+        /occurredAt/
+      );
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "debit",
+            recipientDisplayName: "Blank FP",
+            occurredAt: 1796369482000,
+            fingerprint: "   ",
+          }),
+        /fingerprint/
+      );
+
+      recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "First",
+        occurredAt: 1796360000000,
+      });
+      recordTransaction(db, {
+        amountMinor: 2000,
+        direction: "debit",
+        recipientDisplayName: "Second",
+        occurredAt: 1796370000000,
+      });
+
+      const offsetRows = listTransactions(db, { offset: 1 });
+      assert.equal(offsetRows.length, 1);
+      assert.equal(offsetRows[0].recipientDisplayName, "First");
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("settings repository", () => {
+  it("reads missing keys as null and upserts arbitrary settings idempotently", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      assert.equal(getSetting(db, "custom_key"), null);
+
+      setSetting(db, "custom_key", "first");
+      assert.equal(getSetting(db, "custom_key"), "first");
+
+      // Overwrite existing value cleanly
+      setSetting(db, "custom_key", "second");
+      assert.equal(getSetting(db, "custom_key"), "second");
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("listRecipientsWithStats", () => {
+  it("returns recipients with transaction counts, recency order, and learned category metadata", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Zomato",
+        occurredAt: 1796300000000,
+      });
+      recordTransaction(db, {
+        amountMinor: 8000,
+        direction: "debit",
+        recipientDisplayName: "Zomato",
+        occurredAt: 1796350000000,
+      });
+      const km = recordTransaction(db, {
+        amountMinor: 1500,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796360000000,
+      });
+      assert.equal(km.status, "created");
+
+      const food = getCategoryByName(db, "Food & Dining");
+      assert.ok(food);
+      const before = listRecipientsWithStats(db);
+      assert.equal(before.length, 2);
+      assert.equal(before[0].displayName, "K M STORES");
+      assert.equal(before[0].transactionCount, 1);
+      assert.equal(before[0].categoryName, null);
+      assert.equal(before[1].displayName, "Zomato");
+      assert.equal(before[1].transactionCount, 2);
+
+      assignRecipientCategory(db, before[1].id, food.id);
+      const after = listRecipientsWithStats(db);
+      const zomato = after.find((r) => r.displayName === "Zomato");
+      assert.equal(zomato?.categoryId, food.id);
+      assert.equal(zomato?.categoryName, "Food & Dining");
+      assert.ok(zomato?.categoryColor);
     } finally {
       close();
     }

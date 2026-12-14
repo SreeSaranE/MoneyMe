@@ -25,13 +25,23 @@ function resolveTsFile(basePath) {
   return null;
 }
 
+function isTypeScriptFile(url) {
+  return url.endsWith(".ts") || url.endsWith(".tsx");
+}
+
+function buildResolvedResult(url) {
+  return isTypeScriptFile(url)
+    ? { url, format: "module-typescript", shortCircuit: true }
+    : { url, shortCircuit: true };
+}
+
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.startsWith("@/")) {
       const target = path.join(PROJECT_ROOT, "src", specifier.slice(2));
       const resolved = resolveTsFile(target);
       if (resolved) {
-        return { url: resolved, shortCircuit: true };
+        return buildResolvedResult(resolved);
       }
     }
 
@@ -43,10 +53,14 @@ module.registerHooks({
       const target = path.resolve(parentDir, specifier);
       const resolved = resolveTsFile(target);
       if (resolved) {
-        return { url: resolved, shortCircuit: true };
+        return buildResolvedResult(resolved);
       }
     }
 
-    return nextResolve(specifier, context);
+    const next = nextResolve(specifier, context);
+    if (next?.url && isTypeScriptFile(next.url) && !next.format) {
+      return { ...next, format: "module-typescript" };
+    }
+    return next;
   },
 });

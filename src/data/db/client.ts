@@ -9,6 +9,8 @@ const DB_NAME = "moneyme.db";
 let cachedExecutor: SqliteExecutor | null = null;
 
 function createExpoSqliteExecutor(db: SQLite.SQLiteDatabase): SqliteExecutor {
+  let txDepth = 0;
+
   return {
     execSync(source: string): void {
       db.execSync(source);
@@ -36,11 +38,29 @@ function createExpoSqliteExecutor(db: SQLite.SQLiteDatabase): SqliteExecutor {
       return db.getAllSync<T>(source, [...params]);
     },
     withTransactionSync<T>(fn: () => T): T {
-      let result!: T;
-      db.withTransactionSync(() => {
-        result = fn();
-      });
-      return result;
+      const isOuter = txDepth === 0;
+      const savepoint = `moneyme_sp_${txDepth}`;
+      db.execSync(isOuter ? "BEGIN IMMEDIATE;" : `SAVEPOINT ${savepoint};`);
+      txDepth += 1;
+
+      try {
+        const result = fn();
+        db.execSync(isOuter ? "COMMIT;" : `RELEASE SAVEPOINT ${savepoint};`);
+        return result;
+      } catch (err) {
+        try {
+          db.execSync(
+            isOuter
+              ? "ROLLBACK;"
+              : `ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint};`
+          );
+        } catch {
+          // Preserve original error if SQLite already rolled back.
+        }
+        throw err;
+      } finally {
+        txDepth -= 1;
+      }
     },
   };
 }
@@ -68,7 +88,16 @@ export function getDatabase(): SqliteExecutor {
   if (!cachedExecutor) {
     const rawDb = SQLite.openDatabaseSync(DB_NAME);
     const executor = createExpoSqliteExecutor(rawDb);
-    initializeDatabase(executor);
+    try {
+      initializeDatabase(executor);
+    } catch (err) {
+      try {
+        rawDb.closeSync();
+      } catch {
+        // Ignore close errors after failed init.
+      }
+      throw err;
+    }
     cachedExecutor = executor;
   }
   return cachedExecutor;

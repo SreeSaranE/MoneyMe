@@ -1,26 +1,30 @@
 import type {
+  RecipientRecord,
   SqliteExecutor,
+  TransactionProduct,
   TransactionSource,
 } from "@/data/db/types";
+import { listCategories } from "@/data/repositories/categoryRepository";
 import {
-  getCategoryByName,
-  listCategories,
-} from "@/data/repositories/categoryRepository";
-import {
-  getRecipientByNormalizedName,
-  upsertRecipient,
-} from "@/data/repositories/recipientRepository";
-import {
-  findTransactionByFingerprint,
   listTransactions,
+  normalizeProducts,
+  serializeProducts,
 } from "@/data/repositories/transactionRepository";
-import { normalizeRecipientName } from "@/features/parser/normalizer";
+import {
+  cleanRecipientDisplayName,
+  isValidTimestampMs,
+  normalizeRecipientName,
+} from "@/features/parser/normalizer";
 import type { TransactionDirection } from "@/features/parser/types";
 
 export const BACKUP_SCHEMA_VERSION = 1 as const;
 
+const HEX_COLOR_REGEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
+const ICON_NAME_REGEX = /^[a-z0-9_-]{1,40}$/i;
+
 export interface BackupCategoryEntry {
   name: string;
+  direction?: TransactionDirection;
   color: string | null;
   icon: string | null;
   isDefault: boolean;
@@ -31,6 +35,7 @@ export interface BackupRecipientEntry {
   normalizedName: string;
   displayName: string;
   categoryName: string | null;
+  creditCategoryName?: string | null;
   lastSeenAt: number;
 }
 
@@ -45,6 +50,9 @@ export interface BackupTransactionEntry {
   fingerprint: string;
   rawShareTitle: string | null;
   source: TransactionSource;
+  account?: string;
+  description?: string | null;
+  products?: TransactionProduct[];
   createdAt: number;
 }
 
@@ -72,6 +80,7 @@ interface RawRecipientExportRow {
   normalized_name: string;
   display_name: string;
   category_name: string | null;
+  credit_category_name: string | null;
   last_seen_at: number;
 }
 
@@ -85,6 +94,7 @@ export function exportBackupSnapshot(
 ): MoneyMeBackupV1 {
   const categories = listCategories(db).map((cat) => ({
     name: cat.name,
+    direction: cat.direction,
     color: cat.color,
     icon: cat.icon,
     isDefault: cat.isDefault,
@@ -95,10 +105,12 @@ export function exportBackupSnapshot(
     `SELECT
        r.normalized_name,
        r.display_name,
-       c.name AS category_name,
+       dc.name AS category_name,
+       cc.name AS credit_category_name,
        r.last_seen_at
      FROM recipients r
-     LEFT JOIN categories c ON c.id = r.category_id
+     LEFT JOIN categories dc ON dc.id = r.category_id
+     LEFT JOIN categories cc ON cc.id = r.credit_category_id
      ORDER BY r.last_seen_at DESC`
   );
 
@@ -106,6 +118,7 @@ export function exportBackupSnapshot(
     normalizedName: row.normalized_name,
     displayName: row.display_name,
     categoryName: row.category_name,
+    creditCategoryName: row.credit_category_name,
     lastSeenAt: row.last_seen_at,
   }));
 
@@ -121,6 +134,9 @@ export function exportBackupSnapshot(
       fingerprint: tx.fingerprint,
       rawShareTitle: tx.rawShareTitle,
       source: tx.source,
+      account: tx.account,
+      description: tx.description,
+      products: tx.products,
       createdAt: tx.createdAt,
     })
   );
@@ -200,15 +216,31 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     if (!isObject(item) || typeof item.name !== "string" || !item.name.trim()) {
       throw new Error(`Invalid category entry at index ${i}.`);
     }
+    let direction: TransactionDirection = "debit";
+    if (item.direction !== undefined && item.direction !== null) {
+      if (item.direction !== "debit" && item.direction !== "credit") {
+        throw new Error(`Invalid category direction at index ${i}.`);
+      }
+      direction = item.direction;
+    }
+    let createdAt: number;
+    if (item.createdAt === undefined || item.createdAt === null) {
+      createdAt = Date.now();
+    } else if (isValidTimestampMs(item.createdAt)) {
+      createdAt = item.createdAt;
+    } else {
+      throw new Error(`Invalid category createdAt at index ${i}.`);
+    }
+    const trimmedColor =
+      typeof item.color === "string" ? item.color.trim() : "";
+    const trimmedIcon = typeof item.icon === "string" ? item.icon.trim() : "";
     return {
       name: item.name.trim(),
-      color: typeof item.color === "string" ? item.color : null,
-      icon: typeof item.icon === "string" ? item.icon : null,
+      direction,
+      color: HEX_COLOR_REGEX.test(trimmedColor) ? trimmedColor : null,
+      icon: ICON_NAME_REGEX.test(trimmedIcon) ? trimmedIcon : null,
       isDefault: Boolean(item.isDefault),
-      createdAt:
-        typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
-          ? item.createdAt
-          : Date.now(),
+      createdAt,
     };
   });
 
@@ -220,24 +252,39 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     ) {
       throw new Error(`Invalid recipient entry at index ${i}.`);
     }
-    const normalized =
+    const displayName = cleanRecipientDisplayName(item.displayName);
+    if (!displayName) {
+      throw new Error(`Invalid recipient entry at index ${i}.`);
+    }
+    const rawNormalized =
       typeof item.normalizedName === "string" && item.normalizedName.trim()
-        ? item.normalizedName.trim().toLowerCase()
-        : normalizeRecipientName(item.displayName);
+        ? item.normalizedName
+        : displayName;
+    const normalized = normalizeRecipientName(rawNormalized);
     if (!normalized) {
       throw new Error(`Invalid recipient normalizedName at index ${i}.`);
     }
+    let lastSeenAt: number;
+    if (item.lastSeenAt === undefined || item.lastSeenAt === null) {
+      lastSeenAt = Date.now();
+    } else if (isValidTimestampMs(item.lastSeenAt)) {
+      lastSeenAt = item.lastSeenAt;
+    } else {
+      throw new Error(`Invalid recipient lastSeenAt at index ${i}.`);
+    }
     return {
       normalizedName: normalized,
-      displayName: item.displayName.trim(),
+      displayName,
       categoryName:
         typeof item.categoryName === "string" && item.categoryName.trim()
           ? item.categoryName.trim()
           : null,
-      lastSeenAt:
-        typeof item.lastSeenAt === "number" && Number.isFinite(item.lastSeenAt)
-          ? item.lastSeenAt
-          : Date.now(),
+      creditCategoryName:
+        typeof item.creditCategoryName === "string" &&
+        item.creditCategoryName.trim()
+          ? item.creditCategoryName.trim()
+          : null,
+      lastSeenAt,
     };
   });
 
@@ -262,29 +309,64 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
       ) {
         throw new Error(`Invalid transaction recipient at index ${i}.`);
       }
-      if (typeof item.occurredAt !== "number" || !Number.isFinite(item.occurredAt)) {
+      const recipientDisplayName = cleanRecipientDisplayName(
+        item.recipientDisplayName
+      );
+      if (!recipientDisplayName) {
+        throw new Error(`Invalid transaction recipient at index ${i}.`);
+      }
+      const rawRecipientNormalized =
+        typeof item.recipientNormalizedName === "string" &&
+        item.recipientNormalizedName.trim()
+          ? item.recipientNormalizedName
+          : recipientDisplayName;
+      const recipientNormalizedName = normalizeRecipientName(
+        rawRecipientNormalized
+      );
+      if (!recipientNormalizedName) {
+        throw new Error(`Invalid transaction recipient at index ${i}.`);
+      }
+      if (!isValidTimestampMs(item.occurredAt)) {
         throw new Error(`Invalid transaction occurredAt at index ${i}.`);
       }
       if (typeof item.fingerprint !== "string" || !item.fingerprint.trim()) {
         throw new Error(`Invalid transaction fingerprint at index ${i}.`);
       }
 
+      let createdAt: number;
+      if (item.createdAt === undefined || item.createdAt === null) {
+        createdAt = item.occurredAt;
+      } else if (isValidTimestampMs(item.createdAt)) {
+        createdAt = item.createdAt;
+      } else {
+        throw new Error(`Invalid transaction createdAt at index ${i}.`);
+      }
+
       const source: TransactionSource =
         item.source === "manual" ? "manual" : "gpay_share";
+
+      const rawProducts: TransactionProduct[] = [];
+      if (Array.isArray(item.products)) {
+        for (const p of item.products) {
+          if (isObject(p)) {
+            rawProducts.push({
+              name: typeof p.name === "string" ? p.name : "",
+              amount: typeof p.amount === "string" ? p.amount : "",
+            });
+          }
+        }
+      }
+      const products = normalizeProducts(rawProducts);
 
       return {
         amountMinor: item.amountMinor,
         currency:
           typeof item.currency === "string" && item.currency.trim()
-            ? item.currency.trim()
+            ? item.currency.trim().toUpperCase()
             : "INR",
         direction: item.direction,
-        recipientNormalizedName:
-          typeof item.recipientNormalizedName === "string" &&
-          item.recipientNormalizedName.trim()
-            ? item.recipientNormalizedName.trim().toLowerCase()
-            : normalizeRecipientName(item.recipientDisplayName),
-        recipientDisplayName: item.recipientDisplayName.trim(),
+        recipientNormalizedName,
+        recipientDisplayName,
         categoryName:
           typeof item.categoryName === "string" && item.categoryName.trim()
             ? item.categoryName.trim()
@@ -294,10 +376,16 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
         rawShareTitle:
           typeof item.rawShareTitle === "string" ? item.rawShareTitle : null,
         source,
-        createdAt:
-          typeof item.createdAt === "number" && Number.isFinite(item.createdAt)
-            ? item.createdAt
-            : item.occurredAt,
+        account:
+          typeof item.account === "string" && item.account.trim()
+            ? item.account.trim()
+            : "GPay",
+        description:
+          typeof item.description === "string" && item.description.trim()
+            ? item.description.trim()
+            : null,
+        products,
+        createdAt,
       };
     }
   );
@@ -340,86 +428,238 @@ export function restoreBackupSnapshot(
     let transactionsImported = 0;
     let transactionsSkipped = 0;
 
-    const categoryIdByLowerName = new Map<string, number>();
+    const categoryIdByKey = new Map<string, number>();
+    for (const existingCat of listCategories(db)) {
+      categoryIdByKey.set(
+        `${existingCat.direction}:${existingCat.name.trim().toLowerCase()}`,
+        existingCat.id
+      );
+    }
 
     const ensureCategory = (
       name: string,
-      meta?: { color: string | null; icon: string | null; isDefault: boolean; createdAt: number }
+      direction: TransactionDirection = "debit",
+      meta?: {
+        color?: string | null;
+        icon?: string | null;
+        isDefault?: boolean;
+        createdAt?: number;
+      }
     ): number => {
-      const key = name.trim().toLowerCase();
-      const cached = categoryIdByLowerName.get(key);
+      const trimmedName = name.trim();
+      const key = `${direction}:${trimmedName.toLowerCase()}`;
+      const cached = categoryIdByKey.get(key);
       if (cached !== undefined) {
         return cached;
       }
 
-      const existing = getCategoryByName(db, name);
-      if (existing) {
-        categoryIdByLowerName.set(key, existing.id);
-        return existing.id;
-      }
-
+      const color = meta?.color?.trim() ? meta.color.trim() : "#64748B";
+      const icon = meta?.icon?.trim() ? meta.icon.trim() : "tag";
       const res = db.runSync(
-        `INSERT INTO categories (name, color, icon, is_default, created_at)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO categories (name, direction, color, icon, is_default, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
         [
-          name.trim(),
-          meta?.color ?? "#64748B",
-          meta?.icon ?? "tag",
+          trimmedName,
+          direction,
+          color,
+          icon,
           meta?.isDefault ? 1 : 0,
           meta?.createdAt ?? Date.now(),
         ]
       );
       categoriesAdded += 1;
-      categoryIdByLowerName.set(key, res.lastInsertRowId);
+      categoryIdByKey.set(key, res.lastInsertRowId);
       return res.lastInsertRowId;
     };
 
     for (const cat of backup.data.categories) {
-      ensureCategory(cat.name, cat);
+      ensureCategory(cat.name, cat.direction ?? "debit", cat);
     }
 
+    const recipientsByNormalized = new Map<string, RecipientRecord>();
+    const recipientRows = db.getAllSync<{
+      id: number;
+      normalized_name: string;
+      display_name: string;
+      category_id: number | null;
+      credit_category_id: number | null;
+      last_seen_at: number;
+    }>(
+      "SELECT id, normalized_name, display_name, category_id, credit_category_id, last_seen_at FROM recipients"
+    );
+    for (const row of recipientRows) {
+      recipientsByNormalized.set(row.normalized_name, {
+        id: row.id,
+        normalizedName: row.normalized_name,
+        displayName: row.display_name,
+        categoryId: row.category_id,
+        creditCategoryId: row.credit_category_id,
+        lastSeenAt: row.last_seen_at,
+      });
+    }
+
+    const processedBackupRecipients = new Set<string>();
     for (const rec of backup.data.recipients) {
       const categoryId = rec.categoryName
-        ? ensureCategory(rec.categoryName)
+        ? ensureCategory(rec.categoryName, "debit")
+        : null;
+      const creditCategoryId = rec.creditCategoryName
+        ? ensureCategory(rec.creditCategoryName, "credit")
         : null;
 
-      const existing = getRecipientByNormalizedName(db, rec.normalizedName);
+      const existing = recipientsByNormalized.get(rec.normalizedName);
       if (existing) {
+        const seenInThisBackup = processedBackupRecipients.has(
+          rec.normalizedName
+        );
         const nextCategoryId =
-          options.mode === "replace"
+          options.mode === "replace" && !seenInThisBackup
             ? categoryId
             : existing.categoryId ?? categoryId;
-        const nextLastSeen = Math.max(existing.lastSeenAt, rec.lastSeenAt);
-        db.runSync(
-          `UPDATE recipients
-           SET display_name = ?, category_id = ?, last_seen_at = ?
-           WHERE id = ?`,
-          [rec.displayName, nextCategoryId, nextLastSeen, existing.id]
-        );
+        const nextCreditCategoryId =
+          options.mode === "replace" && !seenInThisBackup
+            ? creditCategoryId
+            : existing.creditCategoryId ?? creditCategoryId;
+        const isNewerOrSame = rec.lastSeenAt >= existing.lastSeenAt;
+        const nextDisplay = isNewerOrSame
+          ? rec.displayName
+          : existing.displayName;
+        const nextLastSeen = isNewerOrSame
+          ? rec.lastSeenAt
+          : existing.lastSeenAt;
+
+        if (
+          nextDisplay !== existing.displayName ||
+          nextCategoryId !== existing.categoryId ||
+          nextCreditCategoryId !== existing.creditCategoryId ||
+          nextLastSeen !== existing.lastSeenAt
+        ) {
+          db.runSync(
+            `UPDATE recipients
+             SET display_name = ?, category_id = ?, credit_category_id = ?, last_seen_at = ?
+             WHERE id = ?`,
+            [
+              nextDisplay,
+              nextCategoryId,
+              nextCreditCategoryId,
+              nextLastSeen,
+              existing.id,
+            ]
+          );
+        }
+
+        if (
+          options.mode === "merge" &&
+          existing.categoryId === null &&
+          nextCategoryId !== null
+        ) {
+          db.runSync(
+            `UPDATE transactions
+             SET category_id = ?
+             WHERE recipient_id = ? AND direction = 'debit' AND category_id IS NULL`,
+            [nextCategoryId, existing.id]
+          );
+        }
+
+        if (
+          options.mode === "merge" &&
+          existing.creditCategoryId === null &&
+          nextCreditCategoryId !== null
+        ) {
+          db.runSync(
+            `UPDATE transactions
+             SET category_id = ?
+             WHERE recipient_id = ? AND direction = 'credit' AND category_id IS NULL`,
+            [nextCreditCategoryId, existing.id]
+          );
+        }
+
+        recipientsByNormalized.set(rec.normalizedName, {
+          ...existing,
+          displayName: nextDisplay,
+          categoryId: nextCategoryId,
+          creditCategoryId: nextCreditCategoryId,
+          lastSeenAt: nextLastSeen,
+        });
       } else {
-        db.runSync(
-          `INSERT INTO recipients (normalized_name, display_name, category_id, last_seen_at)
-           VALUES (?, ?, ?, ?)`,
-          [rec.normalizedName, rec.displayName, categoryId, rec.lastSeenAt]
+        const insertRecipient = db.runSync(
+          `INSERT INTO recipients (normalized_name, display_name, category_id, credit_category_id, last_seen_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          [
+            rec.normalizedName,
+            rec.displayName,
+            categoryId,
+            creditCategoryId,
+            rec.lastSeenAt,
+          ]
         );
+        recipientsByNormalized.set(rec.normalizedName, {
+          id: insertRecipient.lastInsertRowId,
+          normalizedName: rec.normalizedName,
+          displayName: rec.displayName,
+          categoryId,
+          creditCategoryId,
+          lastSeenAt: rec.lastSeenAt,
+        });
       }
-      recipientsUpserted += 1;
+
+      if (!processedBackupRecipients.has(rec.normalizedName)) {
+        processedBackupRecipients.add(rec.normalizedName);
+        recipientsUpserted += 1;
+      }
+    }
+
+    const existingFingerprints = new Set<string>();
+    if (options.mode === "merge") {
+      const fpRows = db.getAllSync<{ fingerprint: string }>(
+        "SELECT fingerprint FROM transactions"
+      );
+      for (const row of fpRows) {
+        existingFingerprints.add(row.fingerprint);
+      }
     }
 
     for (const tx of backup.data.transactions) {
-      const duplicate = findTransactionByFingerprint(db, tx.fingerprint);
-      if (duplicate) {
+      if (existingFingerprints.has(tx.fingerprint)) {
         transactionsSkipped += 1;
         continue;
       }
 
-      const recipient = upsertRecipient(db, {
-        displayName: tx.recipientDisplayName,
-        seenAtMs: tx.occurredAt,
-      });
+      let recipient = recipientsByNormalized.get(tx.recipientNormalizedName);
+      if (recipient) {
+        if (tx.occurredAt > recipient.lastSeenAt) {
+          db.runSync(
+            `UPDATE recipients
+             SET display_name = ?, last_seen_at = ?
+             WHERE id = ?`,
+            [tx.recipientDisplayName, tx.occurredAt, recipient.id]
+          );
+          recipient = {
+            ...recipient,
+            displayName: tx.recipientDisplayName,
+            lastSeenAt: tx.occurredAt,
+          };
+          recipientsByNormalized.set(tx.recipientNormalizedName, recipient);
+        }
+      } else {
+        const insertRec = db.runSync(
+          `INSERT INTO recipients (normalized_name, display_name, category_id, credit_category_id, last_seen_at)
+           VALUES (?, ?, NULL, NULL, ?)`,
+          [tx.recipientNormalizedName, tx.recipientDisplayName, tx.occurredAt]
+        );
+        recipient = {
+          id: insertRec.lastInsertRowId,
+          normalizedName: tx.recipientNormalizedName,
+          displayName: tx.recipientDisplayName,
+          categoryId: null,
+          creditCategoryId: null,
+          lastSeenAt: tx.occurredAt,
+        };
+        recipientsByNormalized.set(tx.recipientNormalizedName, recipient);
+      }
 
       const categoryId = tx.categoryName
-        ? ensureCategory(tx.categoryName)
+        ? ensureCategory(tx.categoryName, tx.direction)
         : null;
 
       db.runSync(
@@ -433,8 +673,11 @@ export function restoreBackupSnapshot(
            fingerprint,
            raw_share_title,
            source,
+           account,
+           description,
+           products,
            created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           tx.amountMinor,
           tx.currency,
@@ -445,9 +688,13 @@ export function restoreBackupSnapshot(
           tx.fingerprint,
           tx.rawShareTitle,
           tx.source,
+          tx.account ?? "GPay",
+          tx.description ?? null,
+          serializeProducts(tx.products),
           tx.createdAt,
         ]
       );
+      existingFingerprints.add(tx.fingerprint);
       transactionsImported += 1;
     }
 

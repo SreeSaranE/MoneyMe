@@ -3,6 +3,7 @@ import type { SqliteExecutor } from "./types";
 export interface Migration {
   version: number;
   name: string;
+  disableForeignKeys?: boolean;
   up(db: SqliteExecutor): void;
 }
 
@@ -57,6 +58,123 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 2,
+    name: "transaction_details_and_app_settings",
+    up(db) {
+      db.execSync(`
+        ALTER TABLE transactions ADD COLUMN account TEXT NOT NULL DEFAULT 'GPay';
+        ALTER TABLE transactions ADD COLUMN description TEXT;
+
+        CREATE TABLE IF NOT EXISTS app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        );
+      `);
+    },
+  },
+  {
+    version: 3,
+    name: "transaction_products",
+    up(db) {
+      db.execSync(`
+        ALTER TABLE transactions ADD COLUMN products TEXT;
+      `);
+    },
+  },
+  {
+    version: 4,
+    name: "indexes_and_category_uniqueness",
+    up(db) {
+      // Collapse any legacy case-insensitive duplicate categories before adding unique index.
+      const rows = db.getAllSync<{ id: number; name: string }>(
+        "SELECT id, name FROM categories ORDER BY id ASC"
+      );
+      const canonicalByLower = new Map<string, number>();
+      for (const row of rows) {
+        const key = row.name.trim().toLowerCase();
+        const canonicalId = canonicalByLower.get(key);
+        if (canonicalId !== undefined) {
+          db.runSync(
+            "UPDATE transactions SET category_id = ? WHERE category_id = ?",
+            [canonicalId, row.id]
+          );
+          db.runSync(
+            "UPDATE recipients SET category_id = ? WHERE category_id = ?",
+            [canonicalId, row.id]
+          );
+          db.runSync("DELETE FROM categories WHERE id = ?", [row.id]);
+        } else {
+          canonicalByLower.set(key, row.id);
+        }
+      }
+
+      db.execSync(`
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_name_nocase
+          ON categories (lower(name));
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_occurred_at_id
+          ON transactions (occurred_at DESC, id DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_category_occurred
+          ON transactions (category_id, occurred_at DESC, id DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_recipients_last_seen_at
+          ON recipients (last_seen_at DESC);
+      `);
+
+      // Mark already-populated databases as seeded so deleting all categories does not resurrect defaults.
+      const existingCount = db.getFirstSync<{ count: number }>(
+        "SELECT COUNT(*) AS count FROM categories"
+      );
+      if ((existingCount?.count ?? 0) > 0) {
+        db.runSync(
+          `INSERT INTO app_settings (key, value)
+           VALUES ('default_categories_seeded', '1')
+           ON CONFLICT(key) DO UPDATE SET value = '1'`
+        );
+      }
+    },
+  },
+  {
+    version: 5,
+    name: "direction_scoped_categories",
+    disableForeignKeys: true,
+    up(db) {
+      db.execSync(`
+        CREATE TABLE categories_v5 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          direction TEXT NOT NULL DEFAULT 'debit' CHECK (direction IN ('debit', 'credit')),
+          color TEXT,
+          icon TEXT,
+          is_default INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL
+        );
+
+        INSERT INTO categories_v5 (id, name, direction, color, icon, is_default, created_at)
+        SELECT id, name, 'debit', color, icon, is_default, created_at
+        FROM categories;
+
+        DROP TABLE categories;
+        ALTER TABLE categories_v5 RENAME TO categories;
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_categories_direction_name_nocase
+          ON categories (direction, lower(name));
+
+        ALTER TABLE recipients
+          ADD COLUMN credit_category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL;
+
+        CREATE INDEX IF NOT EXISTS idx_recipients_credit_category_id
+          ON recipients (credit_category_id);
+
+        UPDATE transactions
+        SET category_id = NULL
+        WHERE direction = 'credit'
+          AND category_id IN (SELECT id FROM categories WHERE direction = 'debit');
+      `);
+    },
+  },
 ];
 
 export function getSchemaVersion(db: SqliteExecutor): number {
@@ -73,10 +191,29 @@ export function runMigrations(db: SqliteExecutor): number {
       continue;
     }
 
-    db.withTransactionSync(() => {
-      migration.up(db);
-      db.execSync(`PRAGMA user_version = ${migration.version};`);
-    });
+    if (migration.disableForeignKeys) {
+      db.execSync("PRAGMA foreign_keys = OFF;");
+    }
+    try {
+      db.withTransactionSync(() => {
+        migration.up(db);
+        db.execSync(`PRAGMA user_version = ${migration.version};`);
+        if (migration.disableForeignKeys) {
+          const fkViolations = db.getAllSync<Record<string, unknown>>(
+            "PRAGMA foreign_key_check;"
+          );
+          if (fkViolations.length > 0) {
+            throw new Error(
+              `Foreign key violation after migration v${migration.version}`
+            );
+          }
+        }
+      });
+    } finally {
+      if (migration.disableForeignKeys) {
+        db.execSync("PRAGMA foreign_keys = ON;");
+      }
+    }
 
     currentVersion = migration.version;
   }

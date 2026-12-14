@@ -1,36 +1,108 @@
-import { useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import {
   Alert,
-  Image,
+  Animated,
+  BackHandler,
+  Easing,
+  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   TextInput,
   View,
 } from "react-native";
-import { router, Stack, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { parseAmountToMinorUnits } from "@/features/parser/normalizer";
-import type { TransactionDirection } from "@/features/parser/types";
-import { useTransactionStore } from "@/store/useTransactionStore";
+import { AmountNumpadModal } from "@/components/AmountNumpadModal";
+import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import {
-  formatTransactionDate,
-  minorUnitsToEditableString,
-} from "@/utils/formatters";
+  RecipientPickerModal,
+  type RecipientSelection,
+} from "@/components/RecipientPickerModal";
+import {
+  AccountStep,
+  AmountStep,
+  DetailsStep,
+  PartyStep,
+  type FormStep,
+  type OpenDrawer,
+  type ProductDraft,
+} from "@/components/transaction-form";
+import { CloseIcon, PillButton, TopBar } from "@/components/ui";
+import {
+  TRANSACTION_ACCOUNTS,
+  type TransactionProduct,
+} from "@/data/db/types";
+import type { RecipientSummary } from "@/data/repositories/recipientRepository";
+import { normalizeRecipientName } from "@/features/parser/normalizer";
+import type { TransactionDirection } from "@/features/parser/types";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { useTransactionStore } from "@/store/useTransactionStore";
+import { FONT_FAMILY, useTheme } from "@/theme";
+import {
+  applyNumpadKey,
+  minorToNumpadBuffer,
+  parseNumpadBufferToMinor,
+  sanitizeProductAmountInput,
+} from "@/utils/numpadUtils";
+
+const EMPTY_RECIPIENTS: RecipientSummary[] = [];
+const EMPTY_ACCOUNTS: readonly string[] = [];
+
+const STEP_ORDER: Record<FormStep, number> = {
+  amount: 0,
+  from: 1,
+  to: 2,
+  details: 3,
+};
+const STEP_TRANSITION_DURATION_MS = 180;
+const STEP_SLIDE_DISTANCE_PX = 14;
+
+function getRecipientCategoryId(
+  recipient: RecipientSummary | null | undefined,
+  direction: TransactionDirection
+): number | null {
+  if (!recipient) {
+    return null;
+  }
+  return direction === "credit"
+    ? recipient.creditCategoryId
+    : recipient.categoryId;
+}
 
 export default function TransactionFormScreen() {
   const params = useLocalSearchParams<{ id?: string; mode?: string }>();
-  const editingId = params.id ? Number(params.id) : null;
+  const rawId = typeof params.id === "string" ? params.id.trim() : "";
+  const hasEditingParam = rawId.length > 0;
+  const parsedId = hasEditingParam ? Number(rawId) : null;
+  const editingId =
+    parsedId !== null && Number.isSafeInteger(parsedId) && parsedId > 0
+      ? parsedId
+      : null;
   const isFallback = params.mode === "fallback";
 
+  const { colors, radii, spacing } = useTheme();
+  const reduceMotion = useReduceMotion();
+
+  const initialized = useTransactionStore((s) => s.initialized);
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
+  const recipients = useTransactionStore((s) => s.recipients);
+  const storeAccounts = useTransactionStore((s) => s.accounts);
   const pendingFallback = useTransactionStore((s) => s.pendingFallback);
+  const pendingFallbackQueueLength = useTransactionStore(
+    (s) => s.pendingFallbackQueue.length
+  );
   const addManualTransaction = useTransactionStore(
     (s) => s.addManualTransaction
   );
@@ -39,88 +111,901 @@ export default function TransactionFormScreen() {
   const clearPendingFallback = useTransactionStore(
     (s) => s.clearPendingFallback
   );
+  const clearAllPendingFallbacks = useTransactionStore(
+    (s) => s.clearAllPendingFallbacks
+  );
 
   const existingTx = useMemo(() => {
-    if (editingId === null || Number.isNaN(editingId)) {
+    if (editingId === null) {
       return null;
     }
     return transactions.find((tx) => tx.id === editingId) ?? null;
   }, [editingId, transactions]);
 
   const isEditMode = existingTx !== null;
+  const currency = existingTx?.currency ?? "INR";
 
-  const [recipient, setRecipient] = useState<string>(
-    existingTx?.recipientDisplayName ?? ""
-  );
-  const [amountInput, setAmountInput] = useState<string>(
-    existingTx ? minorUnitsToEditableString(existingTx.amountMinor) : ""
+  const availableAccounts = useMemo(() => {
+    const base =
+      storeAccounts.length > 0 ? storeAccounts : [...TRANSACTION_ACCOUNTS];
+    if (existingTx?.account && !base.includes(existingTx.account)) {
+      return [...base, existingTx.account];
+    }
+    return base;
+  }, [storeAccounts, existingTx]);
+
+  const defaultAccount = availableAccounts.includes("GPay")
+    ? "GPay"
+    : (availableAccounts[0] ?? "GPay");
+
+  const [step, setStep] = useState<FormStep>(
+    isEditMode ? "details" : "amount"
   );
   const [direction, setDirection] = useState<TransactionDirection>(
     existingTx?.direction ?? "debit"
   );
+  const [amountMinor, setAmountMinor] = useState<number>(
+    existingTx ? existingTx.amountMinor : 0
+  );
+  const [amountBuf, setAmountBuf] = useState<string>(() =>
+    minorToNumpadBuffer(existingTx ? existingTx.amountMinor : 0)
+  );
+  const [account, setAccount] = useState<string>(
+    existingTx?.account ?? defaultAccount
+  );
+  const [counterparty, setCounterparty] = useState<string>(
+    existingTx?.recipientDisplayName ?? ""
+  );
+  const [partyQuery, setPartyQuery] = useState<string>("");
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | null>(
     existingTx?.categoryId ?? null
   );
-  const [rememberForRecipient, setRememberForRecipient] = useState<boolean>(
-    !isEditMode || existingTx?.categoryId === null
+  const [categoryAutoApplied, setCategoryAutoApplied] =
+    useState<boolean>(false);
+  const [rememberForRecipient, setRememberForRecipient] =
+    useState<boolean>(false);
+  const [occurredAt, setOccurredAt] = useState<number>(
+    existingTx?.occurredAt ?? Date.now()
   );
-  const [occurredAt] = useState<number>(existingTx?.occurredAt ?? Date.now());
+  const [description, setDescription] = useState<string>(
+    existingTx?.description ?? ""
+  );
+  const nextProductIdRef = useRef<number>(1);
+  const [products, setProducts] = useState<ProductDraft[]>(() =>
+    (existingTx?.products ?? []).map((item) => ({
+      id: nextProductIdRef.current++,
+      name: item.name,
+      amount: item.amount,
+    }))
+  );
+  const [autoFocusProductId, setAutoFocusProductId] = useState<number | null>(
+    null
+  );
+  const productNameRefs = useRef<Map<number, ComponentRef<typeof TextInput>>>(
+    new Map()
+  );
+  const productAmountRefs = useRef<Map<number, ComponentRef<typeof TextInput>>>(
+    new Map()
+  );
+  const [openDrawer, setOpenDrawer] = useState<OpenDrawer>(null);
+  const [numpadOpen, setNumpadOpen] = useState<boolean>(false);
+  const [recipientModalOpen, setRecipientModalOpen] = useState<boolean>(false);
+  const [dtModalOpen, setDtModalOpen] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  const screenTitle = isEditMode
-    ? "Edit Transaction"
-    : isFallback
-      ? "Complete Shared Receipt"
-      : "Add Transaction";
+  const scrollViewRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hydratedEditIdRef = useRef<number | null>(existingTx?.id ?? null);
+  const isSubmittingRef = useRef<boolean>(false);
+  const stepOpacity = useRef(new Animated.Value(1)).current;
+  const stepTranslateX = useRef(new Animated.Value(0)).current;
+  const prevStepRef = useRef<FormStep>(step);
+  const isDeletingRef = useRef<boolean>(false);
+  const isFallbackRef = useRef<boolean>(isFallback);
+  const fallbackHandledRef = useRef<boolean>(false);
+  const rememberTouchedRef = useRef<boolean>(false);
+  isFallbackRef.current = isFallback;
 
-  const handleSave = () => {
+  const resetCreateForm = useCallback(() => {
+    setStep("amount");
+    setDirection("debit");
+    setAmountMinor(0);
+    setAmountBuf("");
+    setAccount(defaultAccount);
+    setCounterparty("");
+    setPartyQuery("");
+    setSelectedCategoryId(null);
+    setCategoryAutoApplied(false);
+    setRememberForRecipient(false);
+    rememberTouchedRef.current = false;
+    setOccurredAt(Date.now());
+    setDescription("");
+    setProducts([]);
+    setAutoFocusProductId(null);
+    setOpenDrawer(null);
+    setNumpadOpen(false);
+    setRecipientModalOpen(false);
+    setDtModalOpen(false);
     setValidationError(null);
+    isSubmittingRef.current = false;
+    isDeletingRef.current = false;
+    fallbackHandledRef.current = false;
+  }, [defaultAccount]);
 
-    const amountMinor = parseAmountToMinorUnits(amountInput);
-    if (amountMinor === null) {
-      setValidationError("Enter a valid positive amount (up to 2 decimals).");
+  useEffect(() => {
+    if (existingTx !== null && hydratedEditIdRef.current !== existingTx.id) {
+      hydratedEditIdRef.current = existingTx.id;
+      prevStepRef.current = "details";
+      setStep("details");
+      setDirection(existingTx.direction);
+      setAmountMinor(existingTx.amountMinor);
+      setAmountBuf(minorToNumpadBuffer(existingTx.amountMinor));
+      setAccount(existingTx.account);
+      setCounterparty(existingTx.recipientDisplayName);
+      setPartyQuery("");
+      setSelectedCategoryId(existingTx.categoryId);
+      setCategoryAutoApplied(false);
+      setRememberForRecipient(false);
+      rememberTouchedRef.current = false;
+      setOccurredAt(existingTx.occurredAt);
+      setDescription(existingTx.description ?? "");
+      setProducts(
+        existingTx.products.map((item) => ({
+          id: nextProductIdRef.current++,
+          name: item.name,
+          amount: item.amount,
+        }))
+      );
+      setAutoFocusProductId(null);
+      setOpenDrawer(null);
+      setNumpadOpen(false);
+      setRecipientModalOpen(false);
+      setDtModalOpen(false);
+      setValidationError(null);
+      isSubmittingRef.current = false;
+      isDeletingRef.current = false;
       return;
     }
 
+    if (!hasEditingParam && hydratedEditIdRef.current !== null) {
+      hydratedEditIdRef.current = null;
+      resetCreateForm();
+    }
+  }, [hasEditingParam, editingId, existingTx, resetCreateForm]);
+
+  const directionCategories = useMemo(
+    () => categories.filter((c) => c.direction === direction),
+    [categories, direction]
+  );
+
+  const selectedCategory = useMemo(
+    () => directionCategories.find((c) => c.id === selectedCategoryId) ?? null,
+    [directionCategories, selectedCategoryId]
+  );
+  const validCategoryId = selectedCategory?.id ?? null;
+
+  const monogram = (counterparty.trim()[0] || "?").toUpperCase();
+  const isCredit = direction === "credit";
+  const isStepAmountValid = (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0;
+
+  const trimmedPartyQuery = partyQuery.trim();
+  const lowerPartyQuery = trimmedPartyQuery.toLowerCase();
+  const normalizedPartyQuery = normalizeRecipientName(trimmedPartyQuery);
+  const normalizedCounterparty = normalizeRecipientName(counterparty.trim());
+
+  const matchedRecipient = useMemo(
+    () =>
+      normalizedCounterparty
+        ? (recipients.find((r) => r.normalizedName === normalizedCounterparty) ??
+          null)
+        : null,
+    [recipients, normalizedCounterparty]
+  );
+
+  const frequentRecipients = useMemo(() => {
+    if (isEditMode) {
+      return EMPTY_RECIPIENTS;
+    }
+    return [...recipients]
+      .sort(
+        (a, b) =>
+          b.transactionCount - a.transactionCount ||
+          b.lastSeenAt - a.lastSeenAt
+      )
+      .slice(0, 3);
+  }, [isEditMode, recipients]);
+
+  const { frequentAccounts, otherAccounts } = useMemo(() => {
+    if (isEditMode) {
+      return {
+        frequentAccounts: EMPTY_ACCOUNTS,
+        otherAccounts: availableAccounts,
+      };
+    }
+    const stats = new Map<string, { count: number; lastSeenAt: number }>();
+    for (const tx of transactions) {
+      const prev = stats.get(tx.account);
+      if (prev) {
+        prev.count += 1;
+        if (tx.occurredAt > prev.lastSeenAt) {
+          prev.lastSeenAt = tx.occurredAt;
+        }
+      } else {
+        stats.set(tx.account, { count: 1, lastSeenAt: tx.occurredAt });
+      }
+    }
+    const rankedFrequent = [...availableAccounts]
+      .filter((src) => (stats.get(src)?.count ?? 0) > 0)
+      .sort((a, b) => {
+        const sa = stats.get(a) ?? { count: 0, lastSeenAt: 0 };
+        const sb = stats.get(b) ?? { count: 0, lastSeenAt: 0 };
+        return sb.count - sa.count || sb.lastSeenAt - sa.lastSeenAt;
+      })
+      .slice(0, 3);
+    const frequentSet = new Set<string>(rankedFrequent);
+    const remaining = availableAccounts.filter(
+      (src) => !frequentSet.has(src)
+    );
+    return { frequentAccounts: rankedFrequent, otherAccounts: remaining };
+  }, [isEditMode, transactions, availableAccounts]);
+
+  const sortedRecipients = useMemo(() => {
+    if (isEditMode) {
+      return EMPTY_RECIPIENTS;
+    }
+    return [...recipients].sort(
+      (a, b) =>
+        b.lastSeenAt - a.lastSeenAt || b.transactionCount - a.transactionCount
+    );
+  }, [isEditMode, recipients]);
+
+  const filteredRecipients = useMemo(() => {
+    if (isEditMode) {
+      return EMPTY_RECIPIENTS;
+    }
+    if (!lowerPartyQuery) {
+      return sortedRecipients;
+    }
+    return sortedRecipients.filter((r) => {
+      const catName =
+        (direction === "credit" ? r.creditCategoryName : r.categoryName) ?? "";
+      return (
+        r.displayName.toLowerCase().includes(lowerPartyQuery) ||
+        r.normalizedName.includes(lowerPartyQuery) ||
+        (normalizedPartyQuery.length > 0 &&
+          r.normalizedName.includes(normalizedPartyQuery)) ||
+        catName.toLowerCase().includes(lowerPartyQuery)
+      );
+    });
+  }, [isEditMode, sortedRecipients, lowerPartyQuery, normalizedPartyQuery, direction]);
+
+  const hasExactPartyMatch = useMemo(() => {
+    if (isEditMode || !normalizedPartyQuery) {
+      return true;
+    }
+    return recipients.some((r) => r.normalizedName === normalizedPartyQuery);
+  }, [isEditMode, recipients, normalizedPartyQuery]);
+
+  const frequentIds = useMemo(
+    () => new Set(frequentRecipients.map((r) => r.id)),
+    [frequentRecipients]
+  );
+
+  const otherRecipients = useMemo(() => {
+    if (isEditMode) {
+      return EMPTY_RECIPIENTS;
+    }
+    return !trimmedPartyQuery
+      ? filteredRecipients.filter((r) => !frequentIds.has(r.id))
+      : filteredRecipients;
+  }, [isEditMode, filteredRecipients, frequentIds, trimmedPartyQuery]);
+
+  const isCustomCounterparty = useMemo(() => {
+    if (isEditMode) {
+      return false;
+    }
+    const trimmed = counterparty.trim();
+    if (!trimmed) {
+      return false;
+    }
+    if (normalizedCounterparty) {
+      return !recipients.some(
+        (r) => r.normalizedName === normalizedCounterparty
+      );
+    }
+    const lower = trimmed.toLowerCase();
+    return !recipients.some((r) => r.displayName.toLowerCase() === lower);
+  }, [isEditMode, counterparty, normalizedCounterparty, recipients]);
+
+  const handleSelectRecipient = useCallback(
+    (selection: RecipientSelection) => {
+      setCounterparty(selection.displayName);
+      if (selection.isExisting && selection.categoryId !== null) {
+        setSelectedCategoryId(selection.categoryId);
+        setCategoryAutoApplied(true);
+      } else {
+        setSelectedCategoryId((prev) => (categoryAutoApplied ? null : prev));
+        setCategoryAutoApplied(false);
+      }
+      setRememberForRecipient(false);
+      rememberTouchedRef.current = false;
+      setRecipientModalOpen(false);
+      setPartyQuery("");
+      setValidationError(null);
+    },
+    [categoryAutoApplied]
+  );
+
+  const handlePickRecipientItem = useCallback(
+    (r: RecipientSummary) => {
+      handleSelectRecipient({
+        displayName: r.displayName,
+        categoryId: getRecipientCategoryId(r, direction),
+        isExisting: true,
+      });
+    },
+    [handleSelectRecipient, direction]
+  );
+
+  const handleSelectCustomRecipient = useCallback(
+    (displayName: string) => {
+      handleSelectRecipient({
+        displayName,
+        categoryId: null,
+        isExisting: false,
+      });
+    },
+    [handleSelectRecipient]
+  );
+
+  const navigateExit = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  }, []);
+
+  const finishCurrentFallback = useCallback(() => {
+    clearPendingFallback();
+    const remaining = useTransactionStore.getState().pendingFallbackQueue.length;
+    if (remaining > 0) {
+      resetCreateForm();
+    } else {
+      fallbackHandledRef.current = true;
+      navigateExit();
+    }
+  }, [clearPendingFallback, resetCreateForm, navigateExit]);
+
+  const handleDiscardAllFallbacks = useCallback(() => {
+    fallbackHandledRef.current = true;
+    clearAllPendingFallbacks();
+    navigateExit();
+  }, [clearAllPendingFallbacks, navigateExit]);
+
+  const handleCancel = useCallback(() => {
+    if (isFallback) {
+      finishCurrentFallback();
+      return;
+    }
+    navigateExit();
+  }, [isFallback, finishCurrentFallback, navigateExit]);
+
+  useEffect(() => {
+    return () => {
+      if (isFallbackRef.current && !fallbackHandledRef.current) {
+        clearAllPendingFallbacks();
+      }
+    };
+  }, [clearAllPendingFallbacks]);
+
+  const handlePromptCancel = useCallback(() => {
+    const hasInput =
+      (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0 ||
+      counterparty.trim().length > 0 ||
+      partyQuery.trim().length > 0 ||
+      description.trim().length > 0 ||
+      products.some(
+        (p) => p.name.trim().length > 0 || p.amount.trim().length > 0
+      );
+    if (!hasInput) {
+      handleCancel();
+      return;
+    }
+    if (isFallback && pendingFallbackQueueLength > 1) {
+      Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
+        { text: "Keep Editing", style: "cancel" },
+        { text: "Skip This", onPress: handleCancel },
+        {
+          text: "Discard All",
+          style: "destructive",
+          onPress: handleDiscardAllFallbacks,
+        },
+      ]);
+      return;
+    }
+    Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
+      { text: "Keep Editing", style: "cancel" },
+      {
+        text: "Discard",
+        style: "destructive",
+        onPress: handleCancel,
+      },
+    ]);
+  }, [
+    amountBuf,
+    counterparty,
+    partyQuery,
+    description,
+    products,
+    isFallback,
+    pendingFallbackQueueLength,
+    handleCancel,
+    handleDiscardAllFallbacks,
+  ]);
+
+  useEffect(() => {
+    if (prevStepRef.current === step) {
+      return;
+    }
+
+    const dir = STEP_ORDER[step] >= STEP_ORDER[prevStepRef.current] ? 1 : -1;
+    prevStepRef.current = step;
+
+    stepOpacity.stopAnimation();
+    stepTranslateX.stopAnimation();
+
+    if (reduceMotion) {
+      stepOpacity.setValue(1);
+      stepTranslateX.setValue(0);
+      return;
+    }
+
+    stepOpacity.setValue(0);
+    stepTranslateX.setValue(dir * STEP_SLIDE_DISTANCE_PX);
+
+    const anim = Animated.parallel([
+      Animated.timing(stepOpacity, {
+        toValue: 1,
+        duration: STEP_TRANSITION_DURATION_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      Animated.timing(stepTranslateX, {
+        toValue: 0,
+        duration: STEP_TRANSITION_DURATION_MS,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+      }),
+    ]);
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, [step, reduceMotion, stepOpacity, stepTranslateX]);
+
+  useEffect(() => {
+    return () => {
+      stepOpacity.stopAnimation();
+      stepTranslateX.stopAnimation();
+    };
+  }, [stepOpacity, stepTranslateX]);
+
+  const handleBack = useCallback(() => {
+    setValidationError(null);
+    if (isEditMode) {
+      handleCancel();
+      return;
+    }
+    if (step === "amount") {
+      handlePromptCancel();
+      return;
+    }
+    if (step === "from") {
+      setStep("amount");
+      return;
+    }
+    if (step === "to") {
+      setStep("from");
+      return;
+    }
+    setStep("to");
+  }, [isEditMode, step, handleCancel, handlePromptCancel]);
+
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (hasEditingParam) {
+        return false;
+      }
+      if (!isEditMode && step !== "amount") {
+        handleBack();
+        return true;
+      }
+      if (!isEditMode && step === "amount") {
+        handlePromptCancel();
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [hasEditingParam, isEditMode, step, handleBack, handlePromptCancel]);
+
+  const handleChangeDirection = (nextDir: TransactionDirection) => {
+    if (nextDir === direction) {
+      return;
+    }
+    Keyboard.dismiss();
+    setDirection(nextDir);
+    setValidationError(null);
+    setPartyQuery("");
+    if (openDrawer === "account" || openDrawer === "category") {
+      setOpenDrawer(null);
+    }
+
+    if (isEditMode) {
+      setSelectedCategoryId(
+        existingTx && existingTx.direction === nextDir
+          ? existingTx.categoryId
+          : null
+      );
+      setCategoryAutoApplied(false);
+    } else {
+      const nextLearnedId = getRecipientCategoryId(matchedRecipient, nextDir);
+      if (nextLearnedId !== null) {
+        setSelectedCategoryId(nextLearnedId);
+        setCategoryAutoApplied(true);
+      } else {
+        setSelectedCategoryId(null);
+        setCategoryAutoApplied(false);
+      }
+    }
+    setRememberForRecipient(false);
+    rememberTouchedRef.current = false;
+
+    if (!isEditMode && step === "to") {
+      if (nextDir === "credit" && !counterparty.trim()) {
+        setStep("from");
+      } else if (nextDir === "debit") {
+        setStep("from");
+      }
+    }
+  };
+
+  const handleNumpadKeyPress = useCallback(
+    (k: string) => {
+      const next = applyNumpadKey(amountBuf, k);
+      setValidationError(null);
+      setAmountBuf(next);
+      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+    },
+    [amountBuf]
+  );
+
+  const handleNumpadBackspaceLongPress = useCallback(() => {
+    setValidationError(null);
+    setAmountBuf("");
+    setAmountMinor(0);
+  }, []);
+
+  const handleAmountNext = useCallback(() => {
+    const parsed = parseNumpadBufferToMinor(amountBuf);
+    if (parsed === null || parsed <= 0) {
+      setValidationError("Enter a positive amount.");
+      return;
+    }
+    setAmountMinor(parsed);
+    setValidationError(null);
+    setStep("from");
+  }, [amountBuf]);
+
+  const handleGoToAmount = useCallback(() => {
+    setValidationError(null);
+    setStep("amount");
+  }, []);
+
+  const handleGoToFrom = useCallback(() => {
+    setValidationError(null);
+    setStep("from");
+  }, []);
+
+  const handleSelectAccount = useCallback((src: string) => {
+    setAccount(src);
+    setValidationError(null);
+    setOpenDrawer(null);
+  }, []);
+
+  const handleChangePartyQuery = useCallback((text: string) => {
+    setPartyQuery(text);
+    setValidationError(null);
+  }, []);
+
+  const handleClearPartyQuery = useCallback(() => {
+    setPartyQuery("");
+  }, []);
+
+  const handleClearCustomCounterparty = useCallback(() => {
+    setCounterparty("");
+    setCategoryAutoApplied(false);
+    setRememberForRecipient(false);
+    rememberTouchedRef.current = false;
+  }, []);
+
+  const handleAccountStepNext = useCallback(() => {
+    Keyboard.dismiss();
+    setValidationError(null);
+    setStep(step === "from" ? "to" : "details");
+  }, [step]);
+
+  const handlePartyStepNext = useCallback(() => {
+    const nextStep: FormStep = step === "from" ? "to" : "details";
+    let resolved = counterparty.trim();
+    if (trimmedPartyQuery) {
+      const matched = recipients.find(
+        (r) => r.normalizedName === normalizedPartyQuery
+      );
+      if (matched) {
+        resolved = matched.displayName;
+        setCounterparty(matched.displayName);
+        const learnedCategoryId = getRecipientCategoryId(matched, direction);
+        if (learnedCategoryId !== null) {
+          setSelectedCategoryId(learnedCategoryId);
+          setCategoryAutoApplied(true);
+        } else {
+          if (categoryAutoApplied) {
+            setSelectedCategoryId(null);
+          }
+          setCategoryAutoApplied(false);
+        }
+      } else {
+        resolved = trimmedPartyQuery;
+        setCounterparty(resolved);
+        if (categoryAutoApplied) {
+          setSelectedCategoryId(null);
+        }
+        setCategoryAutoApplied(false);
+      }
+      setRememberForRecipient(false);
+      rememberTouchedRef.current = false;
+      setPartyQuery("");
+    }
+    if (!resolved) {
+      setValidationError(
+        isCredit ? "Select or enter a sender." : "Select or enter a recipient."
+      );
+      return;
+    }
+    Keyboard.dismiss();
+    setValidationError(null);
+    setStep(nextStep);
+  }, [
+    step,
+    counterparty,
+    trimmedPartyQuery,
+    recipients,
+    normalizedPartyQuery,
+    direction,
+    categoryAutoApplied,
+    isCredit,
+  ]);
+
+  const handleToggleDrawer = useCallback((drawer: "account" | "category") => {
+    setOpenDrawer((prev) => (prev === drawer ? null : drawer));
+  }, []);
+
+  const handleChangeRememberForRecipient = useCallback((value: boolean) => {
+    rememberTouchedRef.current = true;
+    setRememberForRecipient(value);
+  }, []);
+
+  const handleSelectCategory = useCallback(
+    (categoryId: number | null) => {
+      setSelectedCategoryId(categoryId);
+      setCategoryAutoApplied(false);
+      if (categoryId === null) {
+        setRememberForRecipient(false);
+      } else if (!rememberTouchedRef.current) {
+        setRememberForRecipient(
+          !getRecipientCategoryId(matchedRecipient, direction)
+        );
+      }
+      setOpenDrawer(null);
+    },
+    [matchedRecipient, direction]
+  );
+
+  const handleOpenNumpad = useCallback(() => {
+    setNumpadOpen(true);
+  }, []);
+
+  const handleOpenRecipientModal = useCallback(() => {
+    setRecipientModalOpen(true);
+  }, []);
+
+  const handleOpenDateTimeModal = useCallback(() => {
+    setDtModalOpen(true);
+  }, []);
+
+  const handleAddProduct = useCallback(() => {
+    const nextId = nextProductIdRef.current++;
+    setProducts((prev) => [...prev, { id: nextId, name: "", amount: "" }]);
+    setAutoFocusProductId(nextId);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scrollTimerRef.current !== null) {
+        clearTimeout(scrollTimerRef.current);
+        scrollTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const scrollToBottom = useCallback(() => {
+    if (scrollTimerRef.current !== null) {
+      clearTimeout(scrollTimerRef.current);
+    }
+    scrollTimerRef.current = setTimeout(() => {
+      scrollTimerRef.current = null;
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  }, []);
+
+  useEffect(() => {
+    if (autoFocusProductId === null) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      productNameRefs.current.get(autoFocusProductId)?.focus();
+      scrollViewRef.current?.scrollToEnd({ animated: true });
+      setAutoFocusProductId(null);
+    }, 50);
+    return () => clearTimeout(timer);
+  }, [autoFocusProductId]);
+
+  const registerProductNameRef = useCallback(
+    (id: number, node: ComponentRef<typeof TextInput> | null) => {
+      if (node) {
+        productNameRefs.current.set(id, node);
+      } else {
+        productNameRefs.current.delete(id);
+      }
+    },
+    []
+  );
+
+  const registerProductAmountRef = useCallback(
+    (id: number, node: ComponentRef<typeof TextInput> | null) => {
+      if (node) {
+        productAmountRefs.current.set(id, node);
+      } else {
+        productAmountRefs.current.delete(id);
+      }
+    },
+    []
+  );
+
+  const focusProductAmount = useCallback((id: number) => {
+    productAmountRefs.current.get(id)?.focus();
+  }, []);
+
+  const handleUpdateProduct = useCallback(
+    (id: number, field: "name" | "amount", value: string) => {
+      const nextValue =
+        field === "amount" ? sanitizeProductAmountInput(value) : value;
+      setProducts((prev) =>
+        prev.map((item) =>
+          item.id === id ? { ...item, [field]: nextValue } : item
+        )
+      );
+    },
+    []
+  );
+
+  const handleRemoveProduct = useCallback((id: number) => {
+    setProducts((prev) => prev.filter((item) => item.id !== id));
+    setAutoFocusProductId((prev) => (prev === id ? null : prev));
+  }, []);
+
+  const handleSave = useCallback(() => {
+    if (isSubmittingRef.current) {
+      return;
+    }
+    Keyboard.dismiss();
+    setValidationError(null);
+    const effectiveAmountMinor = amountMinor;
+
+    if (
+      !Number.isSafeInteger(effectiveAmountMinor) ||
+      effectiveAmountMinor <= 0
+    ) {
+      setValidationError("Enter a positive amount.");
+      return;
+    }
+
+    const cleanDescription = description.trim() || null;
+    const cleanProducts: TransactionProduct[] = products
+      .map((item) => ({
+        name: item.name.trim(),
+        amount: item.amount.trim().replace(/\.$/, ""),
+      }))
+      .filter((item) => item.name.length > 0 || item.amount.length > 0);
+
     if (isEditMode && existingTx) {
+      isSubmittingRef.current = true;
       const ok = editTransaction(existingTx.id, {
-        amountMinor,
+        amountMinor: effectiveAmountMinor,
         direction,
         occurredAt,
-        categoryId: selectedCategoryId,
+        categoryId: validCategoryId,
         rememberForRecipient:
-          selectedCategoryId !== null ? rememberForRecipient : false,
+          validCategoryId !== null ? rememberForRecipient : false,
+        account,
+        description: cleanDescription,
+        products: cleanProducts,
       });
       if (ok) {
-        router.back();
+        navigateExit();
+      } else {
+        isSubmittingRef.current = false;
       }
       return;
     }
 
-    const trimmedRecipient = recipient.trim();
-    if (!trimmedRecipient) {
-      setValidationError("Enter the recipient or merchant name.");
+    const trimmedParty = counterparty.trim();
+    if (!trimmedParty) {
+      setValidationError(
+        isCredit ? "Enter the sender name." : "Enter the recipient or merchant."
+      );
       return;
     }
 
+    isSubmittingRef.current = true;
     const ok = addManualTransaction({
-      recipientDisplayName: trimmedRecipient,
-      amountMinor,
+      recipientDisplayName: trimmedParty,
+      amountMinor: effectiveAmountMinor,
       direction,
       occurredAt,
-      categoryId: selectedCategoryId,
+      categoryId: validCategoryId,
       rememberForRecipient:
-        selectedCategoryId !== null ? rememberForRecipient : false,
+        validCategoryId !== null ? rememberForRecipient : false,
       rawShareTitle: isFallback ? (pendingFallback?.rawTitle ?? null) : null,
+      account,
+      description: cleanDescription,
+      products: cleanProducts,
     });
 
     if (ok) {
-      clearPendingFallback();
-      router.back();
+      if (isFallback) {
+        finishCurrentFallback();
+      } else {
+        navigateExit();
+      }
+    } else {
+      isSubmittingRef.current = false;
     }
-  };
+  }, [
+    amountMinor,
+    description,
+    products,
+    isEditMode,
+    existingTx,
+    editTransaction,
+    direction,
+    occurredAt,
+    validCategoryId,
+    rememberForRecipient,
+    account,
+    navigateExit,
+    counterparty,
+    isCredit,
+    addManualTransaction,
+    isFallback,
+    pendingFallback,
+    finishCurrentFallback,
+  ]);
 
-  const handleDelete = () => {
+  const handleDelete = useCallback(() => {
     if (!existingTx) {
       return;
     }
@@ -134,431 +1019,397 @@ export default function TransactionFormScreen() {
           text: "Delete",
           style: "destructive",
           onPress: () => {
+            if (isDeletingRef.current) {
+              return;
+            }
+            isDeletingRef.current = true;
             if (removeTransaction(existingTx.id)) {
-              router.back();
+              navigateExit();
+            } else {
+              isDeletingRef.current = false;
             }
           },
         },
       ]
     );
-  };
+  }, [existingTx, removeTransaction, navigateExit]);
 
-  const handleCancel = () => {
-    if (isFallback) {
-      clearPendingFallback();
-    }
-    router.back();
-  };
+  const symbol = currency === "INR" ? "₹" : `${currency} `;
+  const amountPrefix = isCredit ? `+${symbol}` : symbol;
+  const activeFallback = isFallback ? pendingFallback : null;
+  const isAccountStep =
+    (step === "from" && !isCredit) || (step === "to" && isCredit);
+
+  if (hasEditingParam && existingTx === null && !isDeletingRef.current) {
+    return (
+      <SafeAreaView
+        style={[styles.screen, { backgroundColor: colors.bg }]}
+        edges={["top", "bottom"]}
+      >
+        <TopBar variant="back" onBack={navigateExit} />
+        <View
+          style={[
+            styles.missingStateWrap,
+            { paddingHorizontal: spacing.screenX },
+          ]}
+        >
+          {!initialized ? (
+            <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
+              Loading transaction...
+            </Text>
+          ) : (
+            <>
+              <Text style={[styles.missingTitle, { color: colors.text }]}>
+                Transaction not found
+              </Text>
+              <Text
+                style={[styles.missingSub, { color: colors.textSecondary }]}
+              >
+                This transaction may have been deleted or the link is invalid.
+              </Text>
+              <PillButton
+                label="Go Back"
+                variant="primary"
+                size="md"
+                onPress={navigateExit}
+                style={styles.missingBtn}
+              />
+            </>
+          )}
+        </View>
+      </SafeAreaView>
+    );
+  }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["bottom"]}>
-      <Stack.Screen options={{ title: screenTitle }} />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.container}
-          keyboardShouldPersistTaps="handled"
-        >
-          {isFallback && pendingFallback ? (
-            <View style={styles.fallbackCard}>
-              <Text style={styles.fallbackTitle}>
-                Shared image did not match GPay filename format
-              </Text>
-              <Text style={styles.fallbackReason}>
-                {pendingFallback.rawTitle
-                  ? `Received title: "${pendingFallback.rawTitle}"`
-                  : pendingFallback.reason}
-              </Text>
-              {pendingFallback.imageUri ? (
-                <Image
-                  source={{ uri: pendingFallback.imageUri }}
-                  style={styles.fallbackImage}
-                  resizeMode="contain"
-                />
-              ) : null}
-            </View>
-          ) : null}
-
-          {/* Direction toggle */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Type</Text>
-            <View style={styles.segmentRow}>
+    <SafeAreaView
+      style={[styles.screen, { backgroundColor: colors.bg }]}
+      edges={["top", "bottom"]}
+    >
+      <TopBar
+        variant="back"
+        onBack={handleBack}
+        right={
+          <View style={styles.topBarRight}>
+            <View
+              style={[
+                styles.typeToggle,
+                {
+                  backgroundColor: colors.surface,
+                  borderRadius: radii.pill,
+                },
+              ]}
+            >
               <Pressable
+                onPress={() => handleChangeDirection("debit")}
                 style={[
-                  styles.segmentButton,
-                  direction === "debit" && styles.segmentActive,
+                  styles.typeBtn,
+                  { borderRadius: radii.pill },
+                  !isCredit && { backgroundColor: colors.text },
                 ]}
-                onPress={() => setDirection("debit")}
               >
                 <Text
                   style={[
-                    styles.segmentText,
-                    direction === "debit" && styles.segmentTextActive,
+                    styles.typeBtnText,
+                    { color: !isCredit ? colors.bg : colors.textSecondary },
                   ]}
                 >
-                  Paid (Debit)
+                  Debit
                 </Text>
               </Pressable>
+
               <Pressable
+                onPress={() => handleChangeDirection("credit")}
                 style={[
-                  styles.segmentButton,
-                  direction === "credit" && styles.segmentActiveCredit,
+                  styles.typeBtn,
+                  { borderRadius: radii.pill },
+                  isCredit && { backgroundColor: colors.success },
                 ]}
-                onPress={() => setDirection("credit")}
               >
                 <Text
                   style={[
-                    styles.segmentText,
-                    direction === "credit" && styles.segmentTextActive,
+                    styles.typeBtnText,
+                    {
+                      color: isCredit ? colors.onAccent : colors.textSecondary,
+                    },
                   ]}
                 >
-                  Received (Credit)
+                  Credit
                 </Text>
               </Pressable>
             </View>
-          </View>
-
-          {/* Recipient */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Recipient</Text>
-            {isEditMode ? (
-              <View style={styles.readonlyBox}>
-                <Text style={styles.readonlyText}>{recipient}</Text>
-              </View>
-            ) : (
-              <TextInput
-                style={styles.input}
-                value={recipient}
-                onChangeText={setRecipient}
-                placeholder="e.g. K M STORES"
-                placeholderTextColor="#94A3B8"
-                autoCapitalize="words"
-                returnKeyType="next"
-              />
-            )}
-          </View>
-
-          {/* Amount */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Amount (₹)</Text>
-            <TextInput
-              style={styles.input}
-              value={amountInput}
-              onChangeText={setAmountInput}
-              placeholder="0.00"
-              placeholderTextColor="#94A3B8"
-              keyboardType="decimal-pad"
-              returnKeyType="done"
-            />
-          </View>
-
-          {/* Timestamp */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Timestamp</Text>
-            <View style={styles.readonlyBox}>
-              <Text style={styles.readonlyText}>
-                {formatTransactionDate(occurredAt)}
-              </Text>
-            </View>
-          </View>
-
-          {/* Category Chips */}
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Category (optional)</Text>
-            <View style={styles.chipGrid}>
+            {!isEditMode ? (
               <Pressable
-                style={[
-                  styles.chip,
-                  selectedCategoryId === null && styles.chipSelected,
+                onPress={handlePromptCancel}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel transaction"
+                style={({ pressed }) => [
+                  styles.cancelIconBtn,
+                  {
+                    backgroundColor: pressed
+                      ? colors.borderStrong
+                      : colors.surface,
+                    borderColor: colors.separator,
+                    borderRadius: radii.pill,
+                  },
                 ]}
-                onPress={() => setSelectedCategoryId(null)}
               >
-                <Text
-                  style={[
-                    styles.chipText,
-                    selectedCategoryId === null && styles.chipTextSelected,
-                  ]}
-                >
-                  Uncategorized
-                </Text>
-              </Pressable>
-
-              {categories.map((cat) => {
-                const selected = selectedCategoryId === cat.id;
-                return (
-                  <Pressable
-                    key={cat.id}
-                    style={[styles.chip, selected && styles.chipSelected]}
-                    onPress={() => setSelectedCategoryId(cat.id)}
-                  >
-                    {cat.color ? (
-                      <View
-                        style={[
-                          styles.chipDot,
-                          { backgroundColor: cat.color },
-                        ]}
-                      />
-                    ) : null}
-                    <Text
-                      style={[
-                        styles.chipText,
-                        selected && styles.chipTextSelected,
-                      ]}
-                    >
-                      {cat.name}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-
-          {selectedCategoryId !== null ? (
-            <View style={styles.rememberRow}>
-              <View style={styles.rememberTextGroup}>
-                <Text style={styles.rememberTitle}>
-                  Remember for future payments
-                </Text>
-                <Text style={styles.rememberHint}>
-                  Auto-assign this category whenever this recipient appears
-                  again.
-                </Text>
-              </View>
-              <Switch
-                value={rememberForRecipient}
-                onValueChange={setRememberForRecipient}
-                trackColor={{ false: "#CBD5E1", true: "#0F172A" }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-          ) : null}
-
-          {validationError ? (
-            <Text style={styles.errorText}>{validationError}</Text>
-          ) : null}
-
-          <View style={styles.actions}>
-            <Pressable style={styles.primaryButton} onPress={handleSave}>
-              <Text style={styles.primaryButtonText}>
-                {isEditMode ? "Save Changes" : "Save Transaction"}
-              </Text>
-            </Pressable>
-
-            <Pressable style={styles.secondaryButton} onPress={handleCancel}>
-              <Text style={styles.secondaryButtonText}>Cancel</Text>
-            </Pressable>
-
-            {isEditMode ? (
-              <Pressable style={styles.deleteButton} onPress={handleDelete}>
-                <Text style={styles.deleteButtonText}>Delete Transaction</Text>
+                <CloseIcon size={12} color={colors.textSecondary} />
               </Pressable>
             ) : null}
           </View>
-        </ScrollView>
+        }
+      />
+
+      {!isEditMode && step !== "details" ? (
+        <View
+          style={[styles.progressRow, { paddingHorizontal: spacing.screenX }]}
+        >
+          {(["amount", "from", "to"] as const).map((s, idx) => {
+            const currentIdx = step === "amount" ? 0 : step === "from" ? 1 : 2;
+            const filled = idx <= currentIdx;
+            return (
+              <View
+                key={s}
+                style={[
+                  styles.progressBar,
+                  {
+                    borderRadius: radii.pill,
+                    backgroundColor: filled
+                      ? isCredit
+                        ? colors.success
+                        : colors.text
+                      : colors.separator,
+                  },
+                ]}
+              />
+            );
+          })}
+        </View>
+      ) : null}
+
+      <KeyboardAvoidingView
+        style={styles.keyboardAvoid}
+        behavior="padding"
+        enabled={step !== "amount"}
+      >
+        <Animated.View
+          style={[
+            styles.stepContainer,
+            {
+              opacity: stepOpacity,
+              transform: [{ translateX: stepTranslateX }],
+            },
+          ]}
+        >
+          {step === "amount" ? (
+            <AmountStep
+              fallback={activeFallback}
+              fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+              amountPrefix={amountPrefix}
+              amountBuf={amountBuf}
+              isCredit={isCredit}
+              isStepAmountValid={isStepAmountValid}
+              validationError={validationError}
+              onKeyPress={handleNumpadKeyPress}
+              onBackspaceLongPress={handleNumpadBackspaceLongPress}
+              onNext={handleAmountNext}
+            />
+          ) : step === "from" || step === "to" ? (
+            isAccountStep ? (
+              <AccountStep
+                step={step}
+                fallback={activeFallback}
+                fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+                direction={direction}
+                amountMinor={amountMinor}
+                currency={currency}
+                account={account}
+                counterparty={counterparty}
+                availableAccounts={availableAccounts}
+                frequentAccounts={frequentAccounts}
+                otherAccounts={otherAccounts}
+                validationError={validationError}
+                onGoToAmount={handleGoToAmount}
+                onGoToFrom={handleGoToFrom}
+                onSelectAccount={handleSelectAccount}
+                onNext={handleAccountStepNext}
+              />
+            ) : (
+              <PartyStep
+                step={step}
+                fallback={activeFallback}
+                fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+                direction={direction}
+                amountMinor={amountMinor}
+                currency={currency}
+                account={account}
+                counterparty={counterparty}
+                monogram={monogram}
+                partyQuery={partyQuery}
+                trimmedPartyQuery={trimmedPartyQuery}
+                normalizedPartyQuery={normalizedPartyQuery}
+                normalizedCounterparty={normalizedCounterparty}
+                recipients={recipients}
+                frequentRecipients={frequentRecipients}
+                otherRecipients={otherRecipients}
+                isCustomCounterparty={isCustomCounterparty}
+                hasExactPartyMatch={hasExactPartyMatch}
+                validationError={validationError}
+                onGoToAmount={handleGoToAmount}
+                onGoToFrom={handleGoToFrom}
+                onChangePartyQuery={handleChangePartyQuery}
+                onClearPartyQuery={handleClearPartyQuery}
+                onClearCustomCounterparty={handleClearCustomCounterparty}
+                onPickRecipientItem={handlePickRecipientItem}
+                onSelectCustomRecipient={handleSelectCustomRecipient}
+                onNext={handlePartyStepNext}
+              />
+            )
+          ) : (
+            <DetailsStep
+              scrollViewRef={scrollViewRef}
+              noteInputRef={noteInputRef}
+              fallback={activeFallback}
+              fallbackQueueCount={isFallback ? pendingFallbackQueueLength : undefined}
+              isEditMode={isEditMode}
+              direction={direction}
+              amountMinor={amountMinor}
+              currency={currency}
+              account={account}
+              availableAccounts={availableAccounts}
+              counterparty={counterparty}
+              monogram={monogram}
+              openDrawer={openDrawer}
+              categories={directionCategories}
+              selectedCategory={selectedCategory}
+              validCategoryId={validCategoryId}
+              categoryAutoApplied={categoryAutoApplied}
+              rememberForRecipient={rememberForRecipient}
+              occurredAt={occurredAt}
+              description={description}
+              products={products}
+              validationError={validationError}
+              onOpenNumpad={handleOpenNumpad}
+              onToggleDrawer={handleToggleDrawer}
+              onSelectAccount={handleSelectAccount}
+              onOpenRecipientModal={handleOpenRecipientModal}
+              onSelectCategory={handleSelectCategory}
+              onChangeRememberForRecipient={handleChangeRememberForRecipient}
+              onOpenDateTimeModal={handleOpenDateTimeModal}
+              onChangeDescription={setDescription}
+              onScrollToBottom={scrollToBottom}
+              onAddProduct={handleAddProduct}
+              onUpdateProduct={handleUpdateProduct}
+              onRemoveProduct={handleRemoveProduct}
+              registerProductNameRef={registerProductNameRef}
+              registerProductAmountRef={registerProductAmountRef}
+              onFocusProductAmount={focusProductAmount}
+              onSave={handleSave}
+              onDelete={handleDelete}
+              onPromptCancel={handlePromptCancel}
+            />
+          )}
+        </Animated.View>
       </KeyboardAvoidingView>
+
+      <AmountNumpadModal
+        visible={numpadOpen}
+        initialAmountMinor={amountMinor}
+        direction={direction}
+        currency={currency}
+        onApply={(nextMinor) => {
+          setAmountMinor(nextMinor);
+          setAmountBuf(minorToNumpadBuffer(nextMinor));
+          setNumpadOpen(false);
+        }}
+        onClose={() => setNumpadOpen(false)}
+      />
+
+      <RecipientPickerModal
+        visible={recipientModalOpen}
+        direction={direction}
+        recipients={recipients}
+        onSelect={handleSelectRecipient}
+        onClose={() => setRecipientModalOpen(false)}
+      />
+
+      <DateTimePickerModal
+        visible={dtModalOpen}
+        initialEpochMs={occurredAt}
+        onApply={(nextMs) => {
+          setOccurredAt(nextMs);
+          setDtModalOpen(false);
+        }}
+        onClose={() => setDtModalOpen(false)}
+      />
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: "#F8FAFC",
-  },
-  flex: {
+  screen: {
     flex: 1,
   },
-  container: {
-    padding: 16,
-    gap: 16,
-    paddingBottom: 32,
-  },
-  fallbackCard: {
-    backgroundColor: "#FFFBEB",
-    borderColor: "#FDE68A",
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 14,
-    gap: 8,
-  },
-  fallbackTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#92400E",
-  },
-  fallbackReason: {
-    fontSize: 12,
-    color: "#B45309",
-  },
-  fallbackImage: {
-    width: "100%",
-    height: 180,
-    borderRadius: 8,
-    backgroundColor: "#FEF3C7",
-  },
-  fieldGroup: {
-    gap: 6,
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "700",
-    color: "#475569",
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-  },
-  segmentRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  segmentButton: {
+  keyboardAvoid: {
     flex: 1,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    backgroundColor: "#FFFFFF",
-    alignItems: "center",
   },
-  segmentActive: {
-    backgroundColor: "#0F172A",
-    borderColor: "#0F172A",
+  stepContainer: {
+    flex: 1,
   },
-  segmentActiveCredit: {
-    backgroundColor: "#15803D",
-    borderColor: "#15803D",
-  },
-  segmentText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#334155",
-  },
-  segmentTextActive: {
-    color: "#FFFFFF",
-  },
-  input: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    color: "#0F172A",
-  },
-  readonlyBox: {
-    backgroundColor: "#F1F5F9",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  readonlyText: {
-    fontSize: 15,
-    color: "#334155",
-    fontWeight: "500",
-  },
-  chipGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  chip: {
+  topBarRight: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 999,
+    gap: 8,
+  },
+  cancelIconBtn: {
+    width: 32,
+    height: 32,
     borderWidth: 1,
-    borderColor: "#CBD5E1",
-    backgroundColor: "#FFFFFF",
-  },
-  chipSelected: {
-    backgroundColor: "#0F172A",
-    borderColor: "#0F172A",
-  },
-  chipDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 999,
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#334155",
-  },
-  chipTextSelected: {
-    color: "#FFFFFF",
-  },
-  rememberRow: {
-    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 12,
+    justifyContent: "center",
   },
-  rememberTextGroup: {
-    flex: 1,
+  typeToggle: {
+    flexDirection: "row",
+    padding: 3,
     gap: 2,
   },
-  rememberTitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#0F172A",
+  typeBtn: {
+    paddingVertical: 6,
+    paddingHorizontal: 16,
   },
-  rememberHint: {
+  typeBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12,
-    color: "#64748B",
   },
-  errorText: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#DC2626",
-  },
-  actions: {
+  missingStateWrap: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
     gap: 10,
-    marginTop: 6,
   },
-  primaryButton: {
-    backgroundColor: "#0F172A",
-    paddingVertical: 14,
-    borderRadius: 10,
-    alignItems: "center",
+  missingTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 16,
+    textAlign: "center",
   },
-  primaryButtonText: {
-    color: "#FFFFFF",
-    fontSize: 15,
-    fontWeight: "700",
+  missingSub: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
+    textAlign: "center",
+    marginBottom: 6,
   },
-  secondaryButton: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#CBD5E1",
-    paddingVertical: 12,
-    borderRadius: 10,
-    alignItems: "center",
+  missingBtn: {
+    minWidth: 140,
   },
-  secondaryButtonText: {
-    color: "#334155",
-    fontSize: 14,
-    fontWeight: "600",
+  progressRow: {
+    flexDirection: "row",
+    gap: 6,
+    paddingTop: 4,
+    paddingBottom: 4,
   },
-  deleteButton: {
-    paddingVertical: 12,
-    borderRadius: 10,
-    alignItems: "center",
-  },
-  deleteButtonText: {
-    color: "#DC2626",
-    fontSize: 14,
-    fontWeight: "700",
+  progressBar: {
+    flex: 1,
+    height: 3,
   },
 });

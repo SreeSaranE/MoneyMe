@@ -2,40 +2,58 @@ import type { TransactionDirection } from "./types";
 
 const MIN_VALID_EPOCH_MS = Date.UTC(2000, 0, 1);
 const MAX_VALID_EPOCH_MS = Date.UTC(2100, 0, 1);
+export const MAX_VALID_TIMESTAMP_MS = Date.UTC(2200, 0, 1);
 
 const LEADING_DIRECTION_PREFIX_REGEX =
   /^(?:paid\s+to|received\s+from|to|from)\s+/i;
 
 /**
- * Produces a canonical lookup key for recipient-based auto-categorization.
+ * Checks that a timestamp is a non-negative safe integer within valid calendar bounds.
  */
-export function normalizeRecipientName(rawName: string): string {
-  const collapsed = rawName.trim().replace(/\s+/g, " ");
-  const stripped = collapsed.replace(LEADING_DIRECTION_PREFIX_REGEX, "").trim();
-  return stripped.toLowerCase();
+export function isValidTimestampMs(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= MAX_VALID_TIMESTAMP_MS
+  );
 }
 
 /**
  * Cleans a recipient name for display while preserving user-readable casing.
  */
 export function cleanRecipientDisplayName(rawName: string): string {
-  return rawName.trim().replace(/\s+/g, " ");
+  return rawName
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(LEADING_DIRECTION_PREFIX_REGEX, "")
+    .trim();
 }
+
+/**
+ * Produces a canonical lookup key for recipient-based auto-categorization.
+ */
+export function normalizeRecipientName(rawName: string): string {
+  return cleanRecipientDisplayName(rawName).toLowerCase();
+}
+
+const VALID_AMOUNT_FORMAT_REGEX =
+  /^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d{1,2})?$/;
 
 /**
  * Converts a decimal currency string (e.g. "1,250.50", "10", "₹99.5") into
  * exact integer minor units (paise/cents) without floating-point arithmetic.
  */
 export function parseAmountToMinorUnits(rawAmount: string): number | null {
-  const cleaned = rawAmount
+  const withoutPrefix = rawAmount
     .trim()
-    .replace(/^(?:₹|rs\.?|inr)\s*/i, "")
-    .replace(/,/g, "");
+    .replace(/^(?:₹|rs\.?|inr)\s*/i, "");
 
-  if (!/^\d+(?:\.\d{1,2})?$/.test(cleaned)) {
+  if (!VALID_AMOUNT_FORMAT_REGEX.test(withoutPrefix)) {
     return null;
   }
 
+  const cleaned = withoutPrefix.replace(/,/g, "");
   const [wholePart, fractionalPart = ""] = cleaned.split(".");
   const paddedFraction = fractionalPart.padEnd(2, "0");
   const minor = Number(wholePart) * 100 + Number(paddedFraction);

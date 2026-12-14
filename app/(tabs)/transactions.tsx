@@ -1,0 +1,395 @@
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
+import {
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ListRenderItemInfo,
+} from "react-native";
+import { router } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+import { TransactionRow } from "@/components/TransactionRow";
+import {
+  CloseIcon,
+  PillButton,
+  SearchIcon,
+  SectionLabel,
+  SegmentedControl,
+  StatusPill,
+  SurfaceCard,
+  TagIcon,
+  TopBar,
+  type SegmentOption,
+} from "@/components/ui";
+import type { TransactionWithDetails } from "@/data/db/types";
+import { groupTransactionsByMonth } from "@/features/analytics/summaryService";
+import { useTransactionStore } from "@/store/useTransactionStore";
+import { FONT_FAMILY, useTheme } from "@/theme";
+
+type DirectionFilter = "all" | "debit" | "credit";
+
+type TransactionListItem =
+  | {
+      kind: "header";
+      key: string;
+      title: string;
+      isFirstSection: boolean;
+    }
+  | {
+      kind: "row";
+      key: string;
+      transaction: TransactionWithDetails;
+      isFirstInSection: boolean;
+      isLastInSection: boolean;
+    };
+
+const DIRECTION_OPTIONS: readonly SegmentOption<DirectionFilter>[] = [
+  { value: "all", label: "All" },
+  { value: "debit", label: "Paid" },
+  { value: "credit", label: "Received" },
+];
+
+export default function TransactionsScreen() {
+  const { colors, radii, spacing, typography } = useTheme();
+  const transactions = useTransactionStore((s) => s.transactions);
+  const uncategorizedCount = useTransactionStore((s) => s.uncategorizedCount);
+  const refresh = useTransactionStore((s) => s.refresh);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [directionFilter, setDirectionFilter] =
+    useState<DirectionFilter>("all");
+
+  const filteredTransactions = useMemo(() => {
+    const query = deferredSearchQuery.trim().toLowerCase();
+    return transactions.filter((tx) => {
+      if (directionFilter !== "all" && tx.direction !== directionFilter) {
+        return false;
+      }
+      if (!query) {
+        return true;
+      }
+      const cat = (tx.categoryName ?? "Uncategorized").toLowerCase();
+      const recipient = tx.recipientDisplayName.toLowerCase();
+      const account = tx.account.toLowerCase();
+      const desc = (tx.description ?? "").toLowerCase();
+      const hasMatchingProduct = tx.products.some((p) =>
+        p.name.toLowerCase().includes(query)
+      );
+      return (
+        recipient.includes(query) ||
+        cat.includes(query) ||
+        account.includes(query) ||
+        desc.includes(query) ||
+        hasMatchingProduct
+      );
+    });
+  }, [transactions, deferredSearchQuery, directionFilter]);
+
+  const listItems = useMemo<TransactionListItem[]>(() => {
+    const sections = groupTransactionsByMonth(filteredTransactions);
+    const flat: TransactionListItem[] = [];
+    for (let sIdx = 0; sIdx < sections.length; sIdx += 1) {
+      const section = sections[sIdx];
+      flat.push({
+        kind: "header",
+        key: `header-${section.key}`,
+        title: section.title,
+        isFirstSection: sIdx === 0,
+      });
+      const len = section.data.length;
+      for (let i = 0; i < len; i += 1) {
+        const tx = section.data[i];
+        flat.push({
+          kind: "row",
+          key: `tx-${tx.id}`,
+          transaction: tx,
+          isFirstInSection: i === 0,
+          isLastInSection: i === len - 1,
+        });
+      }
+    }
+    return flat;
+  }, [filteredTransactions]);
+
+  const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
+    router.push({
+      pathname: "/transaction-form",
+      params: { id: String(tx.id) },
+    });
+  }, []);
+
+  const keyExtractor = useCallback(
+    (item: TransactionListItem) => item.key,
+    []
+  );
+
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<TransactionListItem>) => {
+      if (item.kind === "header") {
+        return <SectionLabel tight={item.isFirstSection}>{item.title}</SectionLabel>;
+      }
+
+      return (
+        <View
+          style={{
+            backgroundColor: colors.card,
+            borderLeftWidth: StyleSheet.hairlineWidth,
+            borderRightWidth: StyleSheet.hairlineWidth,
+            borderColor: colors.separator,
+            paddingHorizontal: spacing.lg,
+            ...((item.isFirstInSection || item.isLastInSection) && {
+              borderCurve: "continuous",
+            }),
+            ...(item.isFirstInSection && {
+              borderTopWidth: StyleSheet.hairlineWidth,
+              borderTopLeftRadius: radii.card,
+              borderTopRightRadius: radii.card,
+              paddingTop: 14,
+            }),
+            ...(item.isLastInSection && {
+              borderBottomWidth: StyleSheet.hairlineWidth,
+              borderBottomLeftRadius: radii.card,
+              borderBottomRightRadius: radii.card,
+              paddingBottom: 14,
+              marginBottom: spacing.md,
+            }),
+          }}
+        >
+          <TransactionRow
+            transaction={item.transaction}
+            onPress={handleOpenEdit}
+            showTopDivider={!item.isFirstInSection}
+            isFirst={item.isFirstInSection}
+            isLast={item.isLastInSection}
+          />
+        </View>
+      );
+    },
+    [
+      colors.card,
+      colors.separator,
+      handleOpenEdit,
+      radii.card,
+      spacing.lg,
+      spacing.md,
+    ]
+  );
+
+  return (
+    <SafeAreaView
+      style={[styles.safeArea, { backgroundColor: colors.bg }]}
+      edges={["top"]}
+    >
+      <TopBar
+        variant="title"
+        title="Transactions"
+        right={
+          <>
+            {uncategorizedCount > 0 ? (
+              <StatusPill
+                label={`${uncategorizedCount} uncategorized`}
+                tone="warning"
+                onPress={() =>
+                  router.push({
+                    pathname: "/categories",
+                    params: { tab: "rules" },
+                  })
+                }
+              />
+            ) : null}
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: "/categories",
+                  params: { tab: "rules" },
+                })
+              }
+              accessibilityLabel="Manage Categories"
+              style={({ pressed }) => [
+                styles.iconBtn,
+                {
+                  borderRadius: radii.sm,
+                  backgroundColor: pressed ? colors.surface : "transparent",
+                },
+              ]}
+            >
+              <TagIcon size={19} color={colors.text} />
+            </Pressable>
+          </>
+        }
+      />
+
+      <View
+        style={[styles.stickyControls, { paddingHorizontal: spacing.screenX }]}
+      >
+        <View
+          style={[
+            styles.searchBox,
+            {
+              backgroundColor: colors.surface,
+              borderRadius: radii.sm,
+              borderCurve: "continuous",
+            },
+          ]}
+        >
+          <SearchIcon size={15} color={colors.textTertiary} />
+          <TextInput
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search recipient, category, or note"
+            placeholderTextColor={colors.textTertiary}
+            returnKeyType="search"
+            style={[styles.searchInput, { color: colors.text }]}
+          />
+          {searchQuery.length > 0 ? (
+            <Pressable
+              onPress={() => setSearchQuery("")}
+              accessibilityLabel="Clear search"
+              hitSlop={8}
+            >
+              <CloseIcon size={14} color={colors.textSecondary} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        <SegmentedControl
+          options={DIRECTION_OPTIONS}
+          value={directionFilter}
+          onChange={setDirectionFilter}
+          style={styles.filterSegment}
+        />
+      </View>
+
+      <FlatList
+        data={listItems}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        initialNumToRender={16}
+        maxToRenderPerBatch={12}
+        windowSize={7}
+        removeClippedSubviews
+        contentContainerStyle={[
+          styles.listContent,
+          {
+            paddingHorizontal: spacing.screenX,
+            paddingBottom: spacing.screenBottom,
+          },
+        ]}
+        refreshControl={
+          <RefreshControl
+            refreshing={false}
+            onRefresh={refresh}
+            tintColor={colors.textSecondary}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.card}
+          />
+        }
+        ListEmptyComponent={
+          transactions.length === 0 ? (
+            <SurfaceCard style={styles.emptyCard}>
+              <Text style={[typography.rowTitle, { color: colors.text }]}>
+                No transactions yet
+              </Text>
+              <Text
+                style={[
+                  typography.body,
+                  styles.emptyBody,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                Share any Google Pay transaction screenshot to MoneyMe to record
+                it automatically, or tap + below for manual entry.
+              </Text>
+              <PillButton
+                label="Open Share Probe"
+                variant="secondary"
+                size="md"
+                onPress={() => router.push("/probe")}
+              />
+            </SurfaceCard>
+          ) : (
+            <SurfaceCard style={styles.emptyCard}>
+              <Text style={[typography.rowTitle, { color: colors.text }]}>
+                No matching transactions
+              </Text>
+              <Text
+                style={[
+                  typography.body,
+                  styles.emptyBody,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                Try adjusting your search or filter.
+              </Text>
+              <PillButton
+                label="Clear filters"
+                variant="secondary"
+                size="md"
+                onPress={() => {
+                  setSearchQuery("");
+                  setDirectionFilter("all");
+                }}
+              />
+            </SurfaceCard>
+          )
+        }
+      />
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: {
+    flex: 1,
+  },
+  iconBtn: {
+    width: 44,
+    height: 44,
+    marginRight: -6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  listContent: {
+    paddingTop: 2,
+  },
+  stickyControls: {
+    paddingTop: 4,
+  },
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    marginTop: 4,
+    marginBottom: 12,
+  },
+  searchInput: {
+    flex: 1,
+    height: 44,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 15,
+    lineHeight: 20,
+    paddingVertical: 0,
+    textAlignVertical: "center",
+  },
+  filterSegment: {
+    marginBottom: 14,
+  },
+  emptyCard: {
+    alignItems: "center",
+    paddingVertical: 24,
+    gap: 8,
+  },
+  emptyBody: {
+    textAlign: "center",
+    marginBottom: 6,
+  },
+});

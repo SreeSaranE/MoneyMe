@@ -1,6 +1,9 @@
 import type { ShareIntent } from "expo-share-intent";
 
-import { parseGPayTitle } from "@/features/parser/gpayParser";
+import {
+  parseGPayTitle,
+  parseShareCandidates,
+} from "@/features/parser/gpayParser";
 
 export interface CapturedShareEvent {
   id: string;
@@ -10,20 +13,30 @@ export interface CapturedShareEvent {
   matchesGPayPattern: boolean;
 }
 
+function collectShareCandidates(
+  shareIntent: ShareIntent
+): (string | null | undefined)[] {
+  const firstFile = shareIntent.files?.[0];
+  return [
+    firstFile?.fileName,
+    firstFile?.path,
+    shareIntent.meta?.title,
+    shareIntent.text,
+  ];
+}
+
 export function extractCandidateTitle(shareIntent: ShareIntent): string | null {
-  const firstFileName = shareIntent.files?.[0]?.fileName?.trim();
-  if (firstFileName) {
-    return firstFileName;
+  const candidates = collectShareCandidates(shareIntent);
+  const parsed = parseShareCandidates(candidates);
+  if (parsed.ok) {
+    return parsed.data.rawTitle;
   }
 
-  const metaTitle = shareIntent.meta?.title?.trim();
-  if (metaTitle) {
-    return metaTitle;
-  }
-
-  const text = shareIntent.text?.trim();
-  if (text) {
-    return text;
+  for (const candidate of candidates) {
+    const trimmed = candidate?.trim();
+    if (trimmed) {
+      return trimmed;
+    }
   }
 
   return null;
@@ -39,12 +52,16 @@ export function checkGPayTitlePattern(candidate: string | null): boolean {
 export function buildCapturedShareEvent(
   shareIntent: ShareIntent
 ): CapturedShareEvent {
-  const candidateTitle = extractCandidateTitle(shareIntent);
+  const parsed = parseShareCandidates(collectShareCandidates(shareIntent));
+  const candidateTitle = parsed.ok
+    ? parsed.data.rawTitle
+    : extractCandidateTitle(shareIntent);
+
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     receivedAt: new Date().toISOString(),
     payload: shareIntent,
     candidateTitle,
-    matchesGPayPattern: checkGPayTitlePattern(candidateTitle),
+    matchesGPayPattern: parsed.ok,
   };
 }

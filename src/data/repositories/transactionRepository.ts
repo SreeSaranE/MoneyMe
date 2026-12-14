@@ -2,6 +2,7 @@ import type {
   RecipientRecord,
   SqliteBindValue,
   SqliteExecutor,
+  TransactionProduct,
   TransactionRecord,
   TransactionSource,
   TransactionWithDetails,
@@ -9,6 +10,7 @@ import type {
 import { upsertRecipient } from "@/data/repositories/recipientRepository";
 import {
   buildTransactionFingerprint,
+  isValidTimestampMs,
   normalizeRecipientName,
 } from "@/features/parser/normalizer";
 import type { TransactionDirection } from "@/features/parser/types";
@@ -24,6 +26,9 @@ interface TransactionRow {
   fingerprint: string;
   raw_share_title: string | null;
   source: TransactionSource;
+  account: string;
+  description: string | null;
+  products: string | null;
   created_at: number;
 }
 
@@ -44,6 +49,9 @@ export interface RecordTransactionInput {
   fingerprint?: string;
   rawShareTitle?: string | null;
   source?: TransactionSource;
+  account?: string;
+  description?: string | null;
+  products?: TransactionProduct[];
   categoryIdOverride?: number | null;
   createdAt?: number;
 }
@@ -60,6 +68,59 @@ export type RecordTransactionResult =
       transaction: TransactionWithDetails;
     };
 
+export function normalizeProducts(
+  products?: readonly TransactionProduct[] | null
+): TransactionProduct[] {
+  if (!products || products.length === 0) {
+    return [];
+  }
+  const normalized: TransactionProduct[] = [];
+  for (const item of products) {
+    const name = item.name.trim();
+    const amount = item.amount.trim();
+    if (!name && !amount) {
+      continue;
+    }
+    normalized.push({ name, amount });
+  }
+  return normalized;
+}
+
+export function serializeProducts(
+  products?: readonly TransactionProduct[] | null
+): string | null {
+  const normalized = normalizeProducts(products);
+  return normalized.length > 0 ? JSON.stringify(normalized) : null;
+}
+
+export function parseProducts(
+  raw: string | null | undefined
+): TransactionProduct[] {
+  if (!raw) {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) {
+      return [];
+    }
+    const items: TransactionProduct[] = [];
+    for (const entry of parsed) {
+      if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+        continue;
+      }
+      const record = entry as Record<string, unknown>;
+      items.push({
+        name: typeof record.name === "string" ? record.name : "",
+        amount: typeof record.amount === "string" ? record.amount : "",
+      });
+    }
+    return normalizeProducts(items);
+  } catch {
+    return [];
+  }
+}
+
 function mapTransactionRow(row: TransactionRow): TransactionRecord {
   return {
     id: row.id,
@@ -72,6 +133,9 @@ function mapTransactionRow(row: TransactionRow): TransactionRecord {
     fingerprint: row.fingerprint,
     rawShareTitle: row.raw_share_title,
     source: row.source,
+    account: row.account,
+    description: row.description,
+    products: parseProducts(row.products),
     createdAt: row.created_at,
   };
 }
@@ -101,6 +165,9 @@ const TRANSACTION_DETAILS_SELECT = `
     t.fingerprint,
     t.raw_share_title,
     t.source,
+    t.account,
+    t.description,
+    t.products,
     t.created_at,
     r.display_name AS recipient_display_name,
     r.normalized_name AS recipient_normalized_name,
@@ -145,20 +212,35 @@ export function recordTransaction(
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
     throw new Error("Transaction amountMinor must be a positive integer");
   }
+  if (!isValidTimestampMs(input.occurredAt)) {
+    throw new Error("Transaction occurredAt must be a valid epoch timestamp");
+  }
+
+  const createdAt = input.createdAt ?? Date.now();
+  if (!isValidTimestampMs(createdAt)) {
+    throw new Error("Transaction createdAt must be a valid epoch timestamp");
+  }
 
   const normalizedRecipient = normalizeRecipientName(input.recipientDisplayName);
   if (!normalizedRecipient) {
     throw new Error("Recipient name cannot be empty");
   }
 
-  const fingerprint =
-    input.fingerprint ??
-    buildTransactionFingerprint({
+  let fingerprint: string;
+  if (input.fingerprint !== undefined) {
+    const trimmedFp = input.fingerprint.trim();
+    if (!trimmedFp) {
+      throw new Error("Transaction fingerprint cannot be empty");
+    }
+    fingerprint = trimmedFp;
+  } else {
+    fingerprint = buildTransactionFingerprint({
       occurredAtMs: input.occurredAt,
       amountMinor: input.amountMinor,
       direction: input.direction,
       normalizedRecipient,
     });
+  }
 
   return db.withTransactionSync(() => {
     const existing = findTransactionByFingerprint(db, fingerprint);
@@ -177,9 +259,19 @@ export function recordTransaction(
     const effectiveCategoryId =
       input.categoryIdOverride !== undefined
         ? input.categoryIdOverride
-        : recipient.categoryId;
+        : input.direction === "credit"
+          ? recipient.creditCategoryId
+          : recipient.categoryId;
 
-    const createdAt = input.createdAt ?? Date.now();
+    const currency = input.currency?.trim()
+      ? input.currency.trim().toUpperCase()
+      : "INR";
+    const account = input.account?.trim() || "GPay";
+    const description = input.description?.trim()
+      ? input.description.trim()
+      : null;
+    const productsJson = serializeProducts(input.products);
+
     const insertResult = db.runSync(
       `INSERT INTO transactions (
          amount_minor,
@@ -191,11 +283,14 @@ export function recordTransaction(
          fingerprint,
          raw_share_title,
          source,
+         account,
+         description,
+         products,
          created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         input.amountMinor,
-        input.currency ?? "INR",
+        currency,
         input.direction,
         recipient.id,
         effectiveCategoryId,
@@ -203,6 +298,9 @@ export function recordTransaction(
         fingerprint,
         input.rawShareTitle ?? null,
         input.source ?? "gpay_share",
+        account,
+        description,
+        productsJson,
         createdAt,
       ]
     );
@@ -251,6 +349,9 @@ export function listTransactions(
       limitClause += " OFFSET ?";
       params.push(options.offset);
     }
+  } else if (options?.offset !== undefined) {
+    limitClause = "LIMIT -1 OFFSET ?";
+    params.push(options.offset);
   }
 
   const rows = db.getAllSync<TransactionDetailRow>(
@@ -272,39 +373,145 @@ export function updateTransaction(
     direction?: TransactionDirection;
     occurredAt?: number;
     categoryId?: number | null;
+    account?: string;
+    description?: string | null;
+    products?: TransactionProduct[];
   }
 ): TransactionWithDetails | null {
-  const existing = getTransactionById(db, id);
-  if (!existing) {
-    return null;
-  }
+  return db.withTransactionSync(() => {
+    const existing = getTransactionById(db, id);
+    if (!existing) {
+      return null;
+    }
 
-  const nextAmount =
-    patch.amountMinor !== undefined ? patch.amountMinor : existing.amountMinor;
-  if (!Number.isSafeInteger(nextAmount) || nextAmount <= 0) {
-    throw new Error("Transaction amountMinor must be a positive integer");
-  }
+    const nextAmount =
+      patch.amountMinor !== undefined ? patch.amountMinor : existing.amountMinor;
+    if (!Number.isSafeInteger(nextAmount) || nextAmount <= 0) {
+      throw new Error("Transaction amountMinor must be a positive integer");
+    }
 
-  const nextDirection =
-    patch.direction !== undefined ? patch.direction : existing.direction;
-  const nextOccurredAt =
-    patch.occurredAt !== undefined ? patch.occurredAt : existing.occurredAt;
-  const nextCategoryId =
-    patch.categoryId !== undefined ? patch.categoryId : existing.categoryId;
+    const nextDirection =
+      patch.direction !== undefined ? patch.direction : existing.direction;
+    const nextOccurredAt =
+      patch.occurredAt !== undefined ? patch.occurredAt : existing.occurredAt;
+    if (!isValidTimestampMs(nextOccurredAt)) {
+      throw new Error("Transaction occurredAt must be a valid epoch timestamp");
+    }
 
-  db.runSync(
-    `UPDATE transactions
-     SET amount_minor = ?, direction = ?, occurred_at = ?, category_id = ?
-     WHERE id = ?`,
-    [nextAmount, nextDirection, nextOccurredAt, nextCategoryId, id]
-  );
+    const nextCategoryId =
+      patch.categoryId !== undefined ? patch.categoryId : existing.categoryId;
+    const nextAccount =
+      patch.account !== undefined
+        ? patch.account.trim() || "GPay"
+        : existing.account;
+    const nextDescription =
+      patch.description !== undefined
+        ? patch.description?.trim()
+          ? patch.description.trim()
+          : null
+        : existing.description;
+    const nextProductsJson =
+      patch.products !== undefined
+        ? serializeProducts(patch.products)
+        : serializeProducts(existing.products);
 
-  return getTransactionById(db, id);
+    const identityChanged =
+      nextAmount !== existing.amountMinor ||
+      nextDirection !== existing.direction ||
+      nextOccurredAt !== existing.occurredAt;
+    const nextFingerprint = identityChanged
+      ? buildTransactionFingerprint({
+          occurredAtMs: nextOccurredAt,
+          amountMinor: nextAmount,
+          direction: nextDirection,
+          normalizedRecipient: existing.recipientNormalizedName,
+        })
+      : existing.fingerprint;
+
+    if (nextFingerprint !== existing.fingerprint) {
+      const collision = db.getFirstSync<{ id: number }>(
+        "SELECT id FROM transactions WHERE fingerprint = ? AND id != ?",
+        [nextFingerprint, id]
+      );
+      if (collision) {
+        throw new Error(
+          "A transaction with the same date, amount, direction, and recipient already exists."
+        );
+      }
+    }
+
+    db.runSync(
+      `UPDATE transactions
+       SET amount_minor = ?, direction = ?, occurred_at = ?, fingerprint = ?, category_id = ?, account = ?, description = ?, products = ?
+       WHERE id = ?`,
+      [
+        nextAmount,
+        nextDirection,
+        nextOccurredAt,
+        nextFingerprint,
+        nextCategoryId,
+        nextAccount,
+        nextDescription,
+        nextProductsJson,
+        id,
+      ]
+    );
+
+    if (nextOccurredAt !== existing.occurredAt) {
+      db.runSync(
+        `UPDATE recipients
+         SET last_seen_at = COALESCE(
+           (SELECT MAX(occurred_at) FROM transactions WHERE recipient_id = ?),
+           last_seen_at
+         )
+         WHERE id = ?`,
+        [existing.recipientId, existing.recipientId]
+      );
+    }
+
+    return getTransactionById(db, id);
+  });
 }
 
 export function deleteTransaction(db: SqliteExecutor, id: number): boolean {
-  const result = db.runSync("DELETE FROM transactions WHERE id = ?", [id]);
-  return result.changes > 0;
+  return db.withTransactionSync(() => {
+    const existing = db.getFirstSync<{ recipient_id: number }>(
+      "SELECT recipient_id FROM transactions WHERE id = ?",
+      [id]
+    );
+    if (!existing) {
+      return false;
+    }
+
+    const result = db.runSync("DELETE FROM transactions WHERE id = ?", [id]);
+    if (result.changes === 0) {
+      return false;
+    }
+
+    const stats = db.getFirstSync<{
+      count: number;
+      max_occurred_at: number | null;
+    }>(
+      `SELECT COUNT(*) AS count, MAX(occurred_at) AS max_occurred_at
+       FROM transactions
+       WHERE recipient_id = ?`,
+      [existing.recipient_id]
+    );
+
+    if ((stats?.count ?? 0) > 0 && stats?.max_occurred_at != null) {
+      db.runSync("UPDATE recipients SET last_seen_at = ? WHERE id = ?", [
+        stats.max_occurred_at,
+        existing.recipient_id,
+      ]);
+    } else {
+      db.runSync(
+        "DELETE FROM recipients WHERE id = ? AND category_id IS NULL AND credit_category_id IS NULL",
+        [existing.recipient_id]
+      );
+    }
+
+    return true;
+  });
 }
 
 export function countUncategorizedTransactions(db: SqliteExecutor): number {

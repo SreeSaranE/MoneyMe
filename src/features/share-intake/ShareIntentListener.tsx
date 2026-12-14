@@ -1,9 +1,11 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AppState } from "react-native";
 import * as Notifications from "expo-notifications";
 import { router } from "expo-router";
 import { useShareIntentContext } from "expo-share-intent";
 
 import { configureLocalNotifications } from "@/features/categorization/notifications";
+import { createShareIntentDeduplicator } from "@/features/share-intake/shareDeduplicator";
 import { useTransactionStore } from "@/store/useTransactionStore";
 
 /**
@@ -19,7 +21,8 @@ export function ShareIntentListener() {
   const handleIncomingShare = useTransactionStore((s) => s.handleIncomingShare);
   const showToast = useTransactionStore((s) => s.showToast);
 
-  const lastProcessedRef = useRef<string>("");
+  const [deduplicator] = useState(() => createShareIntentDeduplicator());
+  const handledNotificationRef = useRef<string | null>(null);
 
   useEffect(() => {
     bootstrap();
@@ -27,14 +30,40 @@ export function ShareIntentListener() {
   }, [bootstrap]);
 
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener(
-      (response) => {
-        const route = response.notification.request.content.data?.route;
-        if (route === "/categorize") {
-          router.push("/categorize");
+    const routeFromResponse = (
+      response: Notifications.NotificationResponse | null
+    ) => {
+      if (!response) {
+        return;
+      }
+      const dedupeKey = `${response.notification.request.identifier}:${response.notification.date}`;
+      if (handledNotificationRef.current === dedupeKey) {
+        return;
+      }
+
+      const route = response.notification.request.content.data?.route;
+      if (route === "/categories?tab=rules" || route === "/categorize") {
+        if (useTransactionStore.getState().onboardingCompleted === false) {
+          return;
+        }
+        router.navigate({ pathname: "/categories", params: { tab: "rules" } });
+        handledNotificationRef.current = dedupeKey;
+        try {
+          Notifications.clearLastNotificationResponse();
+        } catch {
+          // Ignore if unsupported on platform.
         }
       }
-    );
+    };
+
+    try {
+      routeFromResponse(Notifications.getLastNotificationResponse());
+    } catch {
+      // Ignore on unsupported environments.
+    }
+
+    const sub =
+      Notifications.addNotificationResponseReceivedListener(routeFromResponse);
 
     return () => {
       sub.remove();
@@ -42,30 +71,51 @@ export function ShareIntentListener() {
   }, []);
 
   useEffect(() => {
+    let prevState = AppState.currentState;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (prevState !== "background" && nextState === "background") {
+        deduplicator.reset();
+      }
+      prevState = nextState;
+    });
+    return () => {
+      sub.remove();
+    };
+  }, [deduplicator]);
+
+  useEffect(() => {
     if (error) {
       showToast("error", `Share error: ${error}`);
+      resetShareIntent();
     }
-  }, [error, showToast]);
+  }, [error, showToast, resetShareIntent]);
 
   useEffect(() => {
     if (!hasShareIntent) {
-      lastProcessedRef.current = "";
       return;
     }
 
-    const signature = JSON.stringify(shareIntent);
-    if (signature === lastProcessedRef.current) {
+    if (!deduplicator.shouldProcess(shareIntent)) {
+      resetShareIntent();
       return;
     }
-    lastProcessedRef.current = signature;
 
     const outcome = handleIncomingShare(shareIntent);
     resetShareIntent();
 
-    if (outcome.kind === "unmatched") {
-      router.push("/transaction-form?mode=fallback");
+    if (
+      outcome.kind === "unmatched" &&
+      useTransactionStore.getState().onboardingCompleted !== false
+    ) {
+      router.navigate("/transaction-form?mode=fallback");
     }
-  }, [hasShareIntent, shareIntent, handleIncomingShare, resetShareIntent]);
+  }, [
+    hasShareIntent,
+    shareIntent,
+    deduplicator,
+    handleIncomingShare,
+    resetShareIntent,
+  ]);
 
   return null;
 }

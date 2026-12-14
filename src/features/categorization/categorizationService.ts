@@ -3,13 +3,12 @@ import { getCategoryById } from "@/data/repositories/categoryRepository";
 import {
   assignRecipientCategory,
   getRecipientByNormalizedName,
-  listLearnedRecipients,
-  listUncategorizedRecipients,
+  getRecipientStatsSnapshot,
   type LearnedRecipientSummary,
   type UncategorizedRecipientSummary,
 } from "@/data/repositories/recipientRepository";
-import { countUncategorizedTransactions } from "@/data/repositories/transactionRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
+import type { TransactionDirection } from "@/features/parser/types";
 
 export interface CategorizationQueueSnapshot {
   uncategorizedRecipients: UncategorizedRecipientSummary[];
@@ -21,44 +20,51 @@ export interface CategorizationQueueSnapshot {
 export interface LearnRecipientCategoryResult {
   recipient: RecipientRecord;
   categoryName: string;
+  direction: TransactionDirection;
   backfilledCount: number;
 }
 
 export function getCategorizationQueue(
   db: SqliteExecutor
 ): CategorizationQueueSnapshot {
-  const uncategorizedRecipients = listUncategorizedRecipients(db);
-  const learnedRecipients = listLearnedRecipients(db);
-  const pendingTransactionCount = countUncategorizedTransactions(db);
+  const stats = getRecipientStatsSnapshot(db);
 
   return {
-    uncategorizedRecipients,
-    learnedRecipients,
-    pendingRecipientCount: uncategorizedRecipients.length,
-    pendingTransactionCount,
+    uncategorizedRecipients: stats.uncategorizedRecipients,
+    learnedRecipients: stats.learnedRecipients,
+    pendingRecipientCount: stats.pendingRecipientCount,
+    pendingTransactionCount: stats.pendingTransactionCount,
   };
 }
 
 /**
- * Saves a recipient-to-category mapping locally and backfills all existing
- * uncategorized transactions for that recipient.
+ * Saves a direction-scoped recipient-to-category mapping locally and
+ * backfills existing uncategorized transactions for that recipient & direction.
  */
 export function learnRecipientCategory(
   db: SqliteExecutor,
   params: {
     recipientId: number;
     categoryId: number;
+    direction?: TransactionDirection;
   }
 ): LearnRecipientCategoryResult {
   const category = getCategoryById(db, params.categoryId);
   if (!category) {
     throw new Error(`Category ${params.categoryId} not found`);
   }
+  if (params.direction !== undefined && category.direction !== params.direction) {
+    throw new Error(
+      `Category "${category.name}" is for ${category.direction} transactions, not ${params.direction}`
+    );
+  }
+  const effectiveDirection = params.direction ?? category.direction;
 
   const { recipient, backfilledCount } = assignRecipientCategory(
     db,
     params.recipientId,
-    category.id
+    category.id,
+    effectiveDirection
   );
 
   if (!recipient) {
@@ -68,33 +74,42 @@ export function learnRecipientCategory(
   return {
     recipient,
     categoryName: category.name,
+    direction: effectiveDirection,
     backfilledCount,
   };
 }
 
 /**
- * Clears the learned default category for a recipient without altering past
- * transactions.
+ * Clears the learned default category for a recipient and direction without
+ * altering past transactions.
  */
 export function forgetRecipientCategory(
   db: SqliteExecutor,
-  recipientId: number
+  recipientId: number,
+  direction: TransactionDirection = "debit"
 ): RecipientRecord | null {
-  const { recipient } = assignRecipientCategory(db, recipientId, null);
+  const { recipient } = assignRecipientCategory(db, recipientId, null, direction);
   return recipient;
 }
 
 /**
- * Looks up whether a recipient already has a learned default category.
+ * Looks up whether a recipient already has a learned default category for the
+ * given transaction direction.
  */
 export function resolveLearnedCategoryId(
   db: SqliteExecutor,
-  recipientDisplayName: string
+  recipientDisplayName: string,
+  direction: TransactionDirection = "debit"
 ): number | null {
   const normalized = normalizeRecipientName(recipientDisplayName);
   if (!normalized) {
     return null;
   }
   const existing = getRecipientByNormalizedName(db, normalized);
-  return existing?.categoryId ?? null;
+  if (!existing) {
+    return null;
+  }
+  return direction === "credit"
+    ? existing.creditCategoryId
+    : existing.categoryId;
 }

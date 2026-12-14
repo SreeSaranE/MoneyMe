@@ -6,7 +6,7 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true
     },
@@ -28,13 +28,34 @@
       [
         "expo-share-intent",
         {
-          "androidIntentFilters": ["image/*"],
+          "androidIntentFilters": [
+            "image/*"
+          ],
           "disableIOS": true
         }
       ],
       "expo-sqlite",
       "expo-sharing",
-      "expo-notifications"
-    ]
+      "expo-notifications",
+      "expo-status-bar",
+      [
+        "./plugins/withAndroidArchitectures",
+        {
+          "architectures": [
+            "arm64-v8a"
+          ]
+        }
+      ]
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "33118cc3-5581-4fef-99aa-8c71863ba5c3"
+      }
+    }
   }
 }

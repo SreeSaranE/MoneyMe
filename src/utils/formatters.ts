@@ -15,7 +15,7 @@ const MONTHS = [
   "Dec",
 ] as const;
 
-function formatIndianInteger(whole: string): string {
+export function formatIndianInteger(whole: string): string {
   if (whole.length <= 3) {
     return whole;
   }
@@ -23,6 +23,10 @@ function formatIndianInteger(whole: string): string {
   const leading = whole.slice(0, -3);
   const groupedLeading = leading.replace(/\B(?=(\d{2})+(?!\d))/g, ",");
   return `${groupedLeading},${lastThree}`;
+}
+
+function formatCompactScaled(value: number, suffix: string): string {
+  return `${value.toFixed(1).replace(/\.0$/, "")}${suffix}`;
 }
 
 /**
@@ -33,7 +37,8 @@ export function formatMinorCurrency(
   amountMinor: number,
   currency: string = "INR"
 ): string {
-  const absMinor = Math.abs(Math.trunc(amountMinor));
+  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
+  const absMinor = Math.abs(safeMinor);
   const whole = Math.floor(absMinor / 100).toString();
   const fraction = (absMinor % 100).toString().padStart(2, "0");
 
@@ -43,7 +48,7 @@ export function formatMinorCurrency(
       ? formatIndianInteger(whole)
       : whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 
-  const sign = amountMinor < 0 ? "-" : "";
+  const sign = safeMinor < 0 ? "-" : "";
   return `${sign}${symbol}${grouped}.${fraction}`;
 }
 
@@ -60,7 +65,8 @@ export function formatSignedAmount(
  * Formats integer minor units for editing in a numeric TextInput ("10.00").
  */
 export function minorUnitsToEditableString(amountMinor: number): string {
-  const absMinor = Math.abs(Math.trunc(amountMinor));
+  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
+  const absMinor = Math.abs(safeMinor);
   const whole = Math.floor(absMinor / 100);
   const fraction = (absMinor % 100).toString().padStart(2, "0");
   return `${whole}.${fraction}`;
@@ -70,7 +76,13 @@ export function minorUnitsToEditableString(amountMinor: number): string {
  * Formats a Unix millisecond timestamp as "4 Dec 2026, 1:01 PM" in local time.
  */
 export function formatTransactionDate(epochMs: number): string {
+  if (!Number.isFinite(epochMs)) {
+    return "—";
+  }
   const date = new Date(epochMs);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
   const day = date.getDate();
   const month = MONTHS[date.getMonth()];
   const year = date.getFullYear();
@@ -81,4 +93,127 @@ export function formatTransactionDate(epochMs: number): string {
   const minutes = date.getMinutes().toString().padStart(2, "0");
 
   return `${day} ${month} ${year}, ${hours12}:${minutes} ${meridiem}`;
+}
+
+/**
+ * Formats minor units in compact Indian notation (e.g. "₹4,280", "₹12.5K", "₹1.5L").
+ */
+export function formatCompactInr(
+  amountMinor: number,
+  options?: {
+    signed?: boolean;
+    currency?: string;
+    compactThresholdRupees?: number;
+  }
+): string {
+  const signed = options?.signed ?? false;
+  const currency = options?.currency ?? "INR";
+  const threshold = options?.compactThresholdRupees ?? 10000;
+
+  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
+  const sign = safeMinor < 0 ? "-" : signed && safeMinor > 0 ? "+" : "";
+  const symbol = currency === "INR" ? "₹" : `${currency} `;
+
+  const absMinor = Math.abs(safeMinor);
+  const absRupees = absMinor / 100;
+
+  let body: string;
+  if (absRupees >= threshold) {
+    if (currency === "INR") {
+      if (
+        absRupees >= 10_000_000 ||
+        Math.round((absRupees / 100_000) * 10) >= 1000
+      ) {
+        body = formatCompactScaled(absRupees / 10_000_000, "Cr");
+      } else if (
+        absRupees >= 100_000 ||
+        Math.round((absRupees / 1_000) * 10) >= 1000
+      ) {
+        body = formatCompactScaled(absRupees / 100_000, "L");
+      } else {
+        body = formatCompactScaled(absRupees / 1_000, "K");
+      }
+    } else if (
+      absRupees >= 1_000_000_000 ||
+      Math.round((absRupees / 1_000_000) * 10) >= 10_000
+    ) {
+      body = formatCompactScaled(absRupees / 1_000_000_000, "B");
+    } else if (
+      absRupees >= 1_000_000 ||
+      Math.round((absRupees / 1_000) * 10) >= 10_000
+    ) {
+      body = formatCompactScaled(absRupees / 1_000_000, "M");
+    } else {
+      body = formatCompactScaled(absRupees / 1_000, "K");
+    }
+  } else if (absMinor > 0 && absMinor < 100) {
+    body = `0.${String(absMinor).padStart(2, "0")}`;
+  } else {
+    const whole = Math.floor(absMinor / 100).toString();
+    body =
+      currency === "INR"
+        ? formatIndianInteger(whole)
+        : whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+
+  return `${sign}${symbol}${body}`;
+}
+
+/**
+ * Splits formatted minor currency into whole ("₹4,280") and decimal (".50") parts.
+ */
+export function splitMinorCurrency(
+  amountMinor: number,
+  currency: string = "INR"
+): { wholePart: string; decimalPart: string } {
+  const formatted = formatMinorCurrency(amountMinor, currency);
+  const dotIdx = formatted.lastIndexOf(".");
+  if (dotIdx === -1) {
+    return { wholePart: formatted, decimalPart: "" };
+  }
+  return {
+    wholePart: formatted.slice(0, dotIdx),
+    decimalPart: formatted.slice(dotIdx),
+  };
+}
+
+/**
+ * Formats a Unix millisecond timestamp as "4 Dec, 1:01 PM" in local time.
+ */
+export function formatShortTransactionDate(epochMs: number): string {
+  if (!Number.isFinite(epochMs)) {
+    return "—";
+  }
+  const date = new Date(epochMs);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+  const day = date.getDate();
+  const month = MONTHS[date.getMonth()];
+
+  const rawHours = date.getHours();
+  const meridiem = rawHours >= 12 ? "PM" : "AM";
+  const hours12 = rawHours % 12 || 12;
+  const minutes = date.getMinutes().toString().padStart(2, "0");
+
+  return `${day} ${month}, ${hours12}:${minutes} ${meridiem}`;
+}
+
+function toValidDate(epochMs: number): Date {
+  if (!Number.isFinite(epochMs)) {
+    return new Date();
+  }
+  const date = new Date(epochMs);
+  return Number.isNaN(date.getTime()) ? new Date() : date;
+}
+
+export function getTimeOfDayGreeting(nowMs: number = Date.now()): string {
+  const hour = toValidDate(nowMs).getHours();
+  if (hour < 12) {
+    return "Good morning";
+  }
+  if (hour < 17) {
+    return "Good afternoon";
+  }
+  return "Good evening";
 }

@@ -9,57 +9,187 @@ import type { ParseResult, ParsedTransaction, TransactionDirection } from "./typ
 
 type ParserStrategy = (candidate: string, rawTitle: string) => ParsedTransaction | null;
 
-const GPAY_FILENAME_V1_REGEX =
-  /^(\d{10}|\d{13})\s*-\s*(?:(?:₹|rs\.?|inr)\s*)?([\d,]+(?:\.\d{1,2})?)\s+(To|From)\s+(.+?)(?:\s+on\s+Google\s+Pay)?(?:\.(?:png|jpe?g|webp|heic|pdf))?$/i;
+const LEADING_EPOCH_PREFIX_REGEX = /^(?:\d{10}|\d{13})\s*-/;
+const PATH_EPOCH_BOUNDARY_REGEX = /(^|[\\/:])(?=(?:\d{10}|\d{13})\s*-)/g;
+const REAL_PATH_OR_URI_REGEX = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/|\\|[a-z]:[\\/])/i;
+const GPAY_AMOUNT_PREFIX_REGEX =
+  /^(\d{10}|\d{13})\s*-\s*(?:(?:₹|rs\.?|inr)\s*)?([\d,]+(?:\.\d{1,2})?)\s+([\s\S]+)$/i;
+const GPAY_PREFIX_V1_REGEX =
+  /^(\d{10}|\d{13})\s*-\s*(?:(?:₹|rs\.?|inr)\s*)?([\d,]+(?:\.\d{1,2})?)\s+(To|From)\s+([\s\S]+)$/i;
+const TRAILING_EXT_REGEX = /\.(?:png|jpe?g|webp|heic|pdf)$/i;
+const TRAILING_PARENS_DIGITS_REGEX = /\(\d+\)$/;
+const GPAY_SUFFIX_TEXT = "on google pay";
 
-function sanitizeTitleCandidate(rawTitle: string): string {
-  const trimmed = rawTitle.trim();
-  // Strip any leading directory path if a file path was supplied.
-  const baseName = trimmed.includes("/")
-    ? trimmed.slice(trimmed.lastIndexOf("/") + 1)
-    : trimmed;
-
+function decodeUtf8TokenRun(encoded: string): string {
   try {
-    return decodeURIComponent(baseName).trim();
+    return decodeURIComponent(encoded);
   } catch {
-    return baseName.trim();
+    const tokens = encoded.match(/%[0-9A-Fa-f]{2}/g);
+    if (!tokens) {
+      return encoded;
+    }
+    let out = "";
+    let i = 0;
+    while (i < tokens.length) {
+      let decodedChunk: string | null = null;
+      const maxLen = Math.min(4, tokens.length - i);
+      for (let len = maxLen; len >= 1; len -= 1) {
+        const slice = tokens.slice(i, i + len).join("");
+        try {
+          decodedChunk = decodeURIComponent(slice);
+          out += decodedChunk;
+          i += len;
+          break;
+        } catch {
+          // Try a shorter UTF-8 byte sequence.
+        }
+      }
+      if (decodedChunk === null) {
+        out += tokens[i];
+        i += 1;
+      }
+    }
+    return out;
   }
 }
 
-function parseGPayFilenameV1(
-  candidate: string,
-  rawTitle: string
-): ParsedTransaction | null {
-  const match = GPAY_FILENAME_V1_REGEX.exec(candidate);
-  if (!match) {
+function safeDecodePercentEncoding(input: string): string {
+  return input.replace(/(?:%[0-9A-Fa-f]{2})+/g, decodeUtf8TokenRun);
+}
+
+function sanitizeTitleCandidate(rawTitle: string): string {
+  const decoded = safeDecodePercentEncoding(rawTitle.trim()).trim();
+  if (!decoded) {
+    return "";
+  }
+  if (LEADING_EPOCH_PREFIX_REGEX.test(decoded)) {
+    return decoded;
+  }
+
+  const candidateStarts: number[] = [];
+  PATH_EPOCH_BOUNDARY_REGEX.lastIndex = 0;
+  let boundaryMatch: RegExpExecArray | null;
+  while ((boundaryMatch = PATH_EPOCH_BOUNDARY_REGEX.exec(decoded)) !== null) {
+    candidateStarts.push(boundaryMatch.index + boundaryMatch[1].length);
+    if (boundaryMatch[0].length === 0) {
+      PATH_EPOCH_BOUNDARY_REGEX.lastIndex += 1;
+    }
+  }
+
+  let rightmostEpochSegment: string | null = null;
+  for (let i = candidateStarts.length - 1; i >= 0; i -= 1) {
+    const segment = decoded.slice(candidateStarts[i]).trim();
+    if (rightmostEpochSegment === null) {
+      rightmostEpochSegment = segment;
+    }
+    if (GPAY_AMOUNT_PREFIX_REGEX.test(segment)) {
+      return segment;
+    }
+  }
+  if (rightmostEpochSegment !== null) {
+    return rightmostEpochSegment;
+  }
+
+  if (REAL_PATH_OR_URI_REGEX.test(decoded)) {
+    const lastSlash = Math.max(
+      decoded.lastIndexOf("/"),
+      decoded.lastIndexOf("\\")
+    );
+    return (lastSlash >= 0 ? decoded.slice(lastSlash + 1) : decoded).trim();
+  }
+
+  return decoded;
+}
+
+function stripTrailingCopySuffixes(input: string): {
+  value: string;
+  removed: boolean;
+} {
+  let current = input.trimEnd();
+  let removed = false;
+  while (TRAILING_PARENS_DIGITS_REGEX.test(current)) {
+    current = current.replace(TRAILING_PARENS_DIGITS_REGEX, "").trimEnd();
+    removed = true;
+  }
+  return { value: current, removed };
+}
+
+function endsWithGPaySuffix(input: string): boolean {
+  const lower = input.toLowerCase();
+  if (lower === GPAY_SUFFIX_TEXT) {
+    return true;
+  }
+  return (
+    lower.endsWith(GPAY_SUFFIX_TEXT) &&
+    /\s/.test(input[input.length - GPAY_SUFFIX_TEXT.length - 1] ?? "")
+  );
+}
+
+function stripTrailingGPaySuffix(input: string): string | null {
+  if (input.toLowerCase() === GPAY_SUFFIX_TEXT) {
+    return null;
+  }
+  if (!endsWithGPaySuffix(input)) {
+    return input;
+  }
+  const stripped = input.slice(0, -GPAY_SUFFIX_TEXT.length).trimEnd();
+  if (!stripped || stripped.toLowerCase() === GPAY_SUFFIX_TEXT) {
+    return null;
+  }
+  return stripped;
+}
+
+function stripGPayTailMetadata(rawTail: string): string | null {
+  let tail = rawTail.trim();
+  const withoutExt = tail.replace(TRAILING_EXT_REGEX, "").trim();
+  const hadExtension = withoutExt !== tail;
+  tail = withoutExt;
+
+  const { value: withoutCopy, removed: hadCopySuffix } =
+    stripTrailingCopySuffixes(tail);
+  if (
+    hadCopySuffix &&
+    (hadExtension || endsWithGPaySuffix(withoutCopy))
+  ) {
+    tail = withoutCopy;
+  }
+
+  const withoutGPay = stripTrailingGPaySuffix(tail);
+  if (!withoutGPay) {
     return null;
   }
 
-  const [, rawEpoch, rawAmount, rawDirection, rawRecipient] = match;
+  return withoutGPay;
+}
 
-  const occurredAt = normalizeEpochToMs(rawEpoch);
+function buildParsedTransaction(params: {
+  rawEpoch: string;
+  rawAmount: string;
+  rawRecipient: string;
+  direction: TransactionDirection;
+  rawTitle: string;
+  strategy: string;
+}): ParsedTransaction | null {
+  const occurredAt = normalizeEpochToMs(params.rawEpoch);
   if (occurredAt === null) {
     return null;
   }
 
-  const amountMinor = parseAmountToMinorUnits(rawAmount);
+  const amountMinor = parseAmountToMinorUnits(params.rawAmount);
   if (amountMinor === null) {
     return null;
   }
 
-  const recipientDisplayName = cleanRecipientDisplayName(rawRecipient);
+  const recipientDisplayName = cleanRecipientDisplayName(params.rawRecipient);
   const recipientNormalizedName = normalizeRecipientName(recipientDisplayName);
   if (!recipientNormalizedName) {
     return null;
   }
 
-  const direction: TransactionDirection =
-    rawDirection.toLowerCase() === "from" ? "credit" : "debit";
-
   const fingerprint = buildTransactionFingerprint({
     occurredAtMs: occurredAt,
     amountMinor,
-    direction,
+    direction: params.direction,
     normalizedRecipient: recipientNormalizedName,
   });
 
@@ -67,16 +197,114 @@ function parseGPayFilenameV1(
     occurredAt,
     amountMinor,
     currency: "INR",
-    direction,
+    direction: params.direction,
     recipientDisplayName,
     recipientNormalizedName,
     fingerprint,
-    rawTitle,
-    strategy: "gpay_filename_v1",
+    rawTitle: params.rawTitle,
+    strategy: params.strategy,
   };
 }
 
-const PARSER_STRATEGIES: ParserStrategy[] = [parseGPayFilenameV1];
+const REQUESTED_FROM_YOU_SUFFIXES = [
+  " requested money from you",
+  " requested from you",
+] as const;
+
+const YOU_REQUESTED_PREFIXES = [
+  "you requested money from ",
+  "you requested from ",
+] as const;
+
+function parseGPayRequestedV1(
+  candidate: string,
+  rawTitle: string
+): ParsedTransaction | null {
+  const match = GPAY_AMOUNT_PREFIX_REGEX.exec(candidate);
+  if (!match) {
+    return null;
+  }
+
+  const [, rawEpoch, rawAmount, rawTail] = match;
+  const body = stripGPayTailMetadata(rawTail);
+  if (!body) {
+    return null;
+  }
+
+  // Collapse whitespace linearly before suffix/prefix checks to avoid regex backtracking.
+  const compact = body.replace(/\s+/g, " ").trim();
+  const lower = compact.toLowerCase();
+
+  for (const prefix of YOU_REQUESTED_PREFIXES) {
+    if (lower.startsWith(prefix)) {
+      const rawRecipient = compact.slice(prefix.length).trim();
+      if (!rawRecipient || rawRecipient.toLowerCase() === "you") {
+        return null;
+      }
+      return buildParsedTransaction({
+        rawEpoch,
+        rawAmount,
+        rawRecipient,
+        direction: "credit",
+        rawTitle,
+        strategy: "gpay_requested_v1",
+      });
+    }
+  }
+
+  for (const suffix of REQUESTED_FROM_YOU_SUFFIXES) {
+    if (lower.endsWith(suffix)) {
+      const rawRecipient = compact.slice(0, -suffix.length).trim();
+      if (!rawRecipient) {
+        return null;
+      }
+      return buildParsedTransaction({
+        rawEpoch,
+        rawAmount,
+        rawRecipient,
+        direction: "debit",
+        rawTitle,
+        strategy: "gpay_requested_v1",
+      });
+    }
+  }
+
+  return null;
+}
+
+function parseGPayFilenameV1(
+  candidate: string,
+  rawTitle: string
+): ParsedTransaction | null {
+  const match = GPAY_PREFIX_V1_REGEX.exec(candidate);
+  if (!match) {
+    return null;
+  }
+
+  const [, rawEpoch, rawAmount, rawDirection, rawTail] = match;
+
+  const rawRecipient = stripGPayTailMetadata(rawTail);
+  if (!rawRecipient) {
+    return null;
+  }
+
+  const direction: TransactionDirection =
+    rawDirection.toLowerCase() === "from" ? "credit" : "debit";
+
+  return buildParsedTransaction({
+    rawEpoch,
+    rawAmount,
+    rawRecipient,
+    direction,
+    rawTitle,
+    strategy: "gpay_filename_v1",
+  });
+}
+
+const PARSER_STRATEGIES: ParserStrategy[] = [
+  parseGPayRequestedV1,
+  parseGPayFilenameV1,
+];
 
 /**
  * Parses a single GPay filename or share title string into a structured

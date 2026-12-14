@@ -1,8 +1,17 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { ALL_DEFAULT_CATEGORIES } from "@/data/db/seed";
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
+  getRecipientStatsSnapshot,
+  listLearnedRecipients,
+  listRecipientsWithStats,
+  listUncategorizedRecipients,
+  upsertRecipient,
+} from "@/data/repositories/recipientRepository";
+import {
+  countUncategorizedTransactions,
   listTransactions,
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
@@ -12,6 +21,19 @@ import {
   learnRecipientCategory,
   resolveLearnedCategoryId,
 } from "@/features/categorization/categorizationService";
+import {
+  CATEGORY_ICON_GROUPS,
+  CATEGORY_ICON_OPTIONS,
+  DEFAULT_CATEGORY_ICON,
+  getGroupedCategoryIcons,
+  getSuggestedCategoryIcons,
+  isValidCategoryIconKey,
+  resolveCategoryIconKey,
+} from "@/features/categorization/categoryIcons";
+import {
+  createNotificationController,
+  type NotificationPlatformAdapter,
+} from "@/features/categorization/notificationController";
 import { processIncomingShareIntent } from "@/features/share-intake/processShareIntent";
 import { createTestDatabase } from "./sqliteTestHelper";
 
@@ -191,5 +213,450 @@ describe("smart memory-based auto-categorization", () => {
     } finally {
       close();
     }
+  });
+
+  it("matches single-query getRecipientStatsSnapshot against individual recipient queries", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const emptySnap = getRecipientStatsSnapshot(db);
+      assert.deepEqual(emptySnap, {
+        recipients: [],
+        uncategorizedRecipients: [],
+        learnedRecipients: [],
+        pendingRecipientCount: 0,
+        pendingTransactionCount: 0,
+      });
+
+      const groceries = getCategoryByName(db, "Groceries");
+      const transport = getCategoryByName(db, "Transport");
+      assert.ok(groceries && transport);
+
+      // Learned recipient with one categorized and one explicit uncategorized tx.
+      const km1 = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796369000000,
+        categoryIdOverride: groceries.id,
+      });
+      assert.equal(km1.status, "created");
+      if (km1.status !== "created") return;
+      learnRecipientCategory(db, {
+        recipientId: km1.recipient.id,
+        categoryId: groceries.id,
+      });
+      recordTransaction(db, {
+        amountMinor: 2500,
+        direction: "debit",
+        recipientDisplayName: "K M STORES",
+        occurredAt: 1796369100000,
+        categoryIdOverride: null,
+      });
+
+      // Pure uncategorized recipient with multiple transactions.
+      recordTransaction(db, {
+        amountMinor: 4000,
+        direction: "debit",
+        recipientDisplayName: "Swiggy",
+        occurredAt: 1796369200000,
+      });
+      recordTransaction(db, {
+        amountMinor: 3500,
+        direction: "debit",
+        recipientDisplayName: "Swiggy",
+        occurredAt: 1796369300000,
+      });
+
+      // Learned recipient with all transactions categorized.
+      const uber = recordTransaction(db, {
+        amountMinor: 1800,
+        direction: "debit",
+        recipientDisplayName: "Uber",
+        occurredAt: 1796369400000,
+      });
+      assert.equal(uber.status, "created");
+      if (uber.status !== "created") return;
+      learnRecipientCategory(db, {
+        recipientId: uber.recipient.id,
+        categoryId: transport.id,
+      });
+
+      // Zero-transaction recipient.
+      upsertRecipient(db, {
+        displayName: "Zero Tx Shop",
+        seenAtMs: 1796368000000,
+      });
+
+      // Mixed debit + credit recipient: uncategorized credit + learned credit.
+      const dividend = getCategoryByName(db, "Dividend", "credit");
+      const otherDebit = getCategoryByName(db, "Other", "debit");
+      assert.ok(dividend && otherDebit);
+
+      const zerodhaDebit = recordTransaction(db, {
+        amountMinor: 50000,
+        direction: "debit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: 1796369500000,
+      });
+      const zerodhaCredit = recordTransaction(db, {
+        amountMinor: 12000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha",
+        occurredAt: 1796369600000,
+      });
+      assert.equal(zerodhaDebit.status, "created");
+      assert.equal(zerodhaCredit.status, "created");
+      if (
+        zerodhaDebit.status !== "created" ||
+        zerodhaCredit.status !== "created"
+      ) {
+        return;
+      }
+      learnRecipientCategory(db, {
+        recipientId: zerodhaDebit.recipient.id,
+        categoryId: otherDebit.id,
+        direction: "debit",
+      });
+      learnRecipientCategory(db, {
+        recipientId: zerodhaCredit.recipient.id,
+        categoryId: dividend.id,
+        direction: "credit",
+      });
+      recordTransaction(db, {
+        amountMinor: 8000,
+        direction: "credit",
+        recipientDisplayName: "Friend Payback",
+        occurredAt: 1796369700000,
+      });
+
+      const snap = getRecipientStatsSnapshot(db);
+      assert.deepEqual(snap.recipients, listRecipientsWithStats(db));
+      assert.deepEqual(
+        snap.uncategorizedRecipients,
+        listUncategorizedRecipients(db)
+      );
+      assert.deepEqual(snap.learnedRecipients, listLearnedRecipients(db));
+      assert.equal(snap.pendingRecipientCount, snap.uncategorizedRecipients.length);
+      assert.equal(
+        snap.pendingTransactionCount,
+        countUncategorizedTransactions(db)
+      );
+      assert.equal(snap.pendingTransactionCount, 4);
+    } finally {
+      close();
+    }
+  });
+
+  it("learns, backfills, auto-categorizes, and forgets debit and credit rules independently per recipient", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const otherDebit = getCategoryByName(db, "Other", "debit");
+      const dividend = getCategoryByName(db, "Dividend", "credit");
+      assert.ok(otherDebit && dividend);
+
+      const debit1 = recordTransaction(db, {
+        amountMinor: 90000,
+        direction: "debit",
+        recipientDisplayName: "Zerodha Broking Ltd",
+        occurredAt: 1796430745000,
+      });
+      const credit1 = recordTransaction(db, {
+        amountMinor: 25000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha Broking Ltd",
+        occurredAt: 1796430845000,
+      });
+      assert.equal(debit1.status, "created");
+      assert.equal(credit1.status, "created");
+      if (debit1.status !== "created" || credit1.status !== "created") return;
+
+      const queueBefore = getCategorizationQueue(db);
+      assert.equal(queueBefore.pendingRecipientCount, 2);
+      assert.equal(queueBefore.pendingTransactionCount, 2);
+
+      // Mismatched category direction must throw.
+      assert.throws(
+        () =>
+          learnRecipientCategory(db, {
+            recipientId: debit1.recipient.id,
+            categoryId: dividend.id,
+            direction: "debit",
+          }),
+        /is for credit transactions, not debit/
+      );
+
+      // Learn debit rule -> backfills only debit tx.
+      const learnedDebit = learnRecipientCategory(db, {
+        recipientId: debit1.recipient.id,
+        categoryId: otherDebit.id,
+        direction: "debit",
+      });
+      assert.equal(learnedDebit.backfilledCount, 1);
+      assert.equal(learnedDebit.direction, "debit");
+      assert.equal(
+        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "debit"),
+        otherDebit.id
+      );
+      assert.equal(
+        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
+        null
+      );
+
+      // Learn credit rule -> backfills only credit tx.
+      const learnedCredit = learnRecipientCategory(db, {
+        recipientId: credit1.recipient.id,
+        categoryId: dividend.id,
+        direction: "credit",
+      });
+      assert.equal(learnedCredit.backfilledCount, 1);
+      assert.equal(learnedCredit.direction, "credit");
+      assert.equal(
+        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
+        dividend.id
+      );
+
+      // Future transactions inherit per direction.
+      const debit2 = recordTransaction(db, {
+        amountMinor: 15000,
+        direction: "debit",
+        recipientDisplayName: "Zerodha Broking Ltd",
+        occurredAt: 1796430945000,
+      });
+      const credit2 = recordTransaction(db, {
+        amountMinor: 30000,
+        direction: "credit",
+        recipientDisplayName: "Zerodha Broking Ltd",
+        occurredAt: 1796431045000,
+      });
+      assert.equal(debit2.status, "created");
+      assert.equal(credit2.status, "created");
+      if (debit2.status !== "created" || credit2.status !== "created") return;
+      assert.equal(debit2.transaction.categoryId, otherDebit.id);
+      assert.equal(credit2.transaction.categoryId, dividend.id);
+
+      // Forgetting credit rule leaves debit rule intact.
+      const afterForgetCredit = forgetRecipientCategory(
+        db,
+        debit1.recipient.id,
+        "credit"
+      );
+      assert.equal(afterForgetCredit?.categoryId, otherDebit.id);
+      assert.equal(afterForgetCredit?.creditCategoryId, null);
+      assert.equal(getCategorizationQueue(db).learnedRecipients.length, 1);
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("notification controller concurrency", () => {
+  function createDeferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (reason?: unknown) => void;
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  it("shares in-flight channel setup and retries after transient failure", async () => {
+    let channelCalls = 0;
+    const firstChannel = createDeferred<void>();
+    const adapter: NotificationPlatformAdapter = {
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync() {
+        channelCalls += 1;
+        if (channelCalls === 1) {
+          return firstChannel.promise;
+        }
+      },
+      async getPermissionsAsync() {
+        return { granted: true, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        return { granted: true };
+      },
+      async dismissNotificationAsync() {},
+      async scheduleNotificationAsync() {},
+    };
+
+    const controller = createNotificationController(adapter);
+    const p1 = controller.configureLocalNotifications();
+    const p2 = controller.configureLocalNotifications();
+    assert.equal(channelCalls, 1);
+
+    firstChannel.reject(new Error("transient channel error"));
+    await Promise.all([p1, p2]);
+
+    await controller.configureLocalNotifications();
+    assert.equal(channelCalls, 2);
+  });
+
+  it("delivers latest notification when overlapping calls arrive during first permission prompt", async () => {
+    const promptDeferred = createDeferred<{ granted: boolean }>();
+    let granted = false;
+    let promptCalls = 0;
+    const scheduledBodies: string[] = [];
+
+    const controller = createNotificationController({
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync() {},
+      async getPermissionsAsync() {
+        return { granted, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        promptCalls += 1;
+        return promptDeferred.promise;
+      },
+      async dismissNotificationAsync() {},
+      async scheduleNotificationAsync(input) {
+        scheduledBodies.push(input.body);
+      },
+    });
+
+    const p1 = controller.notifyUncategorizedRecipients(1, "K M STORES");
+    const p2 = controller.notifyUncategorizedRecipients(2, "RAVI");
+
+    // Yield microtasks so both reach the in-flight permission prompt.
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(promptCalls, 1);
+
+    granted = true;
+    promptDeferred.resolve({ granted: true });
+    await Promise.all([p1, p2]);
+
+    assert.equal(scheduledBodies.length, 1);
+    assert.match(scheduledBodies[0], /^2 recipients need categorization/);
+  });
+
+  it("dismisses stale notification when clearUncategorizedNotification runs mid-schedule", async () => {
+    const scheduleDeferred = createDeferred<void>();
+    let activePosted = false;
+
+    const controller = createNotificationController({
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync() {},
+      async getPermissionsAsync() {
+        return { granted: true, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        return { granted: true };
+      },
+      async dismissNotificationAsync() {
+        activePosted = false;
+      },
+      async scheduleNotificationAsync() {
+        await scheduleDeferred.promise;
+        activePosted = true;
+      },
+    });
+
+    const notifyPromise = controller.notifyUncategorizedRecipients(1, "K M STORES");
+    await new Promise((r) => setTimeout(r, 0));
+
+    // Clear arrives while scheduleNotificationAsync is already in flight.
+    await controller.clearUncategorizedNotification();
+    assert.equal(activePosted, false);
+
+    scheduleDeferred.resolve(undefined);
+    await notifyPromise;
+    assert.equal(activePosted, false);
+  });
+
+  it("does not let an earlier notify dismiss a newer notify that followed a clear", async () => {
+    const firstSchedule = createDeferred<void>();
+    let scheduleCount = 0;
+    let activePosted = false;
+
+    const controller = createNotificationController({
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync() {},
+      async getPermissionsAsync() {
+        return { granted: true, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        return { granted: true };
+      },
+      async dismissNotificationAsync() {
+        activePosted = false;
+      },
+      async scheduleNotificationAsync() {
+        scheduleCount += 1;
+        if (scheduleCount === 1) {
+          await firstSchedule.promise;
+        }
+        activePosted = true;
+      },
+    });
+
+    const notify1 = controller.notifyUncategorizedRecipients(1, "Shop 1");
+    await new Promise((r) => setTimeout(r, 0));
+
+    await controller.clearUncategorizedNotification();
+    const notify2 = controller.notifyUncategorizedRecipients(1, "Shop 2");
+    await notify2;
+    assert.equal(activePosted, true);
+
+    firstSchedule.resolve(undefined);
+    await notify1;
+    assert.equal(activePosted, true);
+  });
+});
+
+describe("categoryIcons catalog", () => {
+  it("covers all default seed icons and resolves fallbacks safely", () => {
+    for (const seed of ALL_DEFAULT_CATEGORIES) {
+      assert.equal(
+        isValidCategoryIconKey(seed.icon),
+        true,
+        `Missing catalog icon for ${seed.name}: ${seed.icon}`
+      );
+      assert.equal(resolveCategoryIconKey(seed.icon), seed.icon);
+    }
+
+    assert.equal(CATEGORY_ICON_OPTIONS.length, 51);
+    assert.equal(CATEGORY_ICON_GROUPS.length, 7);
+    const groupKeys = new Set(CATEGORY_ICON_GROUPS.map((g) => g.key));
+    for (const opt of CATEGORY_ICON_OPTIONS) {
+      assert.equal(groupKeys.has(opt.group), true);
+      assert.ok(opt.keywords.length > 0);
+    }
+    assert.equal(resolveCategoryIconKey("  WIFI "), "wifi");
+    assert.equal(resolveCategoryIconKey("unknown-icon"), DEFAULT_CATEGORY_ICON);
+    assert.equal(resolveCategoryIconKey(""), DEFAULT_CATEGORY_ICON);
+    assert.equal(resolveCategoryIconKey(null), DEFAULT_CATEGORY_ICON);
+    assert.equal(resolveCategoryIconKey(undefined), DEFAULT_CATEGORY_ICON);
+    assert.equal(isValidCategoryIconKey("not-a-key"), false);
+    assert.equal(isValidCategoryIconKey(null), false);
+  });
+
+  it("groups all icons and suggests relevant icons by category name", () => {
+    const grouped = getGroupedCategoryIcons();
+    assert.equal(grouped.length, CATEGORY_ICON_GROUPS.length);
+    const totalGrouped = grouped.reduce((acc, g) => acc + g.icons.length, 0);
+    assert.equal(totalGrouped, CATEGORY_ICON_OPTIONS.length);
+
+    const foodMatches = getSuggestedCategoryIcons("food");
+    assert.equal(foodMatches[0]?.key, "utensils");
+    assert.ok(foodMatches.some((o) => o.key === "pizza"));
+    assert.ok(foodMatches.some((o) => o.key === "coffee"));
+    assert.ok(foodMatches.some((o) => o.key === "shopping-basket"));
+
+    const gameMatches = getSuggestedCategoryIcons("games");
+    assert.equal(gameMatches[0]?.key, "gamepad-2");
+    assert.ok(gameMatches.some((o) => o.key === "dice-5"));
+    assert.ok(gameMatches.some((o) => o.key === "trophy"));
+    assert.ok(gameMatches.some((o) => o.key === "puzzle"));
+
+    assert.equal(getSuggestedCategoryIcons("flights")[0]?.key, "plane");
+    assert.equal(getSuggestedCategoryIcons("invest")[0]?.key, "trending-up");
+    assert.deepEqual(getSuggestedCategoryIcons(""), []);
+    assert.deepEqual(getSuggestedCategoryIcons("a"), []);
+    assert.deepEqual(getSuggestedCategoryIcons("zzzzunknown"), []);
   });
 });
