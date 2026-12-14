@@ -8,10 +8,12 @@ import {
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
 import {
+  computeAccountSummaries,
   computeLast7DaysSpend,
   computeMonthlySummary,
   getAvailableMonths,
   groupTransactionsByMonth,
+  matchesAccountFilter,
 } from "@/features/analytics/summaryService";
 import { createTestDatabase } from "./sqliteTestHelper";
 
@@ -424,6 +426,198 @@ describe("monthly and category spending summaries", () => {
         summary.incomeCategoryBreakdown.map((item) => item.percentage),
         [50, 20, 20, 10]
       );
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("account summaries and filtering", () => {
+  it("matches account filters case-insensitively with whitespace normalization and GPay fallback", () => {
+    assert.equal(matchesAccountFilter("GPay", "GPay"), true);
+    assert.equal(matchesAccountFilter("  gpay ", "GPay"), true);
+    assert.equal(matchesAccountFilter("HDFC   Bank", "hdfc bank"), true);
+    assert.equal(matchesAccountFilter("PhonePe", "GPay"), false);
+    assert.equal(matchesAccountFilter("", "GPay"), true);
+    assert.equal(matchesAccountFilter("   ", "gpay"), true);
+    assert.equal(matchesAccountFilter("", "PhonePe"), false);
+    assert.equal(matchesAccountFilter("GPay", ""), false);
+    assert.equal(matchesAccountFilter("GPay", "   "), false);
+  });
+
+  it("computes owned and historical account summaries across month-scoped and all-time periods", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const decStart = new Date(2026, 11, 1, 0, 0, 0, 0).getTime();
+      const decEnd = new Date(2026, 11, 31, 23, 59, 59, 999).getTime();
+      const novLate = new Date(2026, 10, 30, 23, 59, 59, 999).getTime();
+      const janStart = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
+
+      // Owned GPay: debit 1500, credit 4000 in Dec; also test whitespace/case variant.
+      recordTransaction(db, {
+        amountMinor: 1500,
+        direction: "debit",
+        recipientDisplayName: "Store A",
+        occurredAt: decStart,
+        account: "GPay",
+      });
+      recordTransaction(db, {
+        amountMinor: 4000,
+        direction: "credit",
+        recipientDisplayName: "Friend",
+        occurredAt: decStart + 5000,
+        account: "  gpay ",
+      });
+
+      // Owned Cash: debit 2500 (negative net) in Dec.
+      recordTransaction(db, {
+        amountMinor: 2500,
+        direction: "debit",
+        recipientDisplayName: "Local Mart",
+        occurredAt: decEnd,
+        account: "Cash",
+      });
+
+      // Historical non-owned Paytm in Dec (mixed case) and Nov.
+      // listTransactions returns newest first, so decStart + 20000 ("Paytm") is encountered first.
+      recordTransaction(db, {
+        amountMinor: 1200,
+        direction: "debit",
+        recipientDisplayName: "Tea Stall",
+        occurredAt: decStart + 10000,
+        account: "paytm",
+      });
+      recordTransaction(db, {
+        amountMinor: 3000,
+        direction: "credit",
+        recipientDisplayName: "Refund",
+        occurredAt: decStart + 20000,
+        account: "Paytm",
+      });
+      recordTransaction(db, {
+        amountMinor: 8000,
+        direction: "debit",
+        recipientDisplayName: "Nov Paytm",
+        occurredAt: novLate,
+        account: "Paytm",
+      });
+
+      // Next month boundary -> excluded from Dec 2026, included in All Time.
+      recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Jan PhonePe",
+        occurredAt: janStart,
+        account: "PhonePe",
+      });
+
+      const baseTxs = listTransactions(db);
+      const blankAccountTx: TransactionWithDetails = {
+        ...baseTxs[0],
+        id: 99001,
+        amountMinor: 500,
+        direction: "debit",
+        account: "   ",
+        occurredAt: decStart + 30000,
+      };
+      const invalidTxs: TransactionWithDetails[] = [
+        { ...baseTxs[0], id: 99002, occurredAt: Number.NaN, account: "GPay" },
+        {
+          ...baseTxs[0],
+          id: 99003,
+          occurredAt: Number.POSITIVE_INFINITY,
+          account: "PhonePe",
+        },
+        { ...baseTxs[0], id: 99004, occurredAt: 1e20, account: "Cash" },
+      ];
+      const allTxs = [...baseTxs, blankAccountTx, ...invalidTxs];
+
+      // Owned list includes zero-activity PhonePe, duplicate case entry, and blank entry.
+      const owned = ["GPay", "PhonePe", "Cash", "  gpay ", "   "];
+
+      const decSnapshot = computeAccountSummaries(allTxs, owned, {
+        year: 2026,
+        month: 11,
+      });
+
+      assert.equal(decSnapshot.items.length, 4);
+      assert.deepEqual(
+        decSnapshot.items.map((item) => [item.account, item.isOwned]),
+        [
+          ["GPay", true],
+          ["PhonePe", true],
+          ["Cash", true],
+          ["Paytm", false],
+        ]
+      );
+
+      // GPay: debit = 1500 + 500 (blank fallback) = 2000, credit = 4000, net = +2000.
+      assert.deepEqual(decSnapshot.items[0], {
+        account: "GPay",
+        isOwned: true,
+        totalDebitMinor: 2000,
+        totalCreditMinor: 4000,
+        netMinor: 2000,
+        debitCount: 2,
+        creditCount: 1,
+        transactionCount: 3,
+      });
+      // PhonePe: 0 activity in Dec.
+      assert.deepEqual(decSnapshot.items[1], {
+        account: "PhonePe",
+        isOwned: true,
+        totalDebitMinor: 0,
+        totalCreditMinor: 0,
+        netMinor: 0,
+        debitCount: 0,
+        creditCount: 0,
+        transactionCount: 0,
+      });
+      // Cash: debit 2500, credit 0, net = -2500.
+      assert.deepEqual(decSnapshot.items[2], {
+        account: "Cash",
+        isOwned: true,
+        totalDebitMinor: 2500,
+        totalCreditMinor: 0,
+        netMinor: -2500,
+        debitCount: 1,
+        creditCount: 0,
+        transactionCount: 1,
+      });
+      // Paytm (historical non-owned): merged case-insensitively.
+      assert.deepEqual(decSnapshot.items[3], {
+        account: "Paytm",
+        isOwned: false,
+        totalDebitMinor: 1200,
+        totalCreditMinor: 3000,
+        netMinor: 1800,
+        debitCount: 1,
+        creditCount: 1,
+        transactionCount: 2,
+      });
+
+      assert.equal(decSnapshot.totalDebitMinor, 5700);
+      assert.equal(decSnapshot.totalCreditMinor, 7000);
+      assert.equal(decSnapshot.netMinor, 1300);
+      assert.equal(decSnapshot.transactionCount, 6);
+
+      // All Time (targetMonth = null): includes Nov Paytm and Jan PhonePe, ignores invalid timestamps.
+      const allTimeSnapshot = computeAccountSummaries(allTxs, owned, null);
+      assert.equal(allTimeSnapshot.items.length, 4);
+      assert.equal(allTimeSnapshot.items[1].account, "PhonePe");
+      assert.equal(allTimeSnapshot.items[1].totalDebitMinor, 5000);
+      assert.equal(allTimeSnapshot.items[1].transactionCount, 1);
+
+      assert.equal(allTimeSnapshot.items[3].account, "Paytm");
+      assert.equal(allTimeSnapshot.items[3].totalDebitMinor, 9200);
+      assert.equal(allTimeSnapshot.items[3].totalCreditMinor, 3000);
+      assert.equal(allTimeSnapshot.items[3].netMinor, -6200);
+      assert.equal(allTimeSnapshot.items[3].transactionCount, 3);
+
+      assert.equal(allTimeSnapshot.totalDebitMinor, 18700);
+      assert.equal(allTimeSnapshot.totalCreditMinor, 7000);
+      assert.equal(allTimeSnapshot.netMinor, -11700);
+      assert.equal(allTimeSnapshot.transactionCount, 8);
     } finally {
       close();
     }
