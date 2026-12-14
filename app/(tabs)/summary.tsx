@@ -7,7 +7,12 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import { getFloatingNavBottomPadding } from "@/components/BottomNav";
 
 import {
   CategoryBadge,
@@ -38,6 +43,7 @@ const BREAKDOWN_OPTIONS: readonly SegmentOption<TransactionDirection>[] = [
 
 export default function SummaryScreen() {
   const { colors, isDark, radii, spacing, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const transactions = useTransactionStore((s) => s.transactions);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const refresh = useTransactionStore((s) => s.refresh);
@@ -115,7 +121,10 @@ export default function SummaryScreen() {
           styles.content,
           {
             paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
+            paddingBottom: Math.max(
+              spacing.screenBottom,
+              getFloatingNavBottomPadding(insets.bottom)
+            ),
           },
         ]}
         refreshControl={

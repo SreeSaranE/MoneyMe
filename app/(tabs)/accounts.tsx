@@ -9,7 +9,12 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import { getFloatingNavBottomPadding } from "@/components/BottomNav";
 
 import {
   AccountLogo,
@@ -33,10 +38,10 @@ import {
 
 export default function AccountsScreen() {
   const { colors, radii, spacing, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const transactions = useTransactionStore((s) => s.transactions);
   const accounts = useTransactionStore((s) => s.accounts);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
-  const reopenOnboarding = useTransactionStore((s) => s.reopenOnboarding);
   const refresh = useTransactionStore((s) => s.refresh);
 
   const [clockTick, setClockTick] = useState(() => Date.now());
@@ -117,7 +122,10 @@ export default function AccountsScreen() {
           styles.content,
           {
             paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
+            paddingBottom: Math.max(
+              spacing.screenBottom,
+              getFloatingNavBottomPadding(insets.bottom)
+            ),
           },
         ]}
         refreshControl={
@@ -158,7 +166,7 @@ export default function AccountsScreen() {
               label="Manage Accounts"
               variant="primary"
               size="md"
-              onPress={reopenOnboarding}
+              onPress={() => router.push("/manage-accounts")}
             />
           </SurfaceCard>
         ) : (
@@ -310,7 +318,7 @@ export default function AccountsScreen() {
         )}
 
         <Pressable
-          onPress={reopenOnboarding}
+          onPress={() => router.push("/manage-accounts")}
           accessibilityRole="button"
           accessibilityLabel="Manage Accounts"
           style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}

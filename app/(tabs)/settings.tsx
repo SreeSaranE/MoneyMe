@@ -2,7 +2,12 @@ import { useRef, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import { getFloatingNavBottomPadding } from "@/components/BottomNav";
 
 import {
   ChevronIcon,
@@ -21,6 +26,7 @@ import { FONT_FAMILY, useTheme } from "@/theme";
 
 export default function SettingsScreen() {
   const { colors, spacing, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
   const transactionCount = useTransactionStore((s) => s.transactions.length);
@@ -163,7 +169,10 @@ export default function SettingsScreen() {
           styles.content,
           {
             paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
+            paddingBottom: Math.max(
+              spacing.screenBottom,
+              getFloatingNavBottomPadding(insets.bottom)
+            ),
           },
         ]}
       >
@@ -270,6 +279,32 @@ export default function SettingsScreen() {
 
         <SectionLabel>Profile &amp; Accounts</SectionLabel>
         <Pressable
+          onPress={() => router.push("/manage-accounts")}
+          accessibilityRole="button"
+          style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
+        >
+          <SurfaceCard style={styles.diagCard}>
+            <View style={styles.diagRow}>
+              <View style={styles.diagText}>
+                <Text style={[typography.rowTitle, { color: colors.text }]}>
+                  Manage Accounts
+                </Text>
+                <Text
+                  style={[styles.diagSub, { color: colors.textSecondary }]}
+                >
+                  {accountCount} active · Add or remove payment methods and banks
+                </Text>
+              </View>
+              <ChevronIcon
+                size={14}
+                color={colors.textTertiary}
+                direction="right"
+              />
+            </View>
+          </SurfaceCard>
+        </Pressable>
+
+        <Pressable
           onPress={reopenOnboarding}
           accessibilityRole="button"
           style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
@@ -278,14 +313,12 @@ export default function SettingsScreen() {
             <View style={styles.diagRow}>
               <View style={styles.diagText}>
                 <Text style={[typography.rowTitle, { color: colors.text }]}>
-                  Manage Name &amp; Accounts
+                  Name &amp; Onboarding
                 </Text>
                 <Text
                   style={[styles.diagSub, { color: colors.textSecondary }]}
                 >
-                  {userName ? `${userName} · ` : ""}
-                  {accountCount} {accountCount === 1 ? "account" : "accounts"}{" "}
-                  active · Replay onboarding
+                  {userName ? `${userName} · ` : ""}Replay setup wizard
                 </Text>
               </View>
               <ChevronIcon

@@ -9,7 +9,12 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import { getFloatingNavBottomPadding } from "@/components/BottomNav";
 
 import { SevenDayChart } from "@/components/SevenDayChart";
 import { TransactionRow } from "@/components/TransactionRow";
@@ -40,6 +45,7 @@ import {
 
 export default function DashboardScreen() {
   const { colors, radii, spacing, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const initialized = useTransactionStore((s) => s.initialized);
   const initError = useTransactionStore((s) => s.initError);
   const transactions = useTransactionStore((s) => s.transactions);
@@ -150,7 +156,10 @@ export default function DashboardScreen() {
           styles.content,
           {
             paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
+            paddingBottom: Math.max(
+              spacing.screenBottom,
+              getFloatingNavBottomPadding(insets.bottom)
+            ),
           },
         ]}
         refreshControl={

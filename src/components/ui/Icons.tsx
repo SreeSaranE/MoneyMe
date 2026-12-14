@@ -202,76 +202,29 @@ export function SummaryIcon({
 }
 
 export function SettingsIcon({
-  size = 21,
+  size = 20,
   color,
   strokeWidth = 1.8,
 }: IconProps) {
-  const outer = Math.round(size * 0.68);
-  const inner = Math.round(size * 0.28);
-  const tooth = Math.max(2, strokeWidth);
-  const toothLen = Math.max(2.5, Math.round(size * 0.16));
-
   return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      {[0, 45, 90, 135].map((deg) => (
-        <View
-          key={deg}
-          style={{
-            position: "absolute",
-            width: tooth,
-            height: Math.round(size * 0.94),
-            justifyContent: "space-between",
-            alignItems: "center",
-            transform: [{ rotate: `${deg}deg` }],
-          }}
-        >
-          <View
-            style={{
-              width: tooth,
-              height: toothLen,
-              borderRadius: 1,
-              backgroundColor: color,
-            }}
-          />
-          <View
-            style={{
-              width: tooth,
-              height: toothLen,
-              borderRadius: 1,
-              backgroundColor: color,
-            }}
-          />
-        </View>
-      ))}
-      <View
-        style={{
-          width: outer,
-          height: outer,
-          borderRadius: 999,
-          borderWidth: strokeWidth,
-          borderColor: color,
-          alignItems: "center",
-          justifyContent: "center",
-        }}
-      >
-        <View
-          style={{
-            width: inner,
-            height: inner,
-            borderRadius: 999,
-            borderWidth: strokeWidth,
-            borderColor: color,
-          }}
-        />
-      </View>
-    </View>
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Circle
+        cx="12"
+        cy="12"
+        r="3"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
   );
 }
 
