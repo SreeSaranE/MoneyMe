@@ -9,25 +9,25 @@ import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
 
 export default function FinishScreen() {
   const { colors, radii } = useTheme();
-  const { selectedAccounts } = useOnboarding();
+  const { selectedAccounts, userName } = useOnboarding();
   const completeOnboarding = useTransactionStore((s) => s.completeOnboarding);
   const [saving, setSaving] = useState(false);
 
   const handleStart = () => {
     setSaving(true);
-    const ok = completeOnboarding(selectedAccounts);
+    const ok = completeOnboarding(selectedAccounts, userName);
     if (!ok) {
       setSaving(false);
       Alert.alert(
         "Could not save",
-        "Something went wrong saving your accounts. Please try again."
+        "Something went wrong saving your setup. Please try again."
       );
     }
   };
 
   return (
     <StepShell
-      step={2}
+      step={3}
       title={
         <Text
           style={[styles.title, { color: colors.text }]}
@@ -68,7 +68,7 @@ export default function FinishScreen() {
         </View>
         <Text style={[styles.noticeText, { color: colors.text }]}>
           100% offline — your data never leaves this phone. You can update your
-          accounts anytime in Settings.
+          name and accounts anytime in Settings.
         </Text>
       </View>
     </StepShell>

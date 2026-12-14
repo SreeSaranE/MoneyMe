@@ -4,7 +4,7 @@ import Svg, { Path } from "react-native-svg";
 import { useTheme } from "@/theme";
 
 interface OnboardingIllustrationProps {
-  step: number; // 0 to 2
+  step: number; // 0 to 3
 }
 
 /**
@@ -19,6 +19,8 @@ export function OnboardingIllustration({ step }: OnboardingIllustrationProps) {
   const YB = H * 0.755;
   const YD = H * 0.295;
   const YE = H * 0.375;
+  const YF = H * 0.21;
+  const YG = H * 0.52;
 
   const strokeColor = isDark ? "#3F3F46" : "#D4D4D8";
   const strokeOpacity = 0.9;
@@ -40,10 +42,16 @@ export function OnboardingIllustration({ step }: OnboardingIllustrationProps) {
         ];
 
       case 2:
+        return [
+          `M 0 ${YD} C ${W * 0.25} ${YD - H * 0.02}, ${W * 0.55} ${H * 0.18}, ${W * 0.8} ${YF + H * 0.01} C ${W * 0.9} ${YF}, ${W * 0.96} ${YF}, ${W} ${YF}`,
+          `M 0 ${YE} C ${W * 0.28} ${YE + H * 0.03}, ${W * 0.58} ${H * 0.54}, ${W} ${YG}`,
+        ];
+
+      case 3:
       default:
         return [
-          `M 0 ${YD} C ${W * 0.22} ${YD - H * 0.02}, ${W * 0.52} ${H * 0.18}, ${W * 0.82} 0`,
-          `M 0 ${YE} C ${W * 0.28} ${YE + H * 0.02}, ${W * 0.62} ${H * 0.46}, ${W * 0.78} ${H * 0.65} C ${W * 0.88} ${H * 0.78}, ${W * 0.82} ${H * 0.95}, ${W * 0.64} ${H * 1.0}`,
+          `M 0 ${YF} C ${W * 0.24} ${YF - H * 0.02}, ${W * 0.54} ${H * 0.14}, ${W * 0.82} 0`,
+          `M 0 ${YG} C ${W * 0.28} ${YG + H * 0.02}, ${W * 0.62} ${H * 0.6}, ${W * 0.78} ${H * 0.74} C ${W * 0.88} ${H * 0.84}, ${W * 0.82} ${H * 0.96}, ${W * 0.64} ${H * 1.0}`,
         ];
     }
   };

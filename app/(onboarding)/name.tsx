@@ -1,0 +1,120 @@
+import { useCallback, useRef, useState, type ComponentRef } from "react";
+import { StyleSheet, TextInput, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
+
+import { useOnboarding } from "@/features/onboarding/OnboardingContext";
+import {
+  PrimaryButton,
+  SecondaryButton,
+  StepShell,
+} from "@/features/onboarding/StepShell";
+import {
+  MAX_USER_NAME_LENGTH,
+  sanitizeUserName,
+} from "@/features/onboarding/userName";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
+import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
+
+export default function NameScreen() {
+  const router = useRouter();
+  const { colors, radii } = useTheme();
+  const reduceMotion = useReduceMotion();
+  const { userName, setUserName } = useOnboarding();
+  const [focused, setFocused] = useState(false);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      const timer = setTimeout(
+        () => {
+          inputRef.current?.focus();
+        },
+        reduceMotion ? 60 : 250
+      );
+      return () => clearTimeout(timer);
+    }, [reduceMotion])
+  );
+
+  const cleanedName = sanitizeUserName(userName);
+
+  const handleContinue = () => {
+    if (!cleanedName) {
+      return;
+    }
+    setUserName(cleanedName);
+    router.push("/finish");
+  };
+
+  const handleSkip = () => {
+    setUserName("");
+    router.push("/finish");
+  };
+
+  return (
+    <StepShell
+      step={2}
+      title="What should we call you?"
+      subtitle="We'll use your name to greet you on the home screen. It stays 100% private on this device."
+      footer={
+        <View style={styles.footerContainer}>
+          <SecondaryButton label="Skip for now" onPress={handleSkip} />
+          <PrimaryButton
+            label="Continue"
+            disabled={cleanedName.length === 0}
+            onPress={handleContinue}
+          />
+        </View>
+      }
+    >
+      <View style={styles.inputContainer}>
+        <TextInput
+          ref={inputRef}
+          value={userName}
+          onChangeText={setUserName}
+          placeholder="Enter your name"
+          placeholderTextColor={colors.textTertiary}
+          maxLength={MAX_USER_NAME_LENGTH}
+          autoCapitalize="words"
+          autoCorrect={false}
+          returnKeyType="done"
+          textContentType="name"
+          accessibilityLabel="Your name"
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          onSubmitEditing={() => {
+            if (cleanedName.length > 0) {
+              handleContinue();
+            }
+          }}
+          style={[
+            styles.input,
+            {
+              backgroundColor: colors.surface,
+              borderColor: focused ? colors.text : colors.separator,
+              borderRadius: radii.md,
+              color: colors.text,
+            },
+          ]}
+        />
+      </View>
+    </StepShell>
+  );
+}
+
+const styles = StyleSheet.create({
+  inputContainer: {
+    marginTop: SPACING.xs,
+  },
+  input: {
+    height: 52,
+    borderWidth: 1.5,
+    paddingHorizontal: 16,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 16,
+    textAlignVertical: "center",
+  },
+  footerContainer: {
+    gap: SPACING.xs,
+    width: "100%",
+  },
+});

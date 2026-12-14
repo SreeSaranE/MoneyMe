@@ -70,7 +70,7 @@ export default function AccountsScreen() {
           <PrimaryButton
             label={buttonLabel}
             disabled={count === 0}
-            onPress={() => router.push("/finish")}
+            onPress={() => router.push("/name")}
           />
         </View>
       }

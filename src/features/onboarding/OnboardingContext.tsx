@@ -13,6 +13,7 @@ import {
   sanitizeAccountList,
   toggleAccountSelection,
 } from "./accountsCatalog";
+import { sanitizeUserName } from "./userName";
 
 const PRESET_LABELS_LOWER = new Set(
   ALL_ACCOUNT_PRESETS.map((preset) => preset.label.toLowerCase())
@@ -21,6 +22,8 @@ const PRESET_LABELS_LOWER = new Set(
 interface OnboardingContextValue {
   selectedAccounts: string[];
   customAccounts: string[];
+  userName: string;
+  setUserName: (name: string) => void;
   toggleAccount: (label: string) => void;
   addCustom: (rawInput: string) => { addedLabel: string | null; error: string | null };
 }
@@ -29,13 +32,18 @@ const OnboardingContext = createContext<OnboardingContextValue | null>(null);
 
 export function OnboardingProvider({
   initialAccounts,
+  initialUserName = "",
   children,
 }: {
   initialAccounts: readonly string[];
+  initialUserName?: string;
   children: ReactNode;
 }) {
   const [selectedAccounts, setSelectedAccounts] = useState<string[]>(() =>
     sanitizeAccountList(initialAccounts)
+  );
+  const [userName, setUserName] = useState<string>(() =>
+    sanitizeUserName(initialUserName)
   );
 
   const toggleAccount = useCallback((label: string) => {
@@ -65,10 +73,12 @@ export function OnboardingProvider({
     () => ({
       selectedAccounts,
       customAccounts,
+      userName,
+      setUserName,
       toggleAccount,
       addCustom,
     }),
-    [selectedAccounts, customAccounts, toggleAccount, addCustom]
+    [selectedAccounts, customAccounts, userName, toggleAccount, addCustom]
   );
 
   return (

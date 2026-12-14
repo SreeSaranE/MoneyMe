@@ -14,6 +14,7 @@ export default function OnboardingLayout() {
   const reduceMotion = useReduceMotion();
   const accounts = useTransactionStore((s) => s.accounts);
   const hasSavedAccounts = useTransactionStore((s) => s.hasSavedAccounts);
+  const userName = useTransactionStore((s) => s.userName);
 
   const initialAccounts = useMemo(
     () => (hasSavedAccounts ? accounts : DEFAULT_ONBOARDING_ACCOUNTS),
@@ -21,7 +22,10 @@ export default function OnboardingLayout() {
   );
 
   return (
-    <OnboardingProvider initialAccounts={initialAccounts}>
+    <OnboardingProvider
+      initialAccounts={initialAccounts}
+      initialUserName={userName}
+    >
       <View style={{ flex: 1, backgroundColor: colors.bg }}>
         <Stack
           screenOptions={{

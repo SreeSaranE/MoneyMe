@@ -25,6 +25,7 @@ import {
   computeLast7DaysSpend,
   computeMonthlySummary,
 } from "@/features/analytics/summaryService";
+import { formatHomeGreeting } from "@/features/onboarding/userName";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
 import { formatCompactInr, splitMinorCurrency } from "@/utils/formatters";
@@ -37,6 +38,7 @@ export default function DashboardScreen() {
   const pendingRecipientCount = useTransactionStore(
     (s) => s.pendingRecipientCount
   );
+  const userName = useTransactionStore((s) => s.userName);
   const bootstrap = useTransactionStore((s) => s.bootstrap);
   const refresh = useTransactionStore((s) => s.refresh);
 
@@ -79,6 +81,8 @@ export default function DashboardScreen() {
     [transactions]
   );
 
+  const greeting = useMemo(() => formatHomeGreeting(userName), [userName]);
+
   const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
     router.push({
       pathname: "/transaction-form",
@@ -92,7 +96,8 @@ export default function DashboardScreen() {
       edges={["top"]}
     >
       <TopBar
-        variant="brand"
+        variant={greeting ? "title" : "brand"}
+        title={greeting ?? undefined}
         right={
           pendingRecipientCount > 0 ? (
             <StatusPill

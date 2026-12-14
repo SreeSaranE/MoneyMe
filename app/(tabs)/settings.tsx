@@ -29,6 +29,7 @@ export default function SettingsScreen() {
     (s) => s.learnedRecipients.length
   );
   const accountCount = useTransactionStore((s) => s.accounts.length);
+  const userName = useTransactionStore((s) => s.userName);
   const reopenOnboarding = useTransactionStore((s) => s.reopenOnboarding);
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
@@ -267,7 +268,7 @@ export default function SettingsScreen() {
           ) : null}
         </SurfaceCard>
 
-        <SectionLabel>Accounts</SectionLabel>
+        <SectionLabel>Profile &amp; Accounts</SectionLabel>
         <Pressable
           onPress={reopenOnboarding}
           accessibilityRole="button"
@@ -277,11 +278,12 @@ export default function SettingsScreen() {
             <View style={styles.diagRow}>
               <View style={styles.diagText}>
                 <Text style={[typography.rowTitle, { color: colors.text }]}>
-                  Manage Accounts &amp; Intro
+                  Manage Name &amp; Accounts
                 </Text>
                 <Text
                   style={[styles.diagSub, { color: colors.textSecondary }]}
                 >
+                  {userName ? `${userName} · ` : ""}
                   {accountCount} {accountCount === 1 ? "account" : "accounts"}{" "}
                   active · Replay onboarding
                 </Text>
