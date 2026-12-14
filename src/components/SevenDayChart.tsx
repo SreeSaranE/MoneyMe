@@ -3,20 +3,27 @@ import { StyleSheet, Text, View } from "react-native";
 import { SurfaceCard } from "@/components/ui";
 import type { Last7DaysSummary } from "@/features/analytics/summaryService";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { formatCompactInr } from "@/utils/formatters";
+import { formatCompactInr, formatMaskedCurrency } from "@/utils/formatters";
 
 export interface SevenDayChartProps {
   summary: Last7DaysSummary;
+  hideAmounts?: boolean;
 }
 
-export function SevenDayChart({ summary }: SevenDayChartProps) {
+export function SevenDayChart({
+  summary,
+  hideAmounts = false,
+}: SevenDayChartProps) {
   const { colors } = useTheme();
 
   const peakLabel =
     summary.peakMinor > 0
-      ? `Peak ${formatCompactInr(summary.peakMinor, {
-          compactThresholdRupees: 100000,
-        })}`
+      ? `Peak ${formatMaskedCurrency(
+          formatCompactInr(summary.peakMinor, {
+            compactThresholdRupees: 100000,
+          }),
+          hideAmounts
+        )}`
       : "No spend";
 
   return (

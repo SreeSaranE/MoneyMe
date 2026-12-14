@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import {
+  MASKED_AMOUNT_TEXT,
   formatCompactInr,
+  formatMaskedCurrency,
+  formatMaskedHeroAmount,
   formatMinorCurrency,
   formatShortTransactionDate,
   formatSignedAmount,
@@ -96,5 +99,28 @@ describe("formatters", () => {
         getTimeOfDayGreeting(1e20)
       )
     );
+  });
+
+  it("masks formatted currency and hero amounts when hidden", () => {
+    assert.equal(formatMaskedCurrency("₹1,250.50", false), "₹1,250.50");
+    assert.equal(formatMaskedCurrency("₹1,250.50", true), MASKED_AMOUNT_TEXT);
+    assert.equal(formatMaskedCurrency("+₹8.2K", true), MASKED_AMOUNT_TEXT);
+    assert.equal(
+      formatMaskedCurrency("USD 150.00", true, "USD"),
+      "USD ••••"
+    );
+
+    assert.deepEqual(formatMaskedHeroAmount(428050, false), {
+      wholePart: "₹4,280",
+      decimalPart: ".50",
+    });
+    assert.deepEqual(formatMaskedHeroAmount(428050, true), {
+      wholePart: MASKED_AMOUNT_TEXT,
+      decimalPart: "",
+    });
+    assert.deepEqual(formatMaskedHeroAmount(428050, true, "USD"), {
+      wholePart: "USD ••••",
+      decimalPart: "",
+    });
   });
 });

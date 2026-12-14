@@ -10,7 +10,9 @@ import {
 } from "@/data/db/types";
 import {
   completeOnboarding as persistCompleteOnboarding,
+  getHideAmounts,
   getOnboardingState,
+  saveHideAmounts,
 } from "@/data/repositories/settingsRepository";
 import {
   createCategory,
@@ -98,6 +100,7 @@ export interface TransactionStoreState {
   hasSavedAccounts: boolean;
   accounts: string[];
   userName: string;
+  hideAmounts: boolean;
   transactions: TransactionWithDetails[];
   categories: CategoryRecord[];
   uncategorizedCount: number;
@@ -155,6 +158,8 @@ export interface TransactionStoreState {
     userName?: string
   ) => boolean;
   reopenOnboarding: () => void;
+  setHideAmounts: (hidden: boolean) => void;
+  toggleHideAmounts: () => void;
 }
 
 export interface TransactionStoreDeps {
@@ -205,6 +210,7 @@ function readFullSnapshot(db: SqliteExecutor) {
         ? onboarding.selectedAccounts
         : [...TRANSACTION_ACCOUNTS],
     userName: onboarding.userName,
+    hideAmounts: getHideAmounts(db),
     categories: listCategories(db),
     transactions: listTransactions(db),
     ...readRecipientSlice(db),
@@ -231,6 +237,7 @@ export function createTransactionStoreState(
     hasSavedAccounts: false,
     accounts: [...TRANSACTION_ACCOUNTS],
     userName: "",
+    hideAmounts: false,
     transactions: [],
     categories: [],
     uncategorizedCount: 0,
@@ -899,6 +906,23 @@ export function createTransactionStoreState(
 
     reopenOnboarding() {
       set({ onboardingCompleted: false });
+    },
+
+    setHideAmounts(hidden) {
+      try {
+        const db = deps.getDatabase();
+        const persisted = saveHideAmounts(db, hidden);
+        set({ hideAmounts: persisted });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({
+          toast: nextToast("error", `Could not update privacy setting: ${message}`),
+        });
+      }
+    },
+
+    toggleHideAmounts() {
+      get().setHideAmounts(!get().hideAmounts);
     },
   });
 }

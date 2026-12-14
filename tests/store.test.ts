@@ -3,6 +3,10 @@ import { describe, it } from "node:test";
 import type { ShareIntent } from "expo-share-intent";
 
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
+import {
+  getHideAmounts,
+  saveHideAmounts,
+} from "@/data/repositories/settingsRepository";
 import { exportBackupSnapshot } from "@/features/backup/backupService";
 import { createTransactionStore } from "@/store/transactionStoreCore";
 import { createTestDatabase } from "./sqliteTestHelper";
@@ -623,6 +627,43 @@ describe("useTransactionStore core", () => {
 
       ctx.store.getState().dismissToast();
       assert.equal(ctx.store.getState().toast, null);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("persists hideAmounts in settingsRepository and across store relaunches", () => {
+    const ctx = createTestStore();
+    try {
+      assert.equal(getHideAmounts(ctx.db), false);
+      assert.equal(saveHideAmounts(ctx.db, true), true);
+      assert.equal(getHideAmounts(ctx.db), true);
+      assert.equal(saveHideAmounts(ctx.db, false), false);
+      assert.equal(getHideAmounts(ctx.db), false);
+
+      ctx.store.getState().bootstrap();
+      assert.equal(ctx.store.getState().hideAmounts, false);
+
+      ctx.store.getState().toggleHideAmounts();
+      assert.equal(ctx.store.getState().hideAmounts, true);
+      assert.equal(getHideAmounts(ctx.db), true);
+
+      // Relaunched store sharing the same SQLite database restores hideAmounts=true.
+      const relaunched = createTransactionStore({
+        getDatabase: () => ctx.db,
+        exportBackupToFile: async () => ({
+          fileName: "moneyme-test.json",
+          uri: "file:///tmp/moneyme-test.json",
+        }),
+        notifyUncategorizedRecipients: async () => undefined,
+        clearUncategorizedNotification: async () => undefined,
+      });
+      relaunched.getState().bootstrap();
+      assert.equal(relaunched.getState().hideAmounts, true);
+
+      relaunched.getState().setHideAmounts(false);
+      assert.equal(relaunched.getState().hideAmounts, false);
+      assert.equal(getHideAmounts(ctx.db), false);
     } finally {
       ctx.close();
     }

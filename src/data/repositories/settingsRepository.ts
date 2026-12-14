@@ -9,6 +9,7 @@ import { sanitizeUserName } from "@/features/onboarding/userName";
 const ONBOARDING_COMPLETED_KEY = "onboarding_completed";
 const SELECTED_ACCOUNTS_KEY = "selected_accounts";
 const USER_NAME_KEY = "user_name";
+const HIDE_AMOUNTS_KEY = "hide_amounts";
 
 export interface OnboardingPersistenceState {
   onboardingCompleted: boolean;
@@ -92,4 +93,13 @@ export function completeOnboarding(
       userName: savedUserName,
     };
   });
+}
+
+export function getHideAmounts(db: SqliteExecutor): boolean {
+  return getSetting(db, HIDE_AMOUNTS_KEY) === "1";
+}
+
+export function saveHideAmounts(db: SqliteExecutor, hidden: boolean): boolean {
+  setSetting(db, HIDE_AMOUNTS_KEY, hidden ? "1" : "0");
+  return hidden;
 }
