@@ -6,6 +6,7 @@ import {
   completeOnboarding,
   getOnboardingState,
   saveSelectedAccounts,
+  saveUserName,
 } from "@/data/repositories/settingsRepository";
 import {
   ALL_ACCOUNT_PRESETS,
@@ -16,18 +17,48 @@ import {
   serializeStoredAccounts,
   toggleAccountSelection,
 } from "@/features/onboarding/accountsCatalog";
-import { stepFromPathname } from "@/features/onboarding/steps";
+import {
+  TOTAL_STEPS,
+  stepFromPathname,
+} from "@/features/onboarding/steps";
+import {
+  MAX_USER_NAME_LENGTH,
+  formatHomeGreeting,
+  sanitizeUserName,
+} from "@/features/onboarding/userName";
 import { createTransactionStore } from "@/store/transactionStoreCore";
 import { createTestDatabase } from "./sqliteTestHelper";
 
 describe("onboarding steps", () => {
   it("resolves 0-based step indices from pathnames cleanly", () => {
+    assert.equal(TOTAL_STEPS, 4);
     assert.equal(stepFromPathname("/welcome"), 0);
     assert.equal(stepFromPathname("/(onboarding)/accounts"), 1);
-    assert.equal(stepFromPathname("/finish/"), 2);
+    assert.equal(stepFromPathname("/name"), 2);
+    assert.equal(stepFromPathname("/(onboarding)/name/"), 2);
+    assert.equal(stepFromPathname("/finish/"), 3);
     assert.equal(stepFromPathname("/accounts?edit=1#top"), 1);
     assert.equal(stepFromPathname(""), 0);
     assert.equal(stepFromPathname("/unknown"), 0);
+  });
+});
+
+describe("onboarding user name helpers", () => {
+  it("sanitizes whitespace, length, and empty/nullish values", () => {
+    assert.equal(sanitizeUserName(null), "");
+    assert.equal(sanitizeUserName(undefined), "");
+    assert.equal(sanitizeUserName("   "), "");
+    assert.equal(sanitizeUserName("  Saran   Kumar  "), "Saran Kumar");
+
+    const overMax = "A".repeat(MAX_USER_NAME_LENGTH + 10);
+    assert.equal(sanitizeUserName(overMax).length, MAX_USER_NAME_LENGTH);
+  });
+
+  it("formats the Home top bar greeting or returns null when unset", () => {
+    assert.equal(formatHomeGreeting(""), null);
+    assert.equal(formatHomeGreeting("   "), null);
+    assert.equal(formatHomeGreeting(null), null);
+    assert.equal(formatHomeGreeting("  Saran  "), "Hi! Saran");
   });
 });
 
@@ -102,29 +133,57 @@ describe("onboarding accounts catalog", () => {
 });
 
 describe("onboarding persistence and store lifecycle", () => {
-  it("persists onboarding state in settingsRepository with safe defaults", () => {
+  it("persists onboarding state and userName in settingsRepository with safe defaults", () => {
     const { db, close } = createTestDatabase();
     try {
       assert.deepEqual(getOnboardingState(db), {
         onboardingCompleted: false,
         selectedAccounts: [],
+        userName: "",
       });
 
       const savedFallback = saveSelectedAccounts(db, []);
       assert.deepEqual(savedFallback, [...TRANSACTION_ACCOUNTS]);
 
-      const completed = completeOnboarding(db, ["GPay", "SBI", "Amazon Pay"]);
-      assert.deepEqual(completed, {
+      assert.equal(saveUserName(db, "  Saran   K  "), "Saran K");
+
+      const completedPreservingName = completeOnboarding(db, [
+        "GPay",
+        "SBI",
+        "Amazon Pay",
+      ]);
+      assert.deepEqual(completedPreservingName, {
         onboardingCompleted: true,
         selectedAccounts: ["GPay", "SBI", "Amazon Pay"],
+        userName: "Saran K",
       });
-      assert.deepEqual(getOnboardingState(db), completed);
+      assert.deepEqual(getOnboardingState(db), completedPreservingName);
+
+      const completedWithNewName = completeOnboarding(
+        db,
+        ["GPay", "SBI"],
+        "  Aarav  "
+      );
+      assert.deepEqual(completedWithNewName, {
+        onboardingCompleted: true,
+        selectedAccounts: ["GPay", "SBI"],
+        userName: "Aarav",
+      });
+      assert.deepEqual(getOnboardingState(db), completedWithNewName);
+
+      const clearedName = completeOnboarding(db, ["GPay"], "");
+      assert.deepEqual(clearedName, {
+        onboardingCompleted: true,
+        selectedAccounts: ["GPay"],
+        userName: "",
+      });
+      assert.deepEqual(getOnboardingState(db), clearedName);
     } finally {
       close();
     }
   });
 
-  it("boots onboardingCompleted=false, completes onboarding, and supports in-memory replay", () => {
+  it("boots onboardingCompleted=false, completes onboarding with userName, and supports in-memory replay", () => {
     const { db, close } = createTestDatabase();
     const makeStore = () =>
       createTransactionStore({
@@ -144,27 +203,31 @@ describe("onboarding persistence and store lifecycle", () => {
       store.getState().bootstrap();
       assert.equal(store.getState().onboardingCompleted, false);
       assert.equal(store.getState().hasSavedAccounts, false);
+      assert.equal(store.getState().userName, "");
       assert.deepEqual(store.getState().accounts, [...TRANSACTION_ACCOUNTS]);
 
       const ok = store
         .getState()
-        .completeOnboarding(["GPay", "HDFC Bank", "Slice"]);
+        .completeOnboarding(["GPay", "HDFC Bank", "Slice"], "  Saran  ");
       assert.equal(ok, true);
       assert.equal(store.getState().onboardingCompleted, true);
       assert.equal(store.getState().hasSavedAccounts, true);
+      assert.equal(store.getState().userName, "Saran");
       assert.deepEqual(store.getState().accounts, [
         "GPay",
         "HDFC Bank",
         "Slice",
       ]);
 
-      // Replay flips in-memory gate without wiping SQLite persistence.
+      // Replay flips in-memory gate without wiping SQLite persistence or userName.
       store.getState().reopenOnboarding();
       assert.equal(store.getState().onboardingCompleted, false);
+      assert.equal(store.getState().userName, "Saran");
 
       const relaunchedStore = makeStore();
       relaunchedStore.getState().bootstrap();
       assert.equal(relaunchedStore.getState().onboardingCompleted, true);
+      assert.equal(relaunchedStore.getState().userName, "Saran");
       assert.deepEqual(relaunchedStore.getState().accounts, [
         "GPay",
         "HDFC Bank",

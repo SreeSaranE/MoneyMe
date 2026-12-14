@@ -4,6 +4,7 @@
 export const ONBOARDING_ROUTES = [
   "/welcome",
   "/accounts",
+  "/name",
   "/finish",
 ] as const;
 

@@ -97,6 +97,7 @@ export interface TransactionStoreState {
   onboardingCompleted: boolean | null;
   hasSavedAccounts: boolean;
   accounts: string[];
+  userName: string;
   transactions: TransactionWithDetails[];
   categories: CategoryRecord[];
   uncategorizedCount: number;
@@ -149,7 +150,10 @@ export interface TransactionStoreState {
   dismissToast: () => void;
   clearPendingFallback: () => void;
   clearAllPendingFallbacks: () => void;
-  completeOnboarding: (accounts: readonly string[]) => boolean;
+  completeOnboarding: (
+    accounts: readonly string[],
+    userName?: string
+  ) => boolean;
   reopenOnboarding: () => void;
 }
 
@@ -200,6 +204,7 @@ function readFullSnapshot(db: SqliteExecutor) {
       onboarding.selectedAccounts.length > 0
         ? onboarding.selectedAccounts
         : [...TRANSACTION_ACCOUNTS],
+    userName: onboarding.userName,
     categories: listCategories(db),
     transactions: listTransactions(db),
     ...readRecipientSlice(db),
@@ -225,6 +230,7 @@ export function createTransactionStoreState(
     onboardingCompleted: null,
     hasSavedAccounts: false,
     accounts: [...TRANSACTION_ACCOUNTS],
+    userName: "",
     transactions: [],
     categories: [],
     uncategorizedCount: 0,
@@ -871,19 +877,22 @@ export function createTransactionStoreState(
       });
     },
 
-    completeOnboarding(accounts) {
+    completeOnboarding(accounts, userName) {
       try {
         const db = deps.getDatabase();
-        const persisted = persistCompleteOnboarding(db, accounts);
+        const persisted = persistCompleteOnboarding(db, accounts, userName);
         set({
           onboardingCompleted: true,
           hasSavedAccounts: true,
           accounts: persisted.selectedAccounts,
+          userName: persisted.userName,
         });
         return true;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
-        set({ toast: nextToast("error", `Could not save accounts: ${message}`) });
+        set({
+          toast: nextToast("error", `Could not save onboarding: ${message}`),
+        });
         return false;
       }
     },
