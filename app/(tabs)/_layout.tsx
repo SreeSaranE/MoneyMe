@@ -77,7 +77,7 @@ export default function TabsLayout() {
   return (
     <Tabs screenOptions={screenOptions} tabBar={renderTabBar}>
       <Tabs.Screen name="index" options={{ title: "Dashboard" }} />
-      <Tabs.Screen name="transactions" options={{ title: "Transactions" }} />
+      <Tabs.Screen name="accounts" options={{ title: "Accounts" }} />
       <Tabs.Screen name="summary" options={{ title: "Summary" }} />
       <Tabs.Screen name="settings" options={{ title: "Settings" }} />
     </Tabs>

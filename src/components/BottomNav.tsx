@@ -4,11 +4,11 @@ import { router, type Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  AccountsIcon,
   DashboardIcon,
   PlusIcon,
   SettingsIcon,
   SummaryIcon,
-  TransactionsIcon,
 } from "@/components/ui/Icons";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTheme } from "@/theme";
@@ -17,7 +17,7 @@ type BottomNavProps = Parameters<
   NonNullable<ComponentProps<typeof Tabs>["tabBar"]>
 >[0];
 
-type TabRouteName = "index" | "transactions" | "summary" | "settings";
+type TabRouteName = "index" | "accounts" | "summary" | "settings";
 
 const DOT_TRANSITION_DURATION_MS = 160;
 
@@ -25,8 +25,8 @@ function renderTabIcon(routeName: TabRouteName, color: string) {
   switch (routeName) {
     case "index":
       return <DashboardIcon size={20} color={color} />;
-    case "transactions":
-      return <TransactionsIcon size={20} color={color} />;
+    case "accounts":
+      return <AccountsIcon size={20} color={color} />;
     case "summary":
       return <SummaryIcon size={20} color={color} />;
     case "settings":
@@ -168,9 +168,9 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
         onPress={handleTabPress}
       />
       <NavTabItem
-        routeName="transactions"
-        label="Transactions"
-        active={activeRouteName === "transactions"}
+        routeName="accounts"
+        label="Accounts"
+        active={activeRouteName === "accounts"}
         reduceMotion={reduceMotion}
         onPress={handleTabPress}
       />
