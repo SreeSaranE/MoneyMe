@@ -1,32 +1,109 @@
-import { memo, useCallback, useEffect, useRef, type ComponentProps } from "react";
-import { Animated, Easing, Pressable, StyleSheet, View } from "react-native";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
+import {
+  Animated,
+  BackHandler,
+  Easing,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from "react-native";
 import { router, type Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
+  AccountsIcon,
   DashboardIcon,
+  ExpenseIcon,
+  IncomeIcon,
   PlusIcon,
   SettingsIcon,
   SummaryIcon,
-  TransactionsIcon,
+  TransferIcon,
 } from "@/components/ui/Icons";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
-import { useTheme } from "@/theme";
+import { FONT_FAMILY, useTheme } from "@/theme";
 
 type BottomNavProps = Parameters<
   NonNullable<ComponentProps<typeof Tabs>["tabBar"]>
 >[0];
 
-type TabRouteName = "index" | "transactions" | "summary" | "settings";
+type TabRouteName = "index" | "accounts" | "summary" | "settings";
+type QuickActionKey = "income" | "expense" | "transfer";
 
-const DOT_TRANSITION_DURATION_MS = 160;
+export const FLOATING_NAV_HEIGHT = 60;
+
+export function getFloatingNavBottomPadding(insetBottom: number): number {
+  return Math.max(insetBottom, 12) + FLOATING_NAV_HEIGHT + 28;
+}
+
+const TOTAL_SLOTS = 4;
+
+const TAB_SLOT_INDEX: Record<TabRouteName, number> = {
+  index: 0,
+  accounts: 1,
+  summary: 2,
+  settings: 3,
+};
+
+const RADIAL_ITEM_WIDTH = 78;
+const RADIAL_ITEM_HEIGHT = 74;
+const RADIAL_CIRCLE_SIZE = 52;
+
+const RADIAL_ACTIONS: readonly {
+  key: QuickActionKey;
+  label: string;
+  accessibilityLabel: string;
+  dx: number;
+  dy: number;
+}[] = [
+  {
+    key: "income",
+    label: "Income",
+    accessibilityLabel: "Add Income",
+    dx: 0,
+    dy: -144,
+  },
+  {
+    key: "expense",
+    label: "Expense",
+    accessibilityLabel: "Add Expense",
+    dx: -100,
+    dy: -118,
+  },
+  {
+    key: "transfer",
+    label: "Transfer",
+    accessibilityLabel: "Add Self Transfer",
+    dx: -148,
+    dy: -24,
+  },
+];
+
+function isTabRouteName(name: string | undefined): name is TabRouteName {
+  return (
+    name === "index" ||
+    name === "accounts" ||
+    name === "summary" ||
+    name === "settings"
+  );
+}
 
 function renderTabIcon(routeName: TabRouteName, color: string) {
   switch (routeName) {
     case "index":
       return <DashboardIcon size={20} color={color} />;
-    case "transactions":
-      return <TransactionsIcon size={20} color={color} />;
+    case "accounts":
+      return <AccountsIcon size={20} color={color} />;
     case "summary":
       return <SummaryIcon size={20} color={color} />;
     case "settings":
@@ -48,87 +125,309 @@ const NavTabItem = memo(function NavTabItem({
   onPress: (routeName: TabRouteName) => void;
 }) {
   const { colors, radii } = useTheme();
-  const dotProgress = useRef(new Animated.Value(active ? 1 : 0)).current;
+  const activeProgress = useRef(new Animated.Value(active ? 1 : 0)).current;
+  const pressScale = useRef(new Animated.Value(1)).current;
   const isFirstRenderRef = useRef(true);
 
   useEffect(() => {
     if (isFirstRenderRef.current) {
       isFirstRenderRef.current = false;
-      dotProgress.setValue(active ? 1 : 0);
+      activeProgress.setValue(active ? 1 : 0);
       return;
     }
 
-    dotProgress.stopAnimation();
+    activeProgress.stopAnimation();
 
     if (reduceMotion) {
-      dotProgress.setValue(active ? 1 : 0);
+      activeProgress.setValue(active ? 1 : 0);
       return;
     }
 
-    const anim = Animated.timing(dotProgress, {
+    const anim = Animated.spring(activeProgress, {
       toValue: active ? 1 : 0,
-      duration: DOT_TRANSITION_DURATION_MS,
-      easing: Easing.out(Easing.cubic),
+      damping: 18,
+      stiffness: 260,
+      mass: 0.7,
       useNativeDriver: true,
     });
     anim.start();
     return () => {
       anim.stop();
     };
-  }, [active, reduceMotion, dotProgress]);
+  }, [active, reduceMotion, activeProgress]);
 
   useEffect(() => {
     return () => {
-      dotProgress.stopAnimation();
+      activeProgress.stopAnimation();
+      pressScale.stopAnimation();
     };
-  }, [dotProgress]);
+  }, [activeProgress, pressScale]);
+
+  const animatePress = useCallback(
+    (toValue: number) => {
+      if (reduceMotion) {
+        return;
+      }
+      pressScale.stopAnimation();
+      Animated.spring(pressScale, {
+        toValue,
+        damping: 18,
+        stiffness: 320,
+        mass: 0.6,
+        useNativeDriver: true,
+      }).start();
+    },
+    [pressScale, reduceMotion]
+  );
 
   const iconColor = active ? colors.text : colors.textTertiary;
-  const dotScale = dotProgress.interpolate({
+  const activeScale = activeProgress.interpolate({
     inputRange: [0, 1],
-    outputRange: [0.4, 1],
+    outputRange: [1, 1.08],
+  });
+  const activeLift = activeProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -1],
   });
 
   return (
     <Pressable
       onPress={() => onPress(routeName)}
+      onPressIn={() => animatePress(0.9)}
+      onPressOut={() => animatePress(1)}
       accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
-      style={({ pressed }) => [
-        styles.tab,
-        {
-          borderRadius: radii.md,
-          backgroundColor: pressed ? colors.surface : "transparent",
-        },
-      ]}
+      style={[styles.tab, { borderRadius: radii.pill }]}
     >
-      {renderTabIcon(routeName, iconColor)}
       <Animated.View
-        style={[
-          styles.dot,
-          {
-            backgroundColor: colors.text,
-            borderRadius: radii.pill,
-            opacity: dotProgress,
-            transform: [{ scale: dotScale }],
-          },
-        ]}
-      />
+        style={{
+          transform: [
+            { scale: Animated.multiply(activeScale, pressScale) },
+            { translateY: activeLift },
+          ],
+        }}
+      >
+        {renderTabIcon(routeName, iconColor)}
+      </Animated.View>
     </Pressable>
   );
 });
 
 export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
   const insets = useSafeAreaInsets();
-  const { colors, radii, spacing } = useTheme();
+  const { width: windowWidth } = useWindowDimensions();
+  const { colors, isDark, radii, spacing } = useTheme();
   const reduceMotion = useReduceMotion();
 
+  const [trackWidth, setTrackWidth] = useState(0);
+  const indicatorX = useRef(new Animated.Value(0)).current;
+  const prevTrackWidthRef = useRef(0);
+  const hasPositionedIndicatorRef = useRef(false);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuMounted, setMenuMounted] = useState(false);
+  const menuOpenRef = useRef(false);
+  menuOpenRef.current = menuOpen;
+
+  const menuProgress = useRef(new Animated.Value(0)).current;
+  const itemProgresses = useRef([
+    new Animated.Value(0),
+    new Animated.Value(0),
+    new Animated.Value(0),
+  ]).current;
+
+  const addPressScale = useRef(new Animated.Value(1)).current;
+
   const activeRouteName = state.routes[state.index]?.name;
-  const extraBottom = Math.max(insets.bottom - 10, 0);
+  const activeSlotIndex = isTabRouteName(activeRouteName)
+    ? TAB_SLOT_INDEX[activeRouteName]
+    : -1;
+
+  const slotWidth = trackWidth > 0 ? trackWidth / TOTAL_SLOTS : 0;
+  const indicatorWidth = slotWidth > 0 ? Math.max(slotWidth - 6, 44) : 0;
+
+  useEffect(() => {
+    if (trackWidth <= 0 || activeSlotIndex < 0) {
+      return;
+    }
+
+    const targetX = (activeSlotIndex + 0.5) * slotWidth - indicatorWidth / 2;
+    const isInitialOrResize =
+      !hasPositionedIndicatorRef.current ||
+      prevTrackWidthRef.current !== trackWidth;
+
+    prevTrackWidthRef.current = trackWidth;
+    hasPositionedIndicatorRef.current = true;
+
+    indicatorX.stopAnimation();
+
+    if (isInitialOrResize || reduceMotion) {
+      indicatorX.setValue(targetX);
+      return;
+    }
+
+    const anim = Animated.spring(indicatorX, {
+      toValue: targetX,
+      damping: 20,
+      stiffness: 250,
+      mass: 0.85,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, [
+    activeSlotIndex,
+    indicatorWidth,
+    indicatorX,
+    reduceMotion,
+    slotWidth,
+    trackWidth,
+  ]);
+
+  useEffect(() => {
+    if (menuOpen) {
+      setMenuMounted(true);
+      menuProgress.stopAnimation();
+      for (const v of itemProgresses) {
+        v.stopAnimation();
+      }
+
+      if (reduceMotion) {
+        menuProgress.setValue(1);
+        for (const v of itemProgresses) {
+          v.setValue(1);
+        }
+        return;
+      }
+
+      const anim = Animated.parallel([
+        Animated.timing(menuProgress, {
+          toValue: 1,
+          duration: 210,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.stagger(
+          35,
+          itemProgresses.map((v) =>
+            Animated.spring(v, {
+              toValue: 1,
+              damping: 16,
+              stiffness: 260,
+              mass: 0.75,
+              useNativeDriver: true,
+            })
+          )
+        ),
+      ]);
+      anim.start();
+      return () => {
+        anim.stop();
+      };
+    }
+
+    menuProgress.stopAnimation();
+    for (const v of itemProgresses) {
+      v.stopAnimation();
+    }
+
+    if (reduceMotion) {
+      menuProgress.setValue(0);
+      for (const v of itemProgresses) {
+        v.setValue(0);
+      }
+      setMenuMounted(false);
+      return;
+    }
+
+    if (!menuMounted) {
+      return;
+    }
+
+    const anim = Animated.parallel([
+      Animated.timing(menuProgress, {
+        toValue: 0,
+        duration: 170,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+      }),
+      ...itemProgresses.map((v) =>
+        Animated.timing(v, {
+          toValue: 0,
+          duration: 140,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        })
+      ),
+    ]);
+    anim.start(({ finished }) => {
+      if (finished && !menuOpenRef.current) {
+        setMenuMounted(false);
+      }
+    });
+    return () => {
+      anim.stop();
+    };
+  }, [itemProgresses, menuMounted, menuOpen, menuProgress, reduceMotion]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return;
+    }
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      setMenuOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [menuOpen]);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [activeRouteName]);
+
+  useEffect(() => {
+    return () => {
+      indicatorX.stopAnimation();
+      addPressScale.stopAnimation();
+      menuProgress.stopAnimation();
+      for (const v of itemProgresses) {
+        v.stopAnimation();
+      }
+    };
+  }, [addPressScale, indicatorX, itemProgresses, menuProgress]);
+
+  const handleTrackLayout = useCallback((e: LayoutChangeEvent) => {
+    const nextWidth = e.nativeEvent.layout.width;
+    setTrackWidth((prev) =>
+      Math.abs(prev - nextWidth) < 0.5 ? prev : nextWidth
+    );
+  }, []);
+
+  const animateAddPress = useCallback(
+    (toValue: number) => {
+      if (reduceMotion) {
+        return;
+      }
+      addPressScale.stopAnimation();
+      Animated.spring(addPressScale, {
+        toValue,
+        damping: 18,
+        stiffness: 320,
+        mass: 0.6,
+        useNativeDriver: true,
+      }).start();
+    },
+    [addPressScale, reduceMotion]
+  );
 
   const handleTabPress = useCallback(
     (routeName: TabRouteName) => {
+      if (menuOpenRef.current) {
+        return;
+      }
       const targetRoute = state.routes.find((r) => r.name === routeName);
       if (!targetRoute) {
         return;
@@ -147,105 +446,380 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
     [state.routes, emitter, activeRouteName, navigateToTab]
   );
 
-  return (
-    <View
-      style={[
-        styles.container,
-        {
-          backgroundColor: colors.navGlass,
-          borderTopColor: colors.separator,
-          paddingHorizontal: spacing.screenX,
-          paddingBottom: Math.max(insets.bottom, 10),
-          minHeight: 66 + extraBottom,
-        },
-      ]}
-    >
-      <NavTabItem
-        routeName="index"
-        label="Dashboard"
-        active={activeRouteName === "index"}
-        reduceMotion={reduceMotion}
-        onPress={handleTabPress}
-      />
-      <NavTabItem
-        routeName="transactions"
-        label="Transactions"
-        active={activeRouteName === "transactions"}
-        reduceMotion={reduceMotion}
-        onPress={handleTabPress}
-      />
+  const handleSelectAction = useCallback((key: QuickActionKey) => {
+    setMenuOpen(false);
+    if (key === "income") {
+      router.push({
+        pathname: "/transaction-form",
+        params: { direction: "credit" },
+      });
+      return;
+    }
+    if (key === "expense") {
+      router.push({
+        pathname: "/transaction-form",
+        params: { direction: "debit" },
+      });
+      return;
+    }
+    router.push("/self-transfer");
+  }, []);
 
-      <View style={styles.addSlot}>
-        <Pressable
-          onPress={() => router.navigate("/transaction-form")}
-          accessibilityRole="button"
-          accessibilityLabel="Add Transaction"
-          style={({ pressed }) => [
-            styles.addButton,
-            styles.addButtonShadow,
+  const rowWidth = Math.min(windowWidth - spacing.screenX * 2, 420);
+  const bottomBarPadding = Math.max(insets.bottom, 12) + 4;
+  const fabCenterRight =
+    (windowWidth - rowWidth) / 2 + FLOATING_NAV_HEIGHT / 2;
+  const fabCenterBottom = bottomBarPadding + FLOATING_NAV_HEIGHT / 2;
+
+  const pillOpacity = menuProgress.interpolate({
+    inputRange: [0, 0.7, 1],
+    outputRange: [1, 0, 0],
+  });
+  const pillTranslateY = menuProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 26],
+  });
+  const pillScale = menuProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 0.95],
+  });
+  const fabRotate = menuProgress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "45deg"],
+  });
+
+  const renderQuickActionIcon = (key: QuickActionKey) => {
+    switch (key) {
+      case "income":
+        return <IncomeIcon size={21} color={colors.success} />;
+      case "expense":
+        return <ExpenseIcon size={21} color={colors.danger} />;
+      case "transfer":
+        return <TransferIcon size={21} color={colors.accent} />;
+    }
+  };
+
+  return (
+    <View pointerEvents="box-none" style={styles.fullOverlay}>
+      {menuMounted ? (
+        <Animated.View
+          pointerEvents={menuOpen ? "auto" : "none"}
+          style={[
+            StyleSheet.absoluteFill,
             {
-              backgroundColor: colors.text,
-              borderRadius: radii.pill,
-              opacity: pressed ? 0.85 : 1,
+              backgroundColor: colors.backdrop,
+              opacity: menuProgress,
             },
           ]}
         >
-          <PlusIcon size={19} color={colors.bg} />
-        </Pressable>
-      </View>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setMenuOpen(false)}
+            accessibilityRole="button"
+            accessibilityLabel="Close quick actions"
+          />
+        </Animated.View>
+      ) : null}
 
-      <NavTabItem
-        routeName="summary"
-        label="Summary"
-        active={activeRouteName === "summary"}
-        reduceMotion={reduceMotion}
-        onPress={handleTabPress}
-      />
-      <NavTabItem
-        routeName="settings"
-        label="Settings"
-        active={activeRouteName === "settings"}
-        reduceMotion={reduceMotion}
-        onPress={handleTabPress}
-      />
+      {menuMounted
+        ? RADIAL_ACTIONS.map((action, idx) => {
+            const p = itemProgresses[idx];
+            const translateX = p.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, action.dx],
+            });
+            const translateY = p.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, action.dy],
+            });
+            const scale = p.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0.45, 1],
+            });
+            const opacity = p.interpolate({
+              inputRange: [0, 0.35, 1],
+              outputRange: [0, 1, 1],
+            });
+
+            return (
+              <Animated.View
+                key={action.key}
+                pointerEvents={menuOpen ? "box-none" : "none"}
+                style={[
+                  styles.radialItem,
+                  {
+                    right: fabCenterRight - RADIAL_ITEM_WIDTH / 2,
+                    bottom: fabCenterBottom - 48,
+                    opacity,
+                    transform: [{ translateX }, { translateY }, { scale }],
+                  },
+                ]}
+              >
+                <Pressable
+                  onPress={() => handleSelectAction(action.key)}
+                  accessibilityRole="button"
+                  accessibilityLabel={action.accessibilityLabel}
+                  style={({ pressed }) => [
+                    styles.radialPressable,
+                    { opacity: pressed ? 0.78 : 1 },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.radialCircle,
+                      isDark ? styles.pillShadowDark : styles.pillShadowLight,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: isDark
+                          ? colors.borderStrong
+                          : colors.separator,
+                        borderRadius: radii.pill,
+                      },
+                    ]}
+                  >
+                    {renderQuickActionIcon(action.key)}
+                  </View>
+                  <View
+                    style={[
+                      styles.radialLabelPill,
+                      {
+                        backgroundColor: colors.card,
+                        borderColor: isDark
+                          ? colors.borderStrong
+                          : colors.separator,
+                        borderRadius: radii.pill,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.radialLabel, { color: colors.text }]}
+                      numberOfLines={1}
+                    >
+                      {action.label}
+                    </Text>
+                  </View>
+                </Pressable>
+              </Animated.View>
+            );
+          })
+        : null}
+
+      <View
+        pointerEvents="box-none"
+        style={[
+          styles.bottomBarAnchor,
+          {
+            paddingHorizontal: spacing.screenX,
+            paddingBottom: bottomBarPadding,
+          },
+        ]}
+      >
+        <View pointerEvents="box-none" style={styles.row}>
+          <Animated.View
+            pointerEvents={menuOpen ? "none" : "auto"}
+            style={[
+              styles.pillAnimatedWrap,
+              {
+                opacity: pillOpacity,
+                transform: [
+                  { translateY: pillTranslateY },
+                  { scale: pillScale },
+                ],
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.pill,
+                isDark ? styles.pillShadowDark : styles.pillShadowLight,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: isDark ? colors.borderStrong : colors.separator,
+                  borderRadius: radii.pill,
+                },
+              ]}
+            >
+              <View style={styles.track} onLayout={handleTrackLayout}>
+                {trackWidth > 0 && activeSlotIndex >= 0 ? (
+                  <Animated.View
+                    pointerEvents="none"
+                    style={[
+                      styles.activePill,
+                      {
+                        width: indicatorWidth,
+                        borderRadius: radii.pill,
+                        backgroundColor: isDark
+                          ? "rgba(255, 255, 255, 0.11)"
+                          : colors.surface,
+                        transform: [{ translateX: indicatorX }],
+                      },
+                    ]}
+                  />
+                ) : null}
+
+                <NavTabItem
+                  routeName="index"
+                  label="Dashboard"
+                  active={activeRouteName === "index"}
+                  reduceMotion={reduceMotion}
+                  onPress={handleTabPress}
+                />
+                <NavTabItem
+                  routeName="accounts"
+                  label="Accounts"
+                  active={activeRouteName === "accounts"}
+                  reduceMotion={reduceMotion}
+                  onPress={handleTabPress}
+                />
+                <NavTabItem
+                  routeName="summary"
+                  label="Summary"
+                  active={activeRouteName === "summary"}
+                  reduceMotion={reduceMotion}
+                  onPress={handleTabPress}
+                />
+                <NavTabItem
+                  routeName="settings"
+                  label="Settings"
+                  active={activeRouteName === "settings"}
+                  reduceMotion={reduceMotion}
+                  onPress={handleTabPress}
+                />
+              </View>
+            </View>
+          </Animated.View>
+
+          <Pressable
+            onPress={() => setMenuOpen((prev) => !prev)}
+            onPressIn={() => animateAddPress(0.9)}
+            onPressOut={() => animateAddPress(1)}
+            accessibilityRole="button"
+            accessibilityLabel={
+              menuOpen ? "Close quick actions" : "Add Transaction"
+            }
+            accessibilityState={{ expanded: menuOpen }}
+          >
+            <Animated.View
+              style={[
+                styles.fabButton,
+                isDark ? styles.pillShadowDark : styles.pillShadowLight,
+                {
+                  backgroundColor: colors.text,
+                  borderRadius: radii.pill,
+                  transform: [{ scale: addPressScale }],
+                },
+              ]}
+            >
+              <Animated.View style={{ transform: [{ rotate: fabRotate }] }}>
+                <PlusIcon size={22} color={colors.bg} strokeWidth={2.2} />
+              </Animated.View>
+            </Animated.View>
+          </Pressable>
+        </View>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: 6,
+  fullOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    zIndex: 40,
+  },
+  bottomBarAnchor: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    alignItems: "center",
+  },
+  row: {
+    width: "100%",
+    maxWidth: 420,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  pillAnimatedWrap: {
+    flex: 1,
+  },
+  pill: {
+    width: "100%",
+    height: FLOATING_NAV_HEIGHT,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    paddingHorizontal: 6,
     flexDirection: "row",
     alignItems: "center",
   },
+  pillShadowLight: {
+    shadowColor: "#111113",
+    shadowOpacity: 0.1,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 8,
+  },
+  pillShadowDark: {
+    shadowColor: "#000000",
+    shadowOpacity: 0.42,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 10,
+  },
+  track: {
+    flex: 1,
+    height: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  activePill: {
+    position: "absolute",
+    left: 0,
+    height: 46,
+    borderCurve: "continuous",
+  },
   tab: {
     flex: 1,
-    height: 44,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 4,
-  },
-  dot: {
-    width: 4,
-    height: 4,
-  },
-  addSlot: {
-    flex: 1,
+    height: 48,
     alignItems: "center",
     justifyContent: "center",
   },
-  addButton: {
-    width: 42,
-    height: 42,
+  fabButton: {
+    width: FLOATING_NAV_HEIGHT,
+    height: FLOATING_NAV_HEIGHT,
     alignItems: "center",
     justifyContent: "center",
   },
-  addButtonShadow: {
-    shadowColor: "#111113",
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 4,
+  radialItem: {
+    position: "absolute",
+    width: RADIAL_ITEM_WIDTH,
+    height: RADIAL_ITEM_HEIGHT,
+    alignItems: "center",
+  },
+  radialPressable: {
+    alignItems: "center",
+    gap: 5,
+  },
+  radialCircle: {
+    width: RADIAL_CIRCLE_SIZE,
+    height: RADIAL_CIRCLE_SIZE,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  radialLabelPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  radialLabel: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11,
+    lineHeight: 14,
   },
 });

@@ -10,12 +10,16 @@ import {
   normalizeProducts,
   serializeProducts,
 } from "@/data/repositories/transactionRepository";
+import { normalizeAccountLabel } from "@/features/onboarding/accountsCatalog";
 import {
   cleanRecipientDisplayName,
   isValidTimestampMs,
   normalizeRecipientName,
 } from "@/features/parser/normalizer";
-import type { TransactionDirection } from "@/features/parser/types";
+import type {
+  CashflowDirection,
+  TransactionDirection,
+} from "@/features/parser/types";
 
 export const BACKUP_SCHEMA_VERSION = 1 as const;
 
@@ -24,7 +28,7 @@ const ICON_NAME_REGEX = /^[a-z0-9_-]{1,40}$/i;
 
 export interface BackupCategoryEntry {
   name: string;
-  direction?: TransactionDirection;
+  direction?: CashflowDirection;
   color: string | null;
   icon: string | null;
   isDefault: boolean;
@@ -51,6 +55,7 @@ export interface BackupTransactionEntry {
   rawShareTitle: string | null;
   source: TransactionSource;
   account?: string;
+  toAccount?: string | null;
   description?: string | null;
   products?: TransactionProduct[];
   createdAt: number;
@@ -135,6 +140,7 @@ export function exportBackupSnapshot(
       rawShareTitle: tx.rawShareTitle,
       source: tx.source,
       account: tx.account,
+      toAccount: tx.toAccount,
       description: tx.description,
       products: tx.products,
       createdAt: tx.createdAt,
@@ -216,7 +222,7 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     if (!isObject(item) || typeof item.name !== "string" || !item.name.trim()) {
       throw new Error(`Invalid category entry at index ${i}.`);
     }
-    let direction: TransactionDirection = "debit";
+    let direction: CashflowDirection = "debit";
     if (item.direction !== undefined && item.direction !== null) {
       if (item.direction !== "debit" && item.direction !== "credit") {
         throw new Error(`Invalid category direction at index ${i}.`);
@@ -300,32 +306,71 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
       ) {
         throw new Error(`Invalid transaction amountMinor at index ${i}.`);
       }
-      if (item.direction !== "debit" && item.direction !== "credit") {
+      if (
+        item.direction !== "debit" &&
+        item.direction !== "credit" &&
+        item.direction !== "transfer"
+      ) {
         throw new Error(`Invalid transaction direction at index ${i}.`);
       }
-      if (
-        typeof item.recipientDisplayName !== "string" ||
-        !item.recipientDisplayName.trim()
-      ) {
-        throw new Error(`Invalid transaction recipient at index ${i}.`);
+
+      const account =
+        typeof item.account === "string" && normalizeAccountLabel(item.account)
+          ? normalizeAccountLabel(item.account)
+          : "GPay";
+
+      let toAccount: string | null = null;
+      let recipientDisplayName: string;
+      let recipientNormalizedName: string;
+      let categoryName: string | null;
+
+      if (item.direction === "transfer") {
+        const rawTo =
+          typeof item.toAccount === "string"
+            ? normalizeAccountLabel(item.toAccount)
+            : "";
+        if (!rawTo) {
+          throw new Error(`Invalid transfer toAccount at index ${i}.`);
+        }
+        if (rawTo.toLowerCase() === account.toLowerCase()) {
+          throw new Error(
+            `Transfer source and destination accounts must be different at index ${i}.`
+          );
+        }
+        toAccount = rawTo;
+        recipientDisplayName = `${account} → ${toAccount}`;
+        recipientNormalizedName = "";
+        categoryName = null;
+      } else {
+        if (
+          typeof item.recipientDisplayName !== "string" ||
+          !item.recipientDisplayName.trim()
+        ) {
+          throw new Error(`Invalid transaction recipient at index ${i}.`);
+        }
+        const cleanedDisplay = cleanRecipientDisplayName(
+          item.recipientDisplayName
+        );
+        if (!cleanedDisplay) {
+          throw new Error(`Invalid transaction recipient at index ${i}.`);
+        }
+        const rawRecipientNormalized =
+          typeof item.recipientNormalizedName === "string" &&
+          item.recipientNormalizedName.trim()
+            ? item.recipientNormalizedName
+            : cleanedDisplay;
+        const normalized = normalizeRecipientName(rawRecipientNormalized);
+        if (!normalized) {
+          throw new Error(`Invalid transaction recipient at index ${i}.`);
+        }
+        recipientDisplayName = cleanedDisplay;
+        recipientNormalizedName = normalized;
+        categoryName =
+          typeof item.categoryName === "string" && item.categoryName.trim()
+            ? item.categoryName.trim()
+            : null;
       }
-      const recipientDisplayName = cleanRecipientDisplayName(
-        item.recipientDisplayName
-      );
-      if (!recipientDisplayName) {
-        throw new Error(`Invalid transaction recipient at index ${i}.`);
-      }
-      const rawRecipientNormalized =
-        typeof item.recipientNormalizedName === "string" &&
-        item.recipientNormalizedName.trim()
-          ? item.recipientNormalizedName
-          : recipientDisplayName;
-      const recipientNormalizedName = normalizeRecipientName(
-        rawRecipientNormalized
-      );
-      if (!recipientNormalizedName) {
-        throw new Error(`Invalid transaction recipient at index ${i}.`);
-      }
+
       if (!isValidTimestampMs(item.occurredAt)) {
         throw new Error(`Invalid transaction occurredAt at index ${i}.`);
       }
@@ -343,10 +388,14 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
       }
 
       const source: TransactionSource =
-        item.source === "manual" ? "manual" : "gpay_share";
+        item.direction === "transfer"
+          ? "manual"
+          : item.source === "manual"
+            ? "manual"
+            : "gpay_share";
 
       const rawProducts: TransactionProduct[] = [];
-      if (Array.isArray(item.products)) {
+      if (item.direction !== "transfer" && Array.isArray(item.products)) {
         for (const p of item.products) {
           if (isObject(p)) {
             rawProducts.push({
@@ -367,19 +416,18 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
         direction: item.direction,
         recipientNormalizedName,
         recipientDisplayName,
-        categoryName:
-          typeof item.categoryName === "string" && item.categoryName.trim()
-            ? item.categoryName.trim()
-            : null,
+        categoryName,
         occurredAt: item.occurredAt,
         fingerprint: item.fingerprint.trim(),
         rawShareTitle:
-          typeof item.rawShareTitle === "string" ? item.rawShareTitle : null,
+          item.direction === "transfer"
+            ? null
+            : typeof item.rawShareTitle === "string"
+              ? item.rawShareTitle
+              : null,
         source,
-        account:
-          typeof item.account === "string" && item.account.trim()
-            ? item.account.trim()
-            : "GPay",
+        account,
+        toAccount,
         description:
           typeof item.description === "string" && item.description.trim()
             ? item.description.trim()
@@ -438,7 +486,7 @@ export function restoreBackupSnapshot(
 
     const ensureCategory = (
       name: string,
-      direction: TransactionDirection = "debit",
+      direction: CashflowDirection = "debit",
       meta?: {
         color?: string | null;
         icon?: string | null;
@@ -625,6 +673,40 @@ export function restoreBackupSnapshot(
         continue;
       }
 
+      if (tx.direction === "transfer") {
+        db.runSync(
+          `INSERT INTO transactions (
+             amount_minor,
+             currency,
+             direction,
+             recipient_id,
+             category_id,
+             occurred_at,
+             fingerprint,
+             raw_share_title,
+             source,
+             account,
+             to_account,
+             description,
+             products,
+             created_at
+           ) VALUES (?, ?, 'transfer', NULL, NULL, ?, ?, NULL, 'manual', ?, ?, ?, NULL, ?)`,
+          [
+            tx.amountMinor,
+            tx.currency,
+            tx.occurredAt,
+            tx.fingerprint,
+            tx.account ?? "GPay",
+            tx.toAccount ?? null,
+            tx.description ?? null,
+            tx.createdAt,
+          ]
+        );
+        existingFingerprints.add(tx.fingerprint);
+        transactionsImported += 1;
+        continue;
+      }
+
       let recipient = recipientsByNormalized.get(tx.recipientNormalizedName);
       if (recipient) {
         if (tx.occurredAt > recipient.lastSeenAt) {
@@ -674,10 +756,11 @@ export function restoreBackupSnapshot(
            raw_share_title,
            source,
            account,
+           to_account,
            description,
            products,
            created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
         [
           tx.amountMinor,
           tx.currency,

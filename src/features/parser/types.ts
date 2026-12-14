@@ -1,10 +1,11 @@
-export type TransactionDirection = "debit" | "credit";
+export type CashflowDirection = "debit" | "credit";
+export type TransactionDirection = CashflowDirection | "transfer";
 
 export interface ParsedTransaction {
   occurredAt: number;
   amountMinor: number;
   currency: string;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   recipientDisplayName: string;
   recipientNormalizedName: string;
   fingerprint: string;

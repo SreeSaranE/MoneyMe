@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AppState,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -8,11 +9,19 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import { getFloatingNavBottomPadding } from "@/components/BottomNav";
 
 import { SevenDayChart } from "@/components/SevenDayChart";
 import { TransactionRow } from "@/components/TransactionRow";
 import {
+  ChevronIcon,
+  EyeIcon,
+  EyeOffIcon,
   MetricChip,
   PillButton,
   SectionLabel,
@@ -28,10 +37,15 @@ import {
 import { formatHomeGreeting } from "@/features/onboarding/userName";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
-import { formatCompactInr, splitMinorCurrency } from "@/utils/formatters";
+import {
+  formatCompactInr,
+  formatMaskedCurrency,
+  formatMaskedHeroAmount,
+} from "@/utils/formatters";
 
 export default function DashboardScreen() {
-  const { colors, spacing, typography } = useTheme();
+  const { colors, radii, spacing, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const initialized = useTransactionStore((s) => s.initialized);
   const initError = useTransactionStore((s) => s.initError);
   const transactions = useTransactionStore((s) => s.transactions);
@@ -39,6 +53,8 @@ export default function DashboardScreen() {
     (s) => s.pendingRecipientCount
   );
   const userName = useTransactionStore((s) => s.userName);
+  const hideAmounts = useTransactionStore((s) => s.hideAmounts);
+  const toggleHideAmounts = useTransactionStore((s) => s.toggleHideAmounts);
   const bootstrap = useTransactionStore((s) => s.bootstrap);
   const refresh = useTransactionStore((s) => s.refresh);
 
@@ -72,8 +88,8 @@ export default function DashboardScreen() {
   );
 
   const spentParts = useMemo(
-    () => splitMinorCurrency(monthSummary.totalDebitMinor),
-    [monthSummary.totalDebitMinor]
+    () => formatMaskedHeroAmount(monthSummary.totalDebitMinor, hideAmounts),
+    [monthSummary.totalDebitMinor, hideAmounts]
   );
 
   const recentTransactions = useMemo(
@@ -85,7 +101,8 @@ export default function DashboardScreen() {
 
   const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
     router.push({
-      pathname: "/transaction-form",
+      pathname:
+        tx.direction === "transfer" ? "/self-transfer" : "/transaction-form",
       params: { id: String(tx.id) },
     });
   }, []);
@@ -99,18 +116,39 @@ export default function DashboardScreen() {
         variant={greeting ? "title" : "brand"}
         title={greeting ?? undefined}
         right={
-          pendingRecipientCount > 0 ? (
-            <StatusPill
-              label={`${pendingRecipientCount} needs category`}
-              tone="warning"
-              onPress={() =>
-                router.push({
-                  pathname: "/categories",
-                  params: { tab: "rules" },
-                })
-              }
-            />
-          ) : null
+          <>
+            {pendingRecipientCount > 0 ? (
+              <StatusPill
+                label={`${pendingRecipientCount} needs category`}
+                tone="warning"
+                onPress={() =>
+                  router.push({
+                    pathname: "/categories",
+                    params: { tab: "rules" },
+                  })
+                }
+              />
+            ) : null}
+            <Pressable
+              onPress={toggleHideAmounts}
+              accessibilityRole="button"
+              accessibilityLabel={hideAmounts ? "Show amounts" : "Hide amounts"}
+              accessibilityState={{ selected: hideAmounts }}
+              style={({ pressed }) => [
+                styles.iconBtn,
+                {
+                  borderRadius: radii.sm,
+                  backgroundColor: pressed ? colors.surface : "transparent",
+                },
+              ]}
+            >
+              {hideAmounts ? (
+                <EyeOffIcon size={20} color={colors.textSecondary} />
+              ) : (
+                <EyeIcon size={20} color={colors.text} />
+              )}
+            </Pressable>
+          </>
         }
       />
 
@@ -119,7 +157,10 @@ export default function DashboardScreen() {
           styles.content,
           {
             paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
+            paddingBottom: Math.max(
+              spacing.screenBottom,
+              getFloatingNavBottomPadding(insets.bottom)
+            ),
           },
         ]}
         refreshControl={
@@ -203,31 +244,67 @@ export default function DashboardScreen() {
             <View style={styles.chipsRow}>
               <MetricChip
                 dotTone="success"
-                value={formatCompactInr(monthSummary.totalCreditMinor, {
-                  compactThresholdRupees: 100000,
-                })}
+                value={formatMaskedCurrency(
+                  formatCompactInr(monthSummary.totalCreditMinor, {
+                    compactThresholdRupees: 100000,
+                  }),
+                  hideAmounts
+                )}
                 label="received"
               />
               <MetricChip
                 labelFirst
                 label="Net Flow"
-                value={formatCompactInr(monthSummary.netMinor, {
-                  signed: true,
-                  compactThresholdRupees: 1000,
-                })}
+                value={formatMaskedCurrency(
+                  formatCompactInr(monthSummary.netMinor, {
+                    signed: true,
+                    compactThresholdRupees: 1000,
+                  }),
+                  hideAmounts
+                )}
                 valueColor={
-                  monthSummary.netMinor > 0
-                    ? colors.success
-                    : monthSummary.netMinor < 0
-                      ? colors.danger
-                      : colors.textSecondary
+                  hideAmounts
+                    ? colors.textSecondary
+                    : monthSummary.netMinor > 0
+                      ? colors.success
+                      : monthSummary.netMinor < 0
+                        ? colors.danger
+                        : colors.textSecondary
                 }
               />
             </View>
 
-            <SevenDayChart summary={last7Days} />
+            <SevenDayChart summary={last7Days} hideAmounts={hideAmounts} />
 
-            <SectionLabel>Recent Activity</SectionLabel>
+            <View style={styles.sectionHeader}>
+              <SectionLabel style={styles.transactionLabel}>
+                Transaction
+              </SectionLabel>
+              <Pressable
+                onPress={() => router.push("/transactions")}
+                accessibilityRole="button"
+                accessibilityLabel="Show all transactions"
+                hitSlop={8}
+                style={({ pressed }) => [
+                  styles.showAllBtn,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
+              >
+                <Text
+                  style={[
+                    typography.bentoTitle,
+                    { color: colors.textSecondary },
+                  ]}
+                >
+                  Show All
+                </Text>
+                <ChevronIcon
+                  size={12}
+                  color={colors.textSecondary}
+                  direction="right"
+                />
+              </Pressable>
+            </View>
 
             {recentTransactions.length === 0 ? (
               <SurfaceCard style={styles.emptyCard}>
@@ -277,6 +354,13 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
+  iconBtn: {
+    width: 44,
+    height: 44,
+    marginRight: -6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   content: {
     paddingTop: 4,
   },
@@ -299,5 +383,23 @@ const styles = StyleSheet.create({
   emptyBody: {
     textAlign: "center",
     marginBottom: 6,
+  },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 18,
+    marginBottom: 8,
+  },
+  transactionLabel: {
+    marginTop: 0,
+    marginBottom: 0,
+  },
+  showAllBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingVertical: 2,
+    paddingHorizontal: 4,
   },
 });

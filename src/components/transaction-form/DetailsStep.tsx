@@ -19,7 +19,7 @@ import {
   PlusIcon,
 } from "@/components/ui";
 import type { CategoryRecord } from "@/data/db/types";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatTransactionDate } from "@/utils/formatters";
@@ -132,7 +132,7 @@ interface DetailsStepProps {
   fallback: PendingShareFallback | null;
   fallbackQueueCount?: number;
   isEditMode: boolean;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   amountMinor: number;
   currency: string;
   account: string;
@@ -172,7 +172,6 @@ interface DetailsStepProps {
   onFocusProductAmount: (id: number) => void;
   onSave: () => void;
   onDelete: () => void;
-  onPromptCancel: () => void;
 }
 
 export const DetailsStep = memo(function DetailsStep({
@@ -215,7 +214,6 @@ export const DetailsStep = memo(function DetailsStep({
   onFocusProductAmount,
   onSave,
   onDelete,
-  onPromptCancel,
 }: DetailsStepProps) {
   const { colors, radii, spacing } = useTheme();
   const isCredit = direction === "credit";
@@ -758,16 +756,7 @@ export const DetailsStep = memo(function DetailsStep({
             onPress={onDelete}
             style={styles.deleteBtn}
           />
-        ) : (
-          <PillButton
-            label="Cancel Transaction"
-            variant="dangerText"
-            size="md"
-            fullWidth
-            onPress={onPromptCancel}
-            style={styles.deleteBtn}
-          />
-        )}
+        ) : null}
       </View>
     </ScrollView>
   );

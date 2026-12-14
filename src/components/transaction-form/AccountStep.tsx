@@ -2,7 +2,7 @@ import { memo } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { AccountLogo, PillButton, SectionLabel } from "@/components/ui";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
 import {
@@ -15,7 +15,7 @@ interface AccountStepProps {
   step: "from" | "to";
   fallback: PendingShareFallback | null;
   fallbackQueueCount?: number;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   amountMinor: number;
   currency: string;
   account: string;

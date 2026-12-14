@@ -5,7 +5,7 @@ import {
   isValidTimestampMs,
   normalizeRecipientName,
 } from "@/features/parser/normalizer";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 
 interface RecipientRow {
   id: number;
@@ -17,13 +17,13 @@ interface RecipientRow {
 }
 
 export interface UncategorizedRecipientSummary extends RecipientRecord {
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   transactionCount: number;
   totalAmountMinor: number;
 }
 
 export interface LearnedRecipientSummary extends RecipientRecord {
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   learnedCategoryId: number;
   categoryName: string;
   categoryColor: string | null;
@@ -48,13 +48,13 @@ export interface RecipientStatsSnapshot {
 }
 
 interface UncategorizedRecipientRow extends RecipientRow {
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   transaction_count: number;
   total_amount_minor: number;
 }
 
 interface LearnedRecipientRow extends RecipientRow {
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   learned_category_id: number;
   category_name: string;
   category_color: string | null;
@@ -98,8 +98,8 @@ function mapRecipientRow(row: RecipientRow): RecipientRecord {
 }
 
 function compareByRecencyDirectionAndId(
-  a: { lastSeenAt: number; direction: TransactionDirection; id: number },
-  b: { lastSeenAt: number; direction: TransactionDirection; id: number }
+  a: { lastSeenAt: number; direction: CashflowDirection; id: number },
+  b: { lastSeenAt: number; direction: CashflowDirection; id: number }
 ): number {
   return (
     b.lastSeenAt - a.lastSeenAt ||
@@ -421,10 +421,10 @@ export function assignRecipientCategory(
   db: SqliteExecutor,
   recipientId: number,
   categoryId: number | null,
-  direction?: TransactionDirection
+  direction?: CashflowDirection
 ): { recipient: RecipientRecord | null; backfilledCount: number } {
   return db.withTransactionSync(() => {
-    let effectiveDirection: TransactionDirection;
+    let effectiveDirection: CashflowDirection;
 
     if (categoryId !== null) {
       const category = getCategoryById(db, categoryId);

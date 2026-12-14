@@ -21,7 +21,7 @@ import {
 } from "@/components/ui";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
 export interface RecipientSelection {
@@ -32,7 +32,7 @@ export interface RecipientSelection {
 
 export interface RecipientPickerModalProps {
   visible: boolean;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   recipients: RecipientSummary[];
   onSelect: (selection: RecipientSelection) => void;
   onClose: () => void;
@@ -46,7 +46,7 @@ const RecipientRowItem = memo(function RecipientRowItem({
   onPick,
 }: {
   item: RecipientSummary;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   onPick: (recipient: RecipientSummary) => void;
 }) {
   const { colors, radii } = useTheme();

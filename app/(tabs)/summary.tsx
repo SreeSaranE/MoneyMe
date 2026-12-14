@@ -7,7 +7,12 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
+
+import { getFloatingNavBottomPadding } from "@/components/BottomNav";
 
 import {
   CategoryBadge,
@@ -22,19 +27,25 @@ import {
   computeMonthlySummary,
   getAvailableMonths,
 } from "@/features/analytics/summaryService";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { formatCompactInr, formatMinorCurrency } from "@/utils/formatters";
+import {
+  formatCompactInr,
+  formatMaskedCurrency,
+  formatMinorCurrency,
+} from "@/utils/formatters";
 
-const BREAKDOWN_OPTIONS: readonly SegmentOption<TransactionDirection>[] = [
+const BREAKDOWN_OPTIONS: readonly SegmentOption<CashflowDirection>[] = [
   { value: "debit", label: "Spending" },
   { value: "credit", label: "Income" },
 ];
 
 export default function SummaryScreen() {
   const { colors, isDark, radii, spacing, typography } = useTheme();
+  const insets = useSafeAreaInsets();
   const transactions = useTransactionStore((s) => s.transactions);
+  const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const refresh = useTransactionStore((s) => s.refresh);
 
   const [clockTick, setClockTick] = useState(() => Date.now());
@@ -62,7 +73,7 @@ export default function SummaryScreen() {
     () => months[0]?.key ?? ""
   );
   const [breakdownDirection, setBreakdownDirection] =
-    useState<TransactionDirection>("debit");
+    useState<CashflowDirection>("debit");
 
   useEffect(() => {
     if (months.length > 0 && !months.some((m) => m.key === selectedKey)) {
@@ -110,7 +121,10 @@ export default function SummaryScreen() {
           styles.content,
           {
             paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
+            paddingBottom: Math.max(
+              spacing.screenBottom,
+              getFloatingNavBottomPadding(insets.bottom)
+            ),
           },
         ]}
         refreshControl={
@@ -151,9 +165,12 @@ export default function SummaryScreen() {
             </Text>
             <View>
               <Text style={[typography.bentoValue, { color: colors.text }]}>
-                {formatCompactInr(summary.totalDebitMinor, {
-                  compactThresholdRupees: 100000,
-                })}
+                {formatMaskedCurrency(
+                  formatCompactInr(summary.totalDebitMinor, {
+                    compactThresholdRupees: 100000,
+                  }),
+                  hideAmounts
+                )}
               </Text>
               <Text
                 style={[
@@ -186,9 +203,12 @@ export default function SummaryScreen() {
             </Text>
             <View>
               <Text style={[typography.bentoValue, { color: colors.success }]}>
-                {formatCompactInr(summary.totalCreditMinor, {
-                  compactThresholdRupees: 1000,
-                })}
+                {formatMaskedCurrency(
+                  formatCompactInr(summary.totalCreditMinor, {
+                    compactThresholdRupees: 1000,
+                  }),
+                  hideAmounts
+                )}
               </Text>
               <Text
                 style={[
@@ -207,21 +227,29 @@ export default function SummaryScreen() {
         <SurfaceCard>
           <KeyValueRow
             label="Net Cash Flow"
-            value={`${summary.netMinor > 0 ? "+" : ""}${formatMinorCurrency(
-              summary.netMinor
-            )}`}
+            value={formatMaskedCurrency(
+              `${summary.netMinor > 0 ? "+" : ""}${formatMinorCurrency(
+                summary.netMinor
+              )}`,
+              hideAmounts
+            )}
             valueColor={
-              summary.netMinor > 0
-                ? colors.success
-                : summary.netMinor < 0
-                  ? colors.danger
-                  : colors.textSecondary
+              hideAmounts
+                ? colors.textSecondary
+                : summary.netMinor > 0
+                  ? colors.success
+                  : summary.netMinor < 0
+                    ? colors.danger
+                    : colors.textSecondary
             }
             isFirst
           />
           <KeyValueRow
             label="Avg. Spend / Entry"
-            value={formatMinorCurrency(summary.avgDebitMinor)}
+            value={formatMaskedCurrency(
+              formatMinorCurrency(summary.avgDebitMinor),
+              hideAmounts
+            )}
             showTopDivider
             isLast
           />
@@ -308,7 +336,10 @@ export default function SummaryScreen() {
                         { color: isIncomeBreakdown ? colors.success : colors.text },
                       ]}
                     >
-                      {formatMinorCurrency(item.amountMinor)}{" "}
+                      {formatMaskedCurrency(
+                        formatMinorCurrency(item.amountMinor),
+                        hideAmounts
+                      )}{" "}
                       <Text
                         style={[
                           styles.categoryPct,

@@ -29,7 +29,7 @@ const AUTO_DISMISS_MS = 2400;
 const ENTER_DURATION_MS = 180;
 const EXIT_DURATION_MS = 140;
 
-export function ToastBanner({ bottomOffset = 78 }: { bottomOffset?: number }) {
+export function ToastBanner({ bottomOffset = 84 }: { bottomOffset?: number }) {
   const toast = useTransactionStore((s) => s.toast);
   const dismissToast = useTransactionStore((s) => s.dismissToast);
   const insets = useSafeAreaInsets();

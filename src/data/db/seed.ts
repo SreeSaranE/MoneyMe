@@ -1,9 +1,9 @@
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import type { SqliteExecutor } from "./types";
 
 export interface DefaultCategorySeed {
   name: string;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   color: string;
   icon: string;
 }
@@ -39,7 +39,7 @@ const DEFAULT_INCOME_CATEGORIES_SEEDED_KEY = "default_income_categories_seeded";
 
 function seedDirectionCategories(
   db: SqliteExecutor,
-  direction: TransactionDirection,
+  direction: CashflowDirection,
   defaults: readonly DefaultCategorySeed[],
   settingKey: string,
   nowMs: number

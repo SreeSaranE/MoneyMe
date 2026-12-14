@@ -57,6 +57,9 @@ export function formatSignedAmount(
   direction: TransactionDirection,
   currency: string = "INR"
 ): string {
+  if (direction === "transfer") {
+    return formatMinorCurrency(amountMinor, currency);
+  }
   const prefix = direction === "credit" ? "+" : "-";
   return `${prefix}${formatMinorCurrency(amountMinor, currency)}`;
 }
@@ -175,6 +178,33 @@ export function splitMinorCurrency(
     wholePart: formatted.slice(0, dotIdx),
     decimalPart: formatted.slice(dotIdx),
   };
+}
+
+export const MASKED_AMOUNT_TEXT = "₹••••";
+
+export function formatMaskedCurrency(
+  formatted: string,
+  hidden: boolean,
+  currency: string = "INR"
+): string {
+  if (!hidden) {
+    return formatted;
+  }
+  return currency === "INR" ? MASKED_AMOUNT_TEXT : `${currency} ••••`;
+}
+
+export function formatMaskedHeroAmount(
+  amountMinor: number,
+  hidden: boolean,
+  currency: string = "INR"
+): { wholePart: string; decimalPart: string } {
+  if (hidden) {
+    return {
+      wholePart: currency === "INR" ? MASKED_AMOUNT_TEXT : `${currency} ••••`,
+      decimalPart: "",
+    };
+  }
+  return splitMinorCurrency(amountMinor, currency);
 }
 
 /**

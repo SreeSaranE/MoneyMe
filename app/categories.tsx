@@ -55,7 +55,7 @@ import {
   type CategoryIconKey,
   type CategoryIconOption,
 } from "@/features/categorization/categoryIcons";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatMinorCurrency } from "@/utils/formatters";
@@ -75,7 +75,7 @@ const COLOR_SWATCHES = [
 
 type CategoriesTab = "rules" | "manage";
 
-const SHEET_DIRECTION_OPTIONS: readonly SegmentOption<TransactionDirection>[] =
+const SHEET_DIRECTION_OPTIONS: readonly SegmentOption<CashflowDirection>[] =
   [
     { value: "debit", label: "Expense" },
     { value: "credit", label: "Income" },
@@ -83,12 +83,12 @@ const SHEET_DIRECTION_OPTIONS: readonly SegmentOption<TransactionDirection>[] =
 
 function getRuleKey(
   recipientId: number,
-  direction: TransactionDirection
+  direction: CashflowDirection
 ): string {
   return `${recipientId}:${direction}`;
 }
 
-function DirectionTag({ direction }: { direction: TransactionDirection }) {
+function DirectionTag({ direction }: { direction: CashflowDirection }) {
   const { colors, radii } = useTheme();
   const isCredit = direction === "credit";
 
@@ -176,13 +176,13 @@ const CategoryAssignChip = memo(function CategoryAssignChip({
   onAssign,
 }: {
   recipientId: number;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   category: CategoryRecord;
   selected?: boolean;
   onAssign: (
     recipientId: number,
     categoryId: number,
-    direction: TransactionDirection
+    direction: CashflowDirection
   ) => void;
 }) {
   const { colors } = useTheme();
@@ -256,9 +256,9 @@ const PendingRecipientCard = memo(function PendingRecipientCard({
   onAssign: (
     recipientId: number,
     categoryId: number,
-    direction: TransactionDirection
+    direction: CashflowDirection
   ) => void;
-  onCreateCategory: (direction: TransactionDirection) => void;
+  onCreateCategory: (direction: CashflowDirection) => void;
 }) {
   const { colors } = useTheme();
   const isCredit = recipient.direction === "credit";
@@ -330,7 +330,7 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
   onAssignAndClose: (
     recipientId: number,
     categoryId: number,
-    direction: TransactionDirection
+    direction: CashflowDirection
   ) => void;
   onDelete: (rule: LearnedRecipientSummary) => void;
 }) {
@@ -532,14 +532,14 @@ export default function CategoriesScreen() {
     params.tab === "manage" ? "manage" : "rules"
   );
   const [manageDirection, setManageDirection] =
-    useState<TransactionDirection>("debit");
+    useState<CashflowDirection>("debit");
   const [editingRuleKey, setEditingRuleKey] = useState<string | null>(null);
 
   const [sheetVisible, setSheetVisible] = useState(false);
   const [editingCategory, setEditingCategory] =
     useState<CategoryRecord | null>(null);
   const [selectedDirection, setSelectedDirection] =
-    useState<TransactionDirection>("debit");
+    useState<CashflowDirection>("debit");
   const [nameInput, setNameInput] = useState("");
   const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0]);
   const [selectedIcon, setSelectedIcon] = useState<CategoryIconKey>(
@@ -663,7 +663,7 @@ export default function CategoriesScreen() {
   }, []);
 
   const handleOpenCreate = useCallback(
-    (initialDirection?: TransactionDirection) => {
+    (initialDirection?: CashflowDirection) => {
       hasManualIconPickRef.current = false;
       setEditingCategory(null);
       setSelectedDirection(
@@ -765,7 +765,7 @@ export default function CategoriesScreen() {
     (
       recipientId: number,
       categoryId: number,
-      direction: TransactionDirection
+      direction: CashflowDirection
     ) => {
       assignCategoryToRecipient(recipientId, categoryId, direction);
     },
@@ -780,7 +780,7 @@ export default function CategoriesScreen() {
     (
       recipientId: number,
       categoryId: number,
-      direction: TransactionDirection
+      direction: CashflowDirection
     ) => {
       assignCategoryToRecipient(recipientId, categoryId, direction);
       setEditingRuleKey(null);
@@ -827,7 +827,7 @@ export default function CategoriesScreen() {
   );
 
   const manageDirectionOptions = useMemo<
-    readonly SegmentOption<TransactionDirection>[]
+    readonly SegmentOption<CashflowDirection>[]
   >(
     () => [
       { value: "debit", label: `Expense (${debitCategories.length})` },

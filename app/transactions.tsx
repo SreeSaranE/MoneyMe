@@ -1,4 +1,10 @@
-import { useCallback, useDeferredValue, useMemo, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 import {
   FlatList,
   Pressable,
@@ -9,11 +15,12 @@ import {
   View,
   type ListRenderItemInfo,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { TransactionRow } from "@/components/TransactionRow";
 import {
+  AccountLogo,
   CloseIcon,
   PillButton,
   SearchIcon,
@@ -26,11 +33,15 @@ import {
   type SegmentOption,
 } from "@/components/ui";
 import type { TransactionWithDetails } from "@/data/db/types";
-import { groupTransactionsByMonth } from "@/features/analytics/summaryService";
+import {
+  groupTransactionsByMonth,
+  matchesAccountFilter,
+} from "@/features/analytics/summaryService";
+import { normalizeAccountLabel } from "@/features/onboarding/accountsCatalog";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
-type DirectionFilter = "all" | "debit" | "credit";
+type DirectionFilter = "all" | "debit" | "credit" | "transfer";
 
 type TransactionListItem =
   | {
@@ -51,31 +62,69 @@ const DIRECTION_OPTIONS: readonly SegmentOption<DirectionFilter>[] = [
   { value: "all", label: "All" },
   { value: "debit", label: "Paid" },
   { value: "credit", label: "Received" },
+  { value: "transfer", label: "Transfers" },
 ];
+
+function normalizeRouteAccountParam(
+  param: string | string[] | undefined
+): string | null {
+  const raw = Array.isArray(param) ? param[0] : param;
+  if (!raw) {
+    return null;
+  }
+  const normalized = normalizeAccountLabel(raw);
+  return normalized || null;
+}
 
 export default function TransactionsScreen() {
   const { colors, radii, spacing, typography } = useTheme();
+  const { account: accountParam } = useLocalSearchParams<{
+    account?: string | string[];
+  }>();
   const transactions = useTransactionStore((s) => s.transactions);
   const uncategorizedCount = useTransactionStore((s) => s.uncategorizedCount);
   const refresh = useTransactionStore((s) => s.refresh);
 
+  const normalizedAccountParam = useMemo(
+    () => normalizeRouteAccountParam(accountParam),
+    [accountParam]
+  );
+
+  const [accountFilter, setAccountFilter] = useState<string | null>(
+    () => normalizedAccountParam
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [directionFilter, setDirectionFilter] =
     useState<DirectionFilter>("all");
 
+  useEffect(() => {
+    setAccountFilter(normalizedAccountParam);
+  }, [normalizedAccountParam]);
+
   const filteredTransactions = useMemo(() => {
     const query = deferredSearchQuery.trim().toLowerCase();
     return transactions.filter((tx) => {
+      if (
+        accountFilter &&
+        !matchesAccountFilter(tx.account, accountFilter, tx.toAccount)
+      ) {
+        return false;
+      }
       if (directionFilter !== "all" && tx.direction !== directionFilter) {
         return false;
       }
       if (!query) {
         return true;
       }
-      const cat = (tx.categoryName ?? "Uncategorized").toLowerCase();
+      const cat = (
+        tx.direction === "transfer"
+          ? "Self Transfer"
+          : (tx.categoryName ?? "Uncategorized")
+      ).toLowerCase();
       const recipient = tx.recipientDisplayName.toLowerCase();
       const account = tx.account.toLowerCase();
+      const toAccount = (tx.toAccount ?? "").toLowerCase();
       const desc = (tx.description ?? "").toLowerCase();
       const hasMatchingProduct = tx.products.some((p) =>
         p.name.toLowerCase().includes(query)
@@ -84,11 +133,12 @@ export default function TransactionsScreen() {
         recipient.includes(query) ||
         cat.includes(query) ||
         account.includes(query) ||
+        toAccount.includes(query) ||
         desc.includes(query) ||
         hasMatchingProduct
       );
     });
-  }, [transactions, deferredSearchQuery, directionFilter]);
+  }, [transactions, accountFilter, deferredSearchQuery, directionFilter]);
 
   const listItems = useMemo<TransactionListItem[]>(() => {
     const sections = groupTransactionsByMonth(filteredTransactions);
@@ -118,7 +168,8 @@ export default function TransactionsScreen() {
 
   const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
     router.push({
-      pathname: "/transaction-form",
+      pathname:
+        tx.direction === "transfer" ? "/self-transfer" : "/transaction-form",
       params: { id: String(tx.id) },
     });
   }, []);
@@ -183,11 +234,17 @@ export default function TransactionsScreen() {
   return (
     <SafeAreaView
       style={[styles.safeArea, { backgroundColor: colors.bg }]}
-      edges={["top"]}
+      edges={["top", "bottom"]}
     >
       <TopBar
-        variant="title"
-        title="Transactions"
+        variant="back"
+        onBack={() => {
+          if (router.canGoBack()) {
+            router.back();
+          } else {
+            router.replace("/");
+          }
+        }}
         right={
           <>
             {uncategorizedCount > 0 ? (
@@ -227,6 +284,16 @@ export default function TransactionsScreen() {
       <View
         style={[styles.stickyControls, { paddingHorizontal: spacing.screenX }]}
       >
+        <Text
+          style={[
+            typography.heroTitle,
+            styles.heroTitle,
+            { color: colors.text },
+          ]}
+        >
+          Transactions
+        </Text>
+
         <View
           style={[
             styles.searchBox,
@@ -263,6 +330,31 @@ export default function TransactionsScreen() {
           onChange={setDirectionFilter}
           style={styles.filterSegment}
         />
+
+        {accountFilter !== null ? (
+          <View style={styles.accountFilterRow}>
+            <Pressable
+              onPress={() => setAccountFilter(null)}
+              accessibilityRole="button"
+              accessibilityLabel={`Clear ${accountFilter} filter`}
+              style={({ pressed }) => [
+                styles.accountFilterChip,
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: colors.separator,
+                  borderRadius: radii.pill,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <AccountLogo name={accountFilter} size={18} shape="circle" />
+              <Text style={[styles.accountFilterLabel, { color: colors.text }]}>
+                {accountFilter}
+              </Text>
+              <CloseIcon size={12} color={colors.textSecondary} />
+            </Pressable>
+          </View>
+        ) : null}
       </View>
 
       <FlatList
@@ -333,6 +425,7 @@ export default function TransactionsScreen() {
                 variant="secondary"
                 size="md"
                 onPress={() => {
+                  setAccountFilter(null);
                   setSearchQuery("");
                   setDirectionFilter("all");
                 }}
@@ -362,6 +455,9 @@ const styles = StyleSheet.create({
   stickyControls: {
     paddingTop: 4,
   },
+  heroTitle: {
+    marginBottom: 12,
+  },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -382,6 +478,27 @@ const styles = StyleSheet.create({
   },
   filterSegment: {
     marginBottom: 14,
+  },
+  accountFilterRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    marginTop: -4,
+    marginBottom: 12,
+  },
+  accountFilterChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingLeft: 6,
+    paddingRight: 10,
+    paddingVertical: 5,
+    borderCurve: "continuous",
+  },
+  accountFilterLabel: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 13,
+    lineHeight: 18,
   },
   emptyCard: {
     alignItems: "center",

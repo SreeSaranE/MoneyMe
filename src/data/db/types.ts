@@ -1,4 +1,7 @@
-import type { TransactionDirection } from "@/features/parser/types";
+import type {
+  CashflowDirection,
+  TransactionDirection,
+} from "@/features/parser/types";
 
 export type SqliteBindValue = string | number | null | Uint8Array;
 
@@ -41,7 +44,7 @@ export type TransactionAccount = (typeof TRANSACTION_ACCOUNTS)[number];
 export interface CategoryRecord {
   id: number;
   name: string;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   color: string | null;
   icon: string | null;
   isDefault: boolean;
@@ -67,13 +70,14 @@ export interface TransactionRecord {
   amountMinor: number;
   currency: string;
   direction: TransactionDirection;
-  recipientId: number;
+  recipientId: number | null;
   categoryId: number | null;
   occurredAt: number;
   fingerprint: string;
   rawShareTitle: string | null;
   source: TransactionSource;
   account: string;
+  toAccount: string | null;
   description: string | null;
   products: TransactionProduct[];
   createdAt: number;

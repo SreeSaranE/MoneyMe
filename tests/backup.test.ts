@@ -19,6 +19,7 @@ import {
   countUncategorizedTransactions,
   listTransactions,
   recordTransaction,
+  recordTransfer,
 } from "@/data/repositories/transactionRepository";
 import {
   buildBackupFileName,
@@ -720,6 +721,76 @@ describe("offline JSON backup and restore", () => {
             })
           ),
         /Invalid category direction/
+      );
+
+      // Self transfers round-trip cleanly across replace & merge without creating recipients.
+      const transferRes = recordTransfer(source.db, {
+        amountMinor: 150000,
+        fromAccount: "HDFC Bank",
+        toAccount: "GPay",
+        occurredAt: 1796420000000,
+        description: "Monthly wallet top-up",
+      });
+      assert.equal(transferRes.status, "created");
+
+      const transferBackup = parseAndValidateBackup(serializeBackup(source.db));
+      const exportedTransfer = transferBackup.data.transactions.find(
+        (t) => t.direction === "transfer"
+      );
+      assert.ok(exportedTransfer);
+      assert.equal(exportedTransfer.account, "HDFC Bank");
+      assert.equal(exportedTransfer.toAccount, "GPay");
+
+      const replaceTransfers = restoreBackupSnapshot(
+        replaceTarget.db,
+        transferBackup,
+        { mode: "replace" }
+      );
+      assert.ok(replaceTransfers.transactionsImported >= 1);
+      const restoredTransfer = listTransactions(replaceTarget.db).find(
+        (t) => t.direction === "transfer"
+      );
+      assert.ok(restoredTransfer);
+      assert.equal(restoredTransfer.recipientId, null);
+      assert.equal(restoredTransfer.categoryId, null);
+      assert.equal(restoredTransfer.account, "HDFC Bank");
+      assert.equal(restoredTransfer.toAccount, "GPay");
+      assert.equal(restoredTransfer.description, "Monthly wallet top-up");
+
+      // Merge deduplicates identical transfers by fingerprint.
+      const mergeDup = restoreBackupSnapshot(mergeTarget.db, transferBackup, {
+        mode: "merge",
+      });
+      const mergeSecond = restoreBackupSnapshot(mergeTarget.db, transferBackup, {
+        mode: "merge",
+      });
+      assert.ok(mergeDup.transactionsImported >= 1);
+      assert.equal(mergeSecond.transactionsSkipped, transferBackup.data.transactions.length);
+
+      // Invalid transfer backup missing/matching toAccount must be rejected.
+      assert.throws(
+        () =>
+          parseAndValidateBackup(
+            JSON.stringify({
+              app: "MoneyMe",
+              schemaVersion: 1,
+              data: {
+                categories: [],
+                recipients: [],
+                transactions: [
+                  {
+                    amountMinor: 5000,
+                    direction: "transfer",
+                    account: "GPay",
+                    toAccount: "gpay",
+                    occurredAt: 1796420000000,
+                    fingerprint: "v1:1796420000|5000|transfer|gpay->gpay",
+                  },
+                ],
+              },
+            })
+          ),
+        /must be different/
       );
     } finally {
       source.close();

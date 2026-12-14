@@ -1,12 +1,23 @@
-import { useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useRef, useState, type ReactNode } from "react";
+import {
+  Alert,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+} from "react-native";
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
+import { getFloatingNavBottomPadding } from "@/components/BottomNav";
 import {
   ChevronIcon,
-  KeyValueRow,
   PillButton,
   SectionLabel,
   SurfaceCard,
@@ -19,8 +30,100 @@ import {
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
+interface SettingsRowProps {
+  title: string;
+  subtitle?: string;
+  value?: string;
+  onPress?: () => void;
+  right?: ReactNode;
+  showTopDivider?: boolean;
+  isFirst?: boolean;
+  isLast?: boolean;
+}
+
+function SettingsRow({
+  title,
+  subtitle,
+  value,
+  onPress,
+  right,
+  showTopDivider = false,
+  isFirst = false,
+  isLast = false,
+}: SettingsRowProps) {
+  const { colors, radii, typography } = useTheme();
+
+  const content = (
+    <View
+      style={[
+        styles.rowInner,
+        isFirst && styles.firstRow,
+        isLast && styles.lastRow,
+        showTopDivider && {
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: colors.separator,
+        },
+      ]}
+    >
+      <View style={styles.rowText}>
+        <Text style={[typography.rowTitle, { color: colors.text }]}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text
+            style={[styles.rowSub, { color: colors.textSecondary }]}
+            numberOfLines={2}
+          >
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+
+      <View style={styles.rowRight}>
+        {value ? (
+          <Text
+            style={[styles.rowValue, { color: colors.textSecondary }]}
+            numberOfLines={1}
+          >
+            {value}
+          </Text>
+        ) : null}
+        {right}
+        {onPress && !right ? (
+          <ChevronIcon
+            size={13}
+            color={colors.textTertiary}
+            direction="right"
+          />
+        ) : null}
+      </View>
+    </View>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={value ? `${title}, ${value}` : title}
+        style={({ pressed }) => [
+          {
+            borderRadius: radii.sm,
+            opacity: pressed ? 0.68 : 1,
+          },
+        ]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
+  return content;
+}
+
 export default function SettingsScreen() {
-  const { colors, spacing, typography } = useTheme();
+  const { colors, spacing } = useTheme();
+  const insets = useSafeAreaInsets();
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
   const transactionCount = useTransactionStore((s) => s.transactions.length);
@@ -30,6 +133,8 @@ export default function SettingsScreen() {
   );
   const accountCount = useTransactionStore((s) => s.accounts.length);
   const userName = useTransactionStore((s) => s.userName);
+  const hideAmounts = useTransactionStore((s) => s.hideAmounts);
+  const setHideAmounts = useTransactionStore((s) => s.setHideAmounts);
   const reopenOnboarding = useTransactionStore((s) => s.reopenOnboarding);
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
@@ -147,15 +252,7 @@ export default function SettingsScreen() {
       style={[styles.safeArea, { backgroundColor: colors.bg }]}
       edges={["top"]}
     >
-      <TopBar
-        variant="title"
-        title="Settings"
-        right={
-          <Text style={[styles.versionText, { color: colors.textTertiary }]}>
-            v{appVersion}
-          </Text>
-        }
-      />
+      <TopBar variant="title" title="Settings" />
 
       <ScrollView
         keyboardShouldPersistTaps="handled"
@@ -163,65 +260,79 @@ export default function SettingsScreen() {
           styles.content,
           {
             paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
+            paddingBottom: Math.max(
+              spacing.screenBottom,
+              getFloatingNavBottomPadding(insets.bottom)
+            ),
           },
         ]}
       >
-        <SectionLabel tight>Local Storage</SectionLabel>
+        <SectionLabel tight>Preferences</SectionLabel>
         <SurfaceCard>
-          <KeyValueRow
-            label="Engine"
-            value="SQLite (WAL) · Offline"
+          <SettingsRow
+            title="Accounts"
+            value={`${accountCount} active`}
+            onPress={() => router.push("/manage-accounts")}
             isFirst
           />
-          <KeyValueRow
-            label="Transactions"
-            value={`${transactionCount} ${
-              transactionCount === 1 ? "entry" : "entries"
-            }`}
+          <SettingsRow
+            title="Categories & Rules"
+            value={`${categoryCount} · ${learnedRuleCount} rules`}
+            onPress={() => router.push("/categories")}
             showTopDivider
           />
-          <KeyValueRow
-            label="Learned Rules"
-            value={`${learnedRuleCount} ${
-              learnedRuleCount === 1 ? "recipient" : "recipients"
-            }`}
+          <SettingsRow
+            title="Hide Amounts"
+            subtitle="Mask totals on Home, Accounts & Summary"
             showTopDivider
+            right={
+              <Switch
+                value={hideAmounts}
+                onValueChange={setHideAmounts}
+                accessibilityLabel="Hide amounts"
+                trackColor={{
+                  false: colors.separator,
+                  true: colors.accent,
+                }}
+                thumbColor="#FFFFFF"
+              />
+            }
           />
-          <KeyValueRow
-            label="Categories"
-            value={`${categoryCount} total`}
+          <SettingsRow
+            title="Profile & Setup"
+            subtitle="Name & onboarding wizard"
+            value={userName || "Not set"}
+            onPress={reopenOnboarding}
             showTopDivider
             isLast
           />
         </SurfaceCard>
 
-        <SectionLabel>Offline Backup</SectionLabel>
+        <SectionLabel>Backup &amp; Restore</SectionLabel>
         <SurfaceCard style={styles.backupCard}>
           <Text style={[styles.backupDesc, { color: colors.textSecondary }]}>
-            Export a portable JSON snapshot to device storage or restore with
-            automatic duplicate skipping.
+            Export or restore an offline JSON snapshot with duplicate
+            protection.
           </Text>
 
-          <PillButton
-            label={
-              busyOp === "export" ? "Preparing Backup..." : "Export JSON Backup"
-            }
-            variant="primary"
-            size="lg"
-            fullWidth
-            disabled={isBusy}
-            onPress={handleExport}
-          />
-
-          <PillButton
-            label="Import Backup (.json)"
-            variant="outline"
-            size="md"
-            fullWidth
-            disabled={isBusy}
-            onPress={handlePickRestoreFile}
-          />
+          <View style={styles.backupActionRow}>
+            <PillButton
+              label={busyOp === "export" ? "Exporting..." : "Export JSON"}
+              variant="primary"
+              size="md"
+              style={styles.backupActionBtn}
+              disabled={isBusy}
+              onPress={handleExport}
+            />
+            <PillButton
+              label="Import JSON"
+              variant="outline"
+              size="md"
+              style={styles.backupActionBtn}
+              disabled={isBusy}
+              onPress={handlePickRestoreFile}
+            />
+          </View>
 
           {pendingRestore ? (
             <SurfaceCard soft style={styles.previewBox}>
@@ -268,61 +379,68 @@ export default function SettingsScreen() {
           ) : null}
         </SurfaceCard>
 
-        <SectionLabel>Profile &amp; Accounts</SectionLabel>
-        <Pressable
-          onPress={reopenOnboarding}
-          accessibilityRole="button"
-          style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
-        >
-          <SurfaceCard style={styles.diagCard}>
-            <View style={styles.diagRow}>
-              <View style={styles.diagText}>
-                <Text style={[typography.rowTitle, { color: colors.text }]}>
-                  Manage Name &amp; Accounts
-                </Text>
-                <Text
-                  style={[styles.diagSub, { color: colors.textSecondary }]}
-                >
-                  {userName ? `${userName} · ` : ""}
-                  {accountCount} {accountCount === 1 ? "account" : "accounts"}{" "}
-                  active · Replay onboarding
-                </Text>
-              </View>
-              <ChevronIcon
-                size={14}
-                color={colors.textTertiary}
-                direction="right"
-              />
+        <SectionLabel>Local Storage</SectionLabel>
+        <SurfaceCard style={styles.statsCard}>
+          <View style={styles.statsRow}>
+            <View style={styles.statCol}>
+              <Text style={[styles.statValue, { color: colors.text }]}>
+                {transactionCount}
+              </Text>
+              <Text
+                style={[styles.statLabel, { color: colors.textSecondary }]}
+              >
+                Transactions
+              </Text>
             </View>
-          </SurfaceCard>
-        </Pressable>
+            <View
+              style={[
+                styles.statDivider,
+                { backgroundColor: colors.separator },
+              ]}
+            />
+            <View style={styles.statCol}>
+              <Text style={[styles.statValue, { color: colors.text }]}>
+                {categoryCount}
+              </Text>
+              <Text
+                style={[styles.statLabel, { color: colors.textSecondary }]}
+              >
+                Categories
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.statDivider,
+                { backgroundColor: colors.separator },
+              ]}
+            />
+            <View style={styles.statCol}>
+              <Text style={[styles.statValue, { color: colors.text }]}>
+                {learnedRuleCount}
+              </Text>
+              <Text
+                style={[styles.statLabel, { color: colors.textSecondary }]}
+              >
+                Rules
+              </Text>
+            </View>
+          </View>
+        </SurfaceCard>
 
         <SectionLabel>Diagnostics</SectionLabel>
-        <Pressable
-          onPress={() => router.push("/probe")}
-          accessibilityRole="button"
-          style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
-        >
-          <SurfaceCard style={styles.diagCard}>
-            <View style={styles.diagRow}>
-              <View style={styles.diagText}>
-                <Text style={[typography.rowTitle, { color: colors.text }]}>
-                  GPay Share Payload Probe
-                </Text>
-                <Text
-                  style={[styles.diagSub, { color: colors.textSecondary }]}
-                >
-                  Inspect raw Android Share Intent metadata
-                </Text>
-              </View>
-              <ChevronIcon
-                size={14}
-                color={colors.textTertiary}
-                direction="right"
-              />
-            </View>
-          </SurfaceCard>
-        </Pressable>
+        <SurfaceCard>
+          <SettingsRow
+            title="Share Payload Probe"
+            subtitle="Inspect Android share intent metadata"
+            onPress={() => router.push("/probe")}
+            isFirst
+            isLast
+          />
+        </SurfaceCard>
+
+        <Text style={[styles.footerText, { color: colors.textTertiary }]}>
+          MoneyMe v{appVersion} · 100% Offline SQLite
+        </Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -332,24 +450,62 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
-  versionText: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 12.5,
-    lineHeight: 17,
-  },
   content: {
     paddingTop: 4,
   },
+  rowInner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 12,
+    minHeight: 46,
+  },
+  firstRow: {
+    paddingTop: 2,
+  },
+  lastRow: {
+    paddingBottom: 2,
+  },
+  rowText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowSub: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    lineHeight: 17,
+    marginTop: 2,
+  },
+  rowRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  rowValue: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 13.5,
+    lineHeight: 18,
+    maxWidth: 140,
+  },
   backupCard: {
-    gap: 10,
+    gap: 12,
   },
   backupDesc: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  backupActionRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  backupActionBtn: {
+    flex: 1,
   },
   previewBox: {
-    marginTop: 4,
+    marginTop: 2,
     marginBottom: 0,
     gap: 10,
   },
@@ -363,23 +519,38 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
   },
-  diagCard: {
+  statsCard: {
     paddingVertical: 14,
-    paddingHorizontal: 16,
   },
-  diagRow: {
+  statsRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
   },
-  diagText: {
+  statCol: {
     flex: 1,
+    alignItems: "center",
+    gap: 2,
   },
-  diagSub: {
+  statDivider: {
+    width: StyleSheet.hairlineWidth,
+    alignSelf: "stretch",
+  },
+  statValue: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 18,
+    lineHeight: 24,
+    fontVariant: ["tabular-nums"],
+  },
+  statLabel: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 13,
-    lineHeight: 18,
-    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  footerText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: "center",
+    marginTop: 12,
   },
 });

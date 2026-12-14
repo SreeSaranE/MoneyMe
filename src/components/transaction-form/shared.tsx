@@ -2,7 +2,7 @@ import { memo } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { StatusDot, SurfaceCard } from "@/components/ui";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatMinorCurrency } from "@/utils/formatters";
@@ -18,7 +18,7 @@ export interface ProductDraft {
 
 export function formatBigAmount(
   amountMinor: number,
-  direction: TransactionDirection,
+  direction: CashflowDirection,
   currency: string = "INR"
 ): string {
   const formatted = formatMinorCurrency(amountMinor, currency);
@@ -87,7 +87,7 @@ export const StepSummaryChips = memo(function StepSummaryChips({
   onGoToFrom,
 }: {
   step: "from" | "to";
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   amountMinor: number;
   currency: string;
   account: string;

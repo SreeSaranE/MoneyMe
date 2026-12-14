@@ -1,4 +1,5 @@
 import type { TransactionWithDetails } from "@/data/db/types";
+import { normalizeAccountLabel } from "@/features/onboarding/accountsCatalog";
 
 const MONTHS = [
   "Jan",
@@ -79,6 +80,30 @@ export interface TransactionMonthSection {
   key: string;
   title: string;
   data: TransactionWithDetails[];
+}
+
+export interface AccountSummaryItem {
+  account: string;
+  isOwned: boolean;
+  totalDebitMinor: number;
+  totalCreditMinor: number;
+  transferInMinor: number;
+  transferOutMinor: number;
+  netMinor: number;
+  debitCount: number;
+  creditCount: number;
+  transferCount: number;
+  transactionCount: number;
+}
+
+export interface AccountSummarySnapshot {
+  items: AccountSummaryItem[];
+  totalDebitMinor: number;
+  totalCreditMinor: number;
+  totalTransferMinor: number;
+  netMinor: number;
+  transferCount: number;
+  transactionCount: number;
 }
 
 export function buildMonthBucket(year: number, month: number): MonthBucket {
@@ -214,7 +239,8 @@ export function computeMonthlySummary(
     if (
       !Number.isFinite(tx.occurredAt) ||
       tx.occurredAt < monthStartMs ||
-      tx.occurredAt >= monthEndMs
+      tx.occurredAt >= monthEndMs ||
+      tx.direction === "transfer"
     ) {
       continue;
     }
@@ -356,4 +382,185 @@ export function groupTransactionsByMonth(
   return Array.from(sectionsByKey.entries())
     .sort((a, b) => b[0] - a[0])
     .map((entry) => entry[1]);
+}
+
+interface AccountSummaryAccumulator {
+  account: string;
+  isOwned: boolean;
+  totalDebitMinor: number;
+  totalCreditMinor: number;
+  transferInMinor: number;
+  transferOutMinor: number;
+  debitCount: number;
+  creditCount: number;
+  transferCount: number;
+}
+
+function resolveAccountLabel(raw: string): string {
+  return normalizeAccountLabel(raw) || "GPay";
+}
+
+function ensureAccountBucket(
+  buckets: Map<string, AccountSummaryAccumulator>,
+  rawLabel: string,
+  isOwned: boolean
+): AccountSummaryAccumulator {
+  const accountLabel = resolveAccountLabel(rawLabel);
+  const key = accountLabel.toLowerCase();
+  let bucket = buckets.get(key);
+  if (!bucket) {
+    bucket = {
+      account: accountLabel,
+      isOwned,
+      totalDebitMinor: 0,
+      totalCreditMinor: 0,
+      transferInMinor: 0,
+      transferOutMinor: 0,
+      debitCount: 0,
+      creditCount: 0,
+      transferCount: 0,
+    };
+    buckets.set(key, bucket);
+  }
+  return bucket;
+}
+
+/**
+ * Case-insensitive, whitespace-normalized match between a transaction account
+ * (or transfer destination account) and an active filter account label.
+ */
+export function matchesAccountFilter(
+  txAccount: string,
+  filterAccount: string,
+  txToAccount?: string | null
+): boolean {
+  const normalizedFilter = normalizeAccountLabel(filterAccount);
+  if (!normalizedFilter) {
+    return false;
+  }
+  const filterLower = normalizedFilter.toLowerCase();
+  if (resolveAccountLabel(txAccount).toLowerCase() === filterLower) {
+    return true;
+  }
+  if (txToAccount) {
+    const normalizedTo = normalizeAccountLabel(txToAccount);
+    if (normalizedTo && normalizedTo.toLowerCase() === filterLower) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Aggregates debit/credit/transfer totals and counts per account, optionally
+ * scoped to a single calendar month. Preserves `ownedAccounts` order even with
+ * zero activity and appends any historical non-owned accounts found in the period.
+ */
+export function computeAccountSummaries(
+  transactions: readonly TransactionWithDetails[],
+  ownedAccounts: readonly string[],
+  targetMonth: Pick<MonthBucket, "year" | "month"> | null = null
+): AccountSummarySnapshot {
+  const buckets = new Map<string, AccountSummaryAccumulator>();
+
+  for (const rawAccount of ownedAccounts) {
+    const normalized = normalizeAccountLabel(rawAccount);
+    if (!normalized) {
+      continue;
+    }
+    ensureAccountBucket(buckets, normalized, true);
+  }
+
+  const monthStartMs =
+    targetMonth !== null
+      ? new Date(targetMonth.year, targetMonth.month, 1).getTime()
+      : 0;
+  const monthEndMs =
+    targetMonth !== null
+      ? new Date(targetMonth.year, targetMonth.month + 1, 1).getTime()
+      : 0;
+
+  let uniqueTransferCount = 0;
+  let totalTransferMinor = 0;
+  let uniqueCashflowCount = 0;
+
+  for (const tx of transactions) {
+    if (!Number.isFinite(tx.occurredAt)) {
+      continue;
+    }
+    const occurredDate = new Date(tx.occurredAt);
+    if (Number.isNaN(occurredDate.getTime())) {
+      continue;
+    }
+    if (
+      targetMonth !== null &&
+      (tx.occurredAt < monthStartMs || tx.occurredAt >= monthEndMs)
+    ) {
+      continue;
+    }
+
+    if (tx.direction === "transfer") {
+      const fromBucket = ensureAccountBucket(buckets, tx.account, false);
+      fromBucket.transferOutMinor += tx.amountMinor;
+      fromBucket.transferCount += 1;
+
+      const normalizedTo = tx.toAccount
+        ? normalizeAccountLabel(tx.toAccount)
+        : "";
+      if (normalizedTo) {
+        const toBucket = ensureAccountBucket(buckets, normalizedTo, false);
+        toBucket.transferInMinor += tx.amountMinor;
+        toBucket.transferCount += 1;
+      }
+
+      totalTransferMinor += tx.amountMinor;
+      uniqueTransferCount += 1;
+      continue;
+    }
+
+    const bucket = ensureAccountBucket(buckets, tx.account, false);
+    if (tx.direction === "credit") {
+      bucket.totalCreditMinor += tx.amountMinor;
+      bucket.creditCount += 1;
+    } else {
+      bucket.totalDebitMinor += tx.amountMinor;
+      bucket.debitCount += 1;
+    }
+    uniqueCashflowCount += 1;
+  }
+
+  const items: AccountSummaryItem[] = [];
+  let totalDebitMinor = 0;
+  let totalCreditMinor = 0;
+
+  for (const bucket of buckets.values()) {
+    const itemTransactionCount =
+      bucket.debitCount + bucket.creditCount + bucket.transferCount;
+    const netMinor = bucket.totalCreditMinor - bucket.totalDebitMinor;
+    items.push({
+      account: bucket.account,
+      isOwned: bucket.isOwned,
+      totalDebitMinor: bucket.totalDebitMinor,
+      totalCreditMinor: bucket.totalCreditMinor,
+      transferInMinor: bucket.transferInMinor,
+      transferOutMinor: bucket.transferOutMinor,
+      netMinor,
+      debitCount: bucket.debitCount,
+      creditCount: bucket.creditCount,
+      transferCount: bucket.transferCount,
+      transactionCount: itemTransactionCount,
+    });
+    totalDebitMinor += bucket.totalDebitMinor;
+    totalCreditMinor += bucket.totalCreditMinor;
+  }
+
+  return {
+    items,
+    totalDebitMinor,
+    totalCreditMinor,
+    totalTransferMinor,
+    netMinor: totalCreditMinor - totalDebitMinor,
+    transferCount: uniqueTransferCount,
+    transactionCount: uniqueCashflowCount + uniqueTransferCount,
+  };
 }
