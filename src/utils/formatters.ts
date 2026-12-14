@@ -57,6 +57,9 @@ export function formatSignedAmount(
   direction: TransactionDirection,
   currency: string = "INR"
 ): string {
+  if (direction === "transfer") {
+    return formatMinorCurrency(amountMinor, currency);
+  }
   const prefix = direction === "credit" ? "+" : "-";
   return `${prefix}${formatMinorCurrency(amountMinor, currency)}`;
 }

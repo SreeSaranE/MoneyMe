@@ -32,6 +32,7 @@ import {
   findTransactionByFingerprint,
   listTransactions,
   recordTransaction,
+  recordTransfer,
   updateTransaction,
 } from "@/data/repositories/transactionRepository";
 import { parseGPayTitle } from "@/features/parser/gpayParser";
@@ -74,7 +75,7 @@ describe("SQLite migrations and seeding", () => {
     }
   });
 
-  it("upgrades a populated v1 database cleanly to v5 and scopes categories by direction", () => {
+  it("upgrades a populated v1 database cleanly to v6, scopes categories by direction, and enforces transfer integrity", () => {
     const { db, close } = createTestDatabase({ migrate: false });
     try {
       // Apply only v1 schema.
@@ -152,9 +153,22 @@ describe("SQLite migrations and seeding", () => {
       const indexNames = new Set(indexes.map((idx) => idx.name));
       assert.ok(indexNames.has("idx_categories_direction_name_nocase"));
       assert.ok(indexNames.has("idx_recipients_credit_category_id"));
+      assert.ok(indexNames.has("idx_transactions_occurred_at"));
+      assert.ok(indexNames.has("idx_transactions_recipient_id"));
+      assert.ok(indexNames.has("idx_transactions_category_id"));
       assert.ok(indexNames.has("idx_transactions_occurred_at_id"));
       assert.ok(indexNames.has("idx_transactions_category_occurred"));
       assert.ok(indexNames.has("idx_recipients_last_seen_at"));
+
+      assert.equal(debitTx?.toAccount, null);
+      assert.throws(() => {
+        db.runSync(
+          `INSERT INTO transactions (
+             amount_minor, currency, direction, recipient_id, category_id,
+             occurred_at, fingerprint, raw_share_title, source, account, to_account, created_at
+           ) VALUES (1000, 'INR', 'transfer', NULL, NULL, 1796369499000, 'bad-fp', NULL, 'manual', 'GPay', NULL, 1796369499000)`
+        );
+      });
 
       // Seeding after upgrade populates income defaults without resurrecting missing debit defaults.
       seedDefaultCategories(db);
@@ -812,6 +826,100 @@ describe("listRecipientsWithStats", () => {
       assert.equal(zomato?.categoryId, food.id);
       assert.equal(zomato?.categoryName, "Food & Dining");
       assert.ok(zomato?.categoryColor);
+    } finally {
+      close();
+    }
+  });
+});
+
+describe("self transfers repository", () => {
+  it("records, updates, deduplicates, and deletes self transfers without affecting recipients or uncategorized counts", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const occurredAt = 1796369482000;
+      const first = recordTransfer(db, {
+        amountMinor: 50000,
+        fromAccount: "  HDFC   Bank ",
+        toAccount: "GPay",
+        occurredAt,
+        description: "Top up UPI",
+      });
+      assert.equal(first.status, "created");
+      assert.equal(first.transaction.direction, "transfer");
+      assert.equal(first.transaction.recipientId, null);
+      assert.equal(first.transaction.categoryId, null);
+      assert.equal(first.transaction.account, "HDFC Bank");
+      assert.equal(first.transaction.toAccount, "GPay");
+      assert.equal(first.transaction.recipientDisplayName, "HDFC Bank → GPay");
+      assert.equal(first.transaction.description, "Top up UPI");
+
+      // Duplicate within same second & direction -> blocked.
+      const dup = recordTransfer(db, {
+        amountMinor: 50000,
+        fromAccount: "hdfc bank",
+        toAccount: "gpay",
+        occurredAt: occurredAt + 500,
+      });
+      assert.equal(dup.status, "duplicate");
+      assert.equal(dup.transaction.id, first.transaction.id);
+
+      // Same source and destination rejected.
+      assert.throws(
+        () =>
+          recordTransfer(db, {
+            amountMinor: 1000,
+            fromAccount: "GPay",
+            toAccount: "  gpay ",
+            occurredAt,
+          }),
+        /must be different/
+      );
+
+      // Excluded from uncategorized counts & recipient queues.
+      assert.equal(countUncategorizedTransactions(db), 0);
+      assert.equal(listTransactions(db, { uncategorizedOnly: true }).length, 0);
+      assert.equal(listUncategorizedRecipients(db).length, 0);
+      assert.equal(listRecipientsWithStats(db).length, 0);
+
+      // Second distinct transfer to test fingerprint collision on update.
+      const second = recordTransfer(db, {
+        amountMinor: 20000,
+        fromAccount: "Cash",
+        toAccount: "GPay",
+        occurredAt: occurredAt + 60_000,
+      });
+      assert.equal(second.status, "created");
+
+      // Collision rejected when updating second to match first.
+      assert.throws(
+        () =>
+          updateTransaction(db, second.transaction.id, {
+            amountMinor: 50000,
+            account: "HDFC Bank",
+            toAccount: "GPay",
+            occurredAt,
+          }),
+        /already exists/
+      );
+
+      // Valid update modifies accounts, amount, and description cleanly.
+      const updated = updateTransaction(db, first.transaction.id, {
+        amountMinor: 75000,
+        account: "SBI",
+        toAccount: "Cash",
+        description: "ATM withdrawal",
+      });
+      assert.ok(updated);
+      assert.equal(updated.amountMinor, 75000);
+      assert.equal(updated.account, "SBI");
+      assert.equal(updated.toAccount, "Cash");
+      assert.equal(updated.recipientDisplayName, "SBI → Cash");
+      assert.equal(updated.description, "ATM withdrawal");
+
+      // Delete transfer without touching recipients.
+      assert.equal(deleteTransaction(db, first.transaction.id), true);
+      assert.equal(listTransactions(db).length, 1);
+      assert.equal(listRecipientsWithStats(db).length, 0);
     } finally {
       close();
     }

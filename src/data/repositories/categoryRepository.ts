@@ -3,12 +3,12 @@ import type {
   SqliteBindValue,
   SqliteExecutor,
 } from "@/data/db/types";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 
 interface CategoryRow {
   id: number;
   name: string;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   color: string | null;
   icon: string | null;
   is_default: number;
@@ -29,7 +29,7 @@ function mapCategoryRow(row: CategoryRow): CategoryRecord {
 
 export function listCategories(
   db: SqliteExecutor,
-  options?: { direction?: TransactionDirection }
+  options?: { direction?: CashflowDirection }
 ): CategoryRecord[] {
   const params: SqliteBindValue[] = [];
   const whereClause = options?.direction ? "WHERE direction = ?" : "";
@@ -63,7 +63,7 @@ export function getCategoryById(
 export function getCategoryByName(
   db: SqliteExecutor,
   name: string,
-  direction?: TransactionDirection
+  direction?: CashflowDirection
 ): CategoryRecord | null {
   const trimmed = name.trim();
   if (!trimmed) {
@@ -112,7 +112,7 @@ export function createCategory(
   db: SqliteExecutor,
   input: {
     name: string;
-    direction?: TransactionDirection;
+    direction?: CashflowDirection;
     color?: string | null;
     icon?: string | null;
     createdAt?: number;
@@ -122,7 +122,7 @@ export function createCategory(
   if (!trimmedName) {
     throw new Error("Category name cannot be empty");
   }
-  const direction: TransactionDirection = input.direction ?? "debit";
+  const direction: CashflowDirection = input.direction ?? "debit";
   if (getCategoryByName(db, trimmedName, direction)) {
     throw new Error(`Category "${trimmedName}" already exists`);
   }
@@ -148,7 +148,7 @@ export function updateCategory(
   id: number,
   patch: {
     name?: string;
-    direction?: TransactionDirection;
+    direction?: CashflowDirection;
     color?: string | null;
     icon?: string | null;
   }

@@ -8,33 +8,39 @@ import type {
   TransactionWithDetails,
 } from "@/data/db/types";
 import { upsertRecipient } from "@/data/repositories/recipientRepository";
+import { normalizeAccountLabel } from "@/features/onboarding/accountsCatalog";
 import {
   buildTransactionFingerprint,
+  buildTransferFingerprint,
   isValidTimestampMs,
   normalizeRecipientName,
 } from "@/features/parser/normalizer";
-import type { TransactionDirection } from "@/features/parser/types";
+import type {
+  CashflowDirection,
+  TransactionDirection,
+} from "@/features/parser/types";
 
 interface TransactionRow {
   id: number;
   amount_minor: number;
   currency: string;
   direction: TransactionDirection;
-  recipient_id: number;
+  recipient_id: number | null;
   category_id: number | null;
   occurred_at: number;
   fingerprint: string;
   raw_share_title: string | null;
   source: TransactionSource;
   account: string;
+  to_account: string | null;
   description: string | null;
   products: string | null;
   created_at: number;
 }
 
 interface TransactionDetailRow extends TransactionRow {
-  recipient_display_name: string;
-  recipient_normalized_name: string;
+  recipient_display_name: string | null;
+  recipient_normalized_name: string | null;
   category_name: string | null;
   category_color: string | null;
   category_icon: string | null;
@@ -43,7 +49,7 @@ interface TransactionDetailRow extends TransactionRow {
 export interface RecordTransactionInput {
   amountMinor: number;
   currency?: string;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   recipientDisplayName: string;
   occurredAt: number;
   fingerprint?: string;
@@ -62,6 +68,27 @@ export type RecordTransactionResult =
       transaction: TransactionWithDetails;
       recipient: RecipientRecord;
       needsCategorization: boolean;
+    }
+  | {
+      status: "duplicate";
+      transaction: TransactionWithDetails;
+    };
+
+export interface RecordTransferInput {
+  amountMinor: number;
+  currency?: string;
+  fromAccount: string;
+  toAccount: string;
+  occurredAt: number;
+  fingerprint?: string;
+  description?: string | null;
+  createdAt?: number;
+}
+
+export type RecordTransferResult =
+  | {
+      status: "created";
+      transaction: TransactionWithDetails;
     }
   | {
       status: "duplicate";
@@ -134,6 +161,7 @@ function mapTransactionRow(row: TransactionRow): TransactionRecord {
     rawShareTitle: row.raw_share_title,
     source: row.source,
     account: row.account,
+    toAccount: row.to_account,
     description: row.description,
     products: parseProducts(row.products),
     createdAt: row.created_at,
@@ -143,10 +171,13 @@ function mapTransactionRow(row: TransactionRow): TransactionRecord {
 function mapTransactionDetailRow(
   row: TransactionDetailRow
 ): TransactionWithDetails {
+  const fallbackName = row.to_account
+    ? `${row.account} → ${row.to_account}`
+    : row.account;
   return {
     ...mapTransactionRow(row),
-    recipientDisplayName: row.recipient_display_name,
-    recipientNormalizedName: row.recipient_normalized_name,
+    recipientDisplayName: row.recipient_display_name ?? fallbackName,
+    recipientNormalizedName: row.recipient_normalized_name ?? "",
     categoryName: row.category_name,
     categoryColor: row.category_color,
     categoryIcon: row.category_icon,
@@ -166,6 +197,7 @@ const TRANSACTION_DETAILS_SELECT = `
     t.raw_share_title,
     t.source,
     t.account,
+    t.to_account,
     t.description,
     t.products,
     t.created_at,
@@ -175,7 +207,7 @@ const TRANSACTION_DETAILS_SELECT = `
     c.color AS category_color,
     c.icon AS category_icon
   FROM transactions t
-  INNER JOIN recipients r ON r.id = t.recipient_id
+  LEFT JOIN recipients r ON r.id = t.recipient_id
   LEFT JOIN categories c ON c.id = t.category_id
 `;
 
@@ -319,6 +351,110 @@ export function recordTransaction(
   });
 }
 
+/**
+ * Atomically deduplicates and persists a self-transfer between two accounts.
+ */
+export function recordTransfer(
+  db: SqliteExecutor,
+  input: RecordTransferInput
+): RecordTransferResult {
+  if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor <= 0) {
+    throw new Error("Transfer amountMinor must be a positive integer");
+  }
+  if (!isValidTimestampMs(input.occurredAt)) {
+    throw new Error("Transfer occurredAt must be a valid epoch timestamp");
+  }
+
+  const createdAt = input.createdAt ?? Date.now();
+  if (!isValidTimestampMs(createdAt)) {
+    throw new Error("Transfer createdAt must be a valid epoch timestamp");
+  }
+
+  const fromAccount = normalizeAccountLabel(input.fromAccount);
+  const toAccount = normalizeAccountLabel(input.toAccount);
+  if (!fromAccount) {
+    throw new Error("Source account cannot be empty");
+  }
+  if (!toAccount) {
+    throw new Error("Destination account cannot be empty");
+  }
+  if (fromAccount.toLowerCase() === toAccount.toLowerCase()) {
+    throw new Error("Source and destination accounts must be different");
+  }
+
+  let fingerprint: string;
+  if (input.fingerprint !== undefined) {
+    const trimmedFp = input.fingerprint.trim();
+    if (!trimmedFp) {
+      throw new Error("Transfer fingerprint cannot be empty");
+    }
+    fingerprint = trimmedFp;
+  } else {
+    fingerprint = buildTransferFingerprint({
+      occurredAtMs: input.occurredAt,
+      amountMinor: input.amountMinor,
+      fromAccount,
+      toAccount,
+    });
+  }
+
+  const currency = input.currency?.trim()
+    ? input.currency.trim().toUpperCase()
+    : "INR";
+  const description = input.description?.trim()
+    ? input.description.trim()
+    : null;
+
+  return db.withTransactionSync(() => {
+    const existing = findTransactionByFingerprint(db, fingerprint);
+    if (existing) {
+      return {
+        status: "duplicate",
+        transaction: existing,
+      };
+    }
+
+    const insertResult = db.runSync(
+      `INSERT INTO transactions (
+         amount_minor,
+         currency,
+         direction,
+         recipient_id,
+         category_id,
+         occurred_at,
+         fingerprint,
+         raw_share_title,
+         source,
+         account,
+         to_account,
+         description,
+         products,
+         created_at
+       ) VALUES (?, ?, 'transfer', NULL, NULL, ?, ?, NULL, 'manual', ?, ?, ?, NULL, ?)`,
+      [
+        input.amountMinor,
+        currency,
+        input.occurredAt,
+        fingerprint,
+        fromAccount,
+        toAccount,
+        description,
+        createdAt,
+      ]
+    );
+
+    const created = getTransactionById(db, insertResult.lastInsertRowId);
+    if (!created) {
+      throw new Error("Failed to read inserted transfer");
+    }
+
+    return {
+      status: "created",
+      transaction: created,
+    };
+  });
+}
+
 export function listTransactions(
   db: SqliteExecutor,
   options?: {
@@ -332,7 +468,7 @@ export function listTransactions(
   const params: SqliteBindValue[] = [];
 
   if (options?.uncategorizedOnly) {
-    conditions.push("t.category_id IS NULL");
+    conditions.push("t.category_id IS NULL AND t.direction != 'transfer'");
   } else if (options?.categoryId !== undefined) {
     conditions.push("t.category_id = ?");
     params.push(options.categoryId);
@@ -370,10 +506,11 @@ export function updateTransaction(
   id: number,
   patch: {
     amountMinor?: number;
-    direction?: TransactionDirection;
+    direction?: CashflowDirection;
     occurredAt?: number;
     categoryId?: number | null;
     account?: string;
+    toAccount?: string | null;
     description?: string | null;
     products?: TransactionProduct[];
   }
@@ -390,26 +527,99 @@ export function updateTransaction(
       throw new Error("Transaction amountMinor must be a positive integer");
     }
 
-    const nextDirection =
-      patch.direction !== undefined ? patch.direction : existing.direction;
     const nextOccurredAt =
       patch.occurredAt !== undefined ? patch.occurredAt : existing.occurredAt;
     if (!isValidTimestampMs(nextOccurredAt)) {
       throw new Error("Transaction occurredAt must be a valid epoch timestamp");
     }
 
-    const nextCategoryId =
-      patch.categoryId !== undefined ? patch.categoryId : existing.categoryId;
-    const nextAccount =
-      patch.account !== undefined
-        ? patch.account.trim() || "GPay"
-        : existing.account;
     const nextDescription =
       patch.description !== undefined
         ? patch.description?.trim()
           ? patch.description.trim()
           : null
         : existing.description;
+
+    if (existing.direction === "transfer") {
+      if (patch.direction !== undefined) {
+        throw new Error(
+          "Self transfers cannot be converted to debit or credit transactions."
+        );
+      }
+      const nextFrom =
+        patch.account !== undefined
+          ? normalizeAccountLabel(patch.account)
+          : existing.account;
+      const nextTo =
+        patch.toAccount !== undefined
+          ? normalizeAccountLabel(patch.toAccount ?? "")
+          : normalizeAccountLabel(existing.toAccount ?? "");
+      if (!nextFrom) {
+        throw new Error("Source account cannot be empty");
+      }
+      if (!nextTo) {
+        throw new Error("Destination account cannot be empty");
+      }
+      if (nextFrom.toLowerCase() === nextTo.toLowerCase()) {
+        throw new Error("Source and destination accounts must be different");
+      }
+
+      const identityChanged =
+        nextAmount !== existing.amountMinor ||
+        nextOccurredAt !== existing.occurredAt ||
+        nextFrom.toLowerCase() !== existing.account.toLowerCase() ||
+        nextTo.toLowerCase() !== (existing.toAccount ?? "").toLowerCase();
+      const nextFingerprint = identityChanged
+        ? buildTransferFingerprint({
+            occurredAtMs: nextOccurredAt,
+            amountMinor: nextAmount,
+            fromAccount: nextFrom,
+            toAccount: nextTo,
+          })
+        : existing.fingerprint;
+
+      if (nextFingerprint !== existing.fingerprint) {
+        const collision = db.getFirstSync<{ id: number }>(
+          "SELECT id FROM transactions WHERE fingerprint = ? AND id != ?",
+          [nextFingerprint, id]
+        );
+        if (collision) {
+          throw new Error(
+            "A transfer with the same date, amount, and accounts already exists."
+          );
+        }
+      }
+
+      db.runSync(
+        `UPDATE transactions
+         SET amount_minor = ?, occurred_at = ?, fingerprint = ?, category_id = NULL, account = ?, to_account = ?, description = ?, products = NULL
+         WHERE id = ?`,
+        [
+          nextAmount,
+          nextOccurredAt,
+          nextFingerprint,
+          nextFrom,
+          nextTo,
+          nextDescription,
+          id,
+        ]
+      );
+
+      return getTransactionById(db, id);
+    }
+
+    if (patch.toAccount !== undefined && patch.toAccount !== null) {
+      throw new Error("Only self transfers can have a destination account.");
+    }
+
+    const nextDirection =
+      patch.direction !== undefined ? patch.direction : existing.direction;
+    const nextCategoryId =
+      patch.categoryId !== undefined ? patch.categoryId : existing.categoryId;
+    const nextAccount =
+      patch.account !== undefined
+        ? patch.account.trim() || "GPay"
+        : existing.account;
     const nextProductsJson =
       patch.products !== undefined
         ? serializeProducts(patch.products)
@@ -457,7 +667,10 @@ export function updateTransaction(
       ]
     );
 
-    if (nextOccurredAt !== existing.occurredAt) {
+    if (
+      nextOccurredAt !== existing.occurredAt &&
+      existing.recipientId !== null
+    ) {
       db.runSync(
         `UPDATE recipients
          SET last_seen_at = COALESCE(
@@ -475,7 +688,7 @@ export function updateTransaction(
 
 export function deleteTransaction(db: SqliteExecutor, id: number): boolean {
   return db.withTransactionSync(() => {
-    const existing = db.getFirstSync<{ recipient_id: number }>(
+    const existing = db.getFirstSync<{ recipient_id: number | null }>(
       "SELECT recipient_id FROM transactions WHERE id = ?",
       [id]
     );
@@ -486,6 +699,10 @@ export function deleteTransaction(db: SqliteExecutor, id: number): boolean {
     const result = db.runSync("DELETE FROM transactions WHERE id = ?", [id]);
     if (result.changes === 0) {
       return false;
+    }
+
+    if (existing.recipient_id === null) {
+      return true;
     }
 
     const stats = db.getFirstSync<{
@@ -516,7 +733,7 @@ export function deleteTransaction(db: SqliteExecutor, id: number): boolean {
 
 export function countUncategorizedTransactions(db: SqliteExecutor): number {
   const row = db.getFirstSync<{ count: number }>(
-    "SELECT COUNT(*) AS count FROM transactions WHERE category_id IS NULL"
+    "SELECT COUNT(*) AS count FROM transactions WHERE category_id IS NULL AND direction != 'transfer'"
   );
   return row?.count ?? 0;
 }

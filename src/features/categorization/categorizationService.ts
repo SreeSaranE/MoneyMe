@@ -8,7 +8,7 @@ import {
   type UncategorizedRecipientSummary,
 } from "@/data/repositories/recipientRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 
 export interface CategorizationQueueSnapshot {
   uncategorizedRecipients: UncategorizedRecipientSummary[];
@@ -20,7 +20,7 @@ export interface CategorizationQueueSnapshot {
 export interface LearnRecipientCategoryResult {
   recipient: RecipientRecord;
   categoryName: string;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   backfilledCount: number;
 }
 
@@ -46,7 +46,7 @@ export function learnRecipientCategory(
   params: {
     recipientId: number;
     categoryId: number;
-    direction?: TransactionDirection;
+    direction?: CashflowDirection;
   }
 ): LearnRecipientCategoryResult {
   const category = getCategoryById(db, params.categoryId);
@@ -86,7 +86,7 @@ export function learnRecipientCategory(
 export function forgetRecipientCategory(
   db: SqliteExecutor,
   recipientId: number,
-  direction: TransactionDirection = "debit"
+  direction: CashflowDirection = "debit"
 ): RecipientRecord | null {
   const { recipient } = assignRecipientCategory(db, recipientId, null, direction);
   return recipient;
@@ -99,7 +99,7 @@ export function forgetRecipientCategory(
 export function resolveLearnedCategoryId(
   db: SqliteExecutor,
   recipientDisplayName: string,
-  direction: TransactionDirection = "debit"
+  direction: CashflowDirection = "debit"
 ): number | null {
   const normalized = normalizeRecipientName(recipientDisplayName);
   if (!normalized) {

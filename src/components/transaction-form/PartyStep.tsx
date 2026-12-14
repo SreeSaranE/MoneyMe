@@ -10,7 +10,7 @@ import {
 
 import { CloseIcon, PillButton, SearchIcon, SectionLabel } from "@/components/ui";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -23,7 +23,7 @@ interface PartyStepProps {
   step: "from" | "to";
   fallback: PendingShareFallback | null;
   fallbackQueueCount?: number;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   amountMinor: number;
   currency: string;
   account: string;

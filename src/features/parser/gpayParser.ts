@@ -5,7 +5,11 @@ import {
   normalizeRecipientName,
   parseAmountToMinorUnits,
 } from "./normalizer";
-import type { ParseResult, ParsedTransaction, TransactionDirection } from "./types";
+import type {
+  CashflowDirection,
+  ParseResult,
+  ParsedTransaction,
+} from "./types";
 
 type ParserStrategy = (candidate: string, rawTitle: string) => ParsedTransaction | null;
 
@@ -166,7 +170,7 @@ function buildParsedTransaction(params: {
   rawEpoch: string;
   rawAmount: string;
   rawRecipient: string;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   rawTitle: string;
   strategy: string;
 }): ParsedTransaction | null {
@@ -288,7 +292,7 @@ function parseGPayFilenameV1(
     return null;
   }
 
-  const direction: TransactionDirection =
+  const direction: CashflowDirection =
     rawDirection.toLowerCase() === "from" ? "credit" : "debit";
 
   return buildParsedTransaction({

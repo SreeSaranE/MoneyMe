@@ -2,6 +2,7 @@ import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { CategoryBadge } from "@/components/ui/CategoryIcon";
+import { TransferIcon } from "@/components/ui/Icons";
 import type { TransactionWithDetails } from "@/data/db/types";
 import { useTheme } from "@/theme";
 import {
@@ -26,15 +27,18 @@ export const TransactionRow = memo(function TransactionRow({
   isFirst = false,
   isLast = false,
 }: TransactionRowProps) {
-  const { colors, typography } = useTheme();
+  const { colors, radii, typography } = useTheme();
   const isCredit = transaction.direction === "credit";
+  const isTransfer = transaction.direction === "transfer";
   const isUncategorized = transaction.categoryId === null;
 
-  const amountColor = isCredit
-    ? colors.success
-    : debitRed
-      ? colors.danger
-      : colors.text;
+  const amountColor = isTransfer
+    ? colors.accent
+    : isCredit
+      ? colors.success
+      : debitRed
+        ? colors.danger
+        : colors.text;
 
   return (
     <Pressable
@@ -51,12 +55,26 @@ export const TransactionRow = memo(function TransactionRow({
       ]}
     >
       <View style={styles.rowMain}>
-        <CategoryBadge
-          icon={transaction.categoryIcon}
-          color={transaction.categoryColor}
-          size={32}
-          uncategorized={isUncategorized}
-        />
+        {isTransfer ? (
+          <View
+            style={[
+              styles.transferBadge,
+              {
+                backgroundColor: colors.accentSoft,
+                borderRadius: radii.pill,
+              },
+            ]}
+          >
+            <TransferIcon size={16} color={colors.accent} />
+          </View>
+        ) : (
+          <CategoryBadge
+            icon={transaction.categoryIcon}
+            color={transaction.categoryColor}
+            size={32}
+            uncategorized={isUncategorized}
+          />
+        )}
         <View style={styles.textCol}>
           <Text
             style={[typography.rowTitle, { color: colors.text }]}
@@ -73,7 +91,9 @@ export const TransactionRow = memo(function TransactionRow({
               ]}
               numberOfLines={1}
             >
-              {transaction.categoryName ?? "Uncategorized"}
+              {isTransfer
+                ? "Self Transfer"
+                : (transaction.categoryName ?? "Uncategorized")}
             </Text>
             <Text
               style={[
@@ -124,6 +144,12 @@ const styles = StyleSheet.create({
     gap: 12,
     flex: 1,
     minWidth: 0,
+  },
+  transferBadge: {
+    width: 32,
+    height: 32,
+    alignItems: "center",
+    justifyContent: "center",
   },
   textCol: {
     flex: 1,

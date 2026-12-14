@@ -6,7 +6,7 @@ import { FONT_FAMILY, useTheme } from "@/theme";
 import { ChevronIcon } from "./Icons";
 
 export interface TopBarProps {
-  variant?: "brand" | "title" | "back";
+  variant?: "brand" | "title" | "back" | "none";
   title?: string;
   onBack?: () => void;
   right?: ReactNode;
@@ -51,6 +51,8 @@ export function TopBar({
           <ChevronIcon size={14} color={colors.text} direction="left" />
           <Text style={[styles.backText, { color: colors.text }]}>Back</Text>
         </Pressable>
+      ) : variant === "none" ? (
+        <View />
       ) : variant === "title" ? (
         <Text
           style={[typography.headline, styles.titleTruncate, { color: colors.text }]}

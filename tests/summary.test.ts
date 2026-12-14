@@ -6,6 +6,7 @@ import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
   listTransactions,
   recordTransaction,
+  recordTransfer,
 } from "@/data/repositories/transactionRepository";
 import {
   computeAccountSummaries,
@@ -557,9 +558,12 @@ describe("account summaries and filtering", () => {
         isOwned: true,
         totalDebitMinor: 2000,
         totalCreditMinor: 4000,
+        transferInMinor: 0,
+        transferOutMinor: 0,
         netMinor: 2000,
         debitCount: 2,
         creditCount: 1,
+        transferCount: 0,
         transactionCount: 3,
       });
       // PhonePe: 0 activity in Dec.
@@ -568,9 +572,12 @@ describe("account summaries and filtering", () => {
         isOwned: true,
         totalDebitMinor: 0,
         totalCreditMinor: 0,
+        transferInMinor: 0,
+        transferOutMinor: 0,
         netMinor: 0,
         debitCount: 0,
         creditCount: 0,
+        transferCount: 0,
         transactionCount: 0,
       });
       // Cash: debit 2500, credit 0, net = -2500.
@@ -579,9 +586,12 @@ describe("account summaries and filtering", () => {
         isOwned: true,
         totalDebitMinor: 2500,
         totalCreditMinor: 0,
+        transferInMinor: 0,
+        transferOutMinor: 0,
         netMinor: -2500,
         debitCount: 1,
         creditCount: 0,
+        transferCount: 0,
         transactionCount: 1,
       });
       // Paytm (historical non-owned): merged case-insensitively.
@@ -590,15 +600,20 @@ describe("account summaries and filtering", () => {
         isOwned: false,
         totalDebitMinor: 1200,
         totalCreditMinor: 3000,
+        transferInMinor: 0,
+        transferOutMinor: 0,
         netMinor: 1800,
         debitCount: 1,
         creditCount: 1,
+        transferCount: 0,
         transactionCount: 2,
       });
 
       assert.equal(decSnapshot.totalDebitMinor, 5700);
       assert.equal(decSnapshot.totalCreditMinor, 7000);
+      assert.equal(decSnapshot.totalTransferMinor, 0);
       assert.equal(decSnapshot.netMinor, 1300);
+      assert.equal(decSnapshot.transferCount, 0);
       assert.equal(decSnapshot.transactionCount, 6);
 
       // All Time (targetMonth = null): includes Nov Paytm and Jan PhonePe, ignores invalid timestamps.
@@ -616,8 +631,82 @@ describe("account summaries and filtering", () => {
 
       assert.equal(allTimeSnapshot.totalDebitMinor, 18700);
       assert.equal(allTimeSnapshot.totalCreditMinor, 7000);
+      assert.equal(allTimeSnapshot.totalTransferMinor, 0);
       assert.equal(allTimeSnapshot.netMinor, -11700);
+      assert.equal(allTimeSnapshot.transferCount, 0);
       assert.equal(allTimeSnapshot.transactionCount, 8);
+    } finally {
+      close();
+    }
+  });
+
+  it("excludes self transfers from monthly summaries and tracks transfer in/out on both accounts", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const dec5 = new Date(2026, 11, 5, 10, 0, 0).getTime();
+      const dec6 = new Date(2026, 11, 6, 12, 0, 0).getTime();
+
+      recordTransaction(db, {
+        amountMinor: 10000,
+        direction: "debit",
+        recipientDisplayName: "Store",
+        occurredAt: dec5,
+        account: "GPay",
+      });
+      recordTransaction(db, {
+        amountMinor: 50000,
+        direction: "credit",
+        recipientDisplayName: "Employer",
+        occurredAt: dec5 + 1000,
+        account: "HDFC Bank",
+      });
+      recordTransfer(db, {
+        amountMinor: 25000,
+        fromAccount: "HDFC Bank",
+        toAccount: "GPay",
+        occurredAt: dec6,
+      });
+
+      const txs = listTransactions(db);
+      const monthly = computeMonthlySummary(txs, { year: 2026, month: 11 });
+      assert.equal(monthly.totalDebitMinor, 10000);
+      assert.equal(monthly.totalCreditMinor, 50000);
+      assert.equal(monthly.netMinor, 40000);
+      assert.equal(monthly.transactionCount, 2);
+
+      const sevenDay = computeLast7DaysSpend(txs, dec6);
+      assert.equal(sevenDay.totalMinor, 10000);
+
+      const accountsSnapshot = computeAccountSummaries(
+        txs,
+        ["HDFC Bank", "GPay"],
+        { year: 2026, month: 11 }
+      );
+      assert.equal(accountsSnapshot.totalDebitMinor, 10000);
+      assert.equal(accountsSnapshot.totalCreditMinor, 50000);
+      assert.equal(accountsSnapshot.totalTransferMinor, 25000);
+      assert.equal(accountsSnapshot.transferCount, 1);
+      assert.equal(accountsSnapshot.transactionCount, 3);
+
+      const hdfc = accountsSnapshot.items[0];
+      assert.equal(hdfc.account, "HDFC Bank");
+      assert.equal(hdfc.totalCreditMinor, 50000);
+      assert.equal(hdfc.transferOutMinor, 25000);
+      assert.equal(hdfc.transferInMinor, 0);
+      assert.equal(hdfc.transferCount, 1);
+      assert.equal(hdfc.transactionCount, 2);
+
+      const gpay = accountsSnapshot.items[1];
+      assert.equal(gpay.account, "GPay");
+      assert.equal(gpay.totalDebitMinor, 10000);
+      assert.equal(gpay.transferInMinor, 25000);
+      assert.equal(gpay.transferOutMinor, 0);
+      assert.equal(gpay.transferCount, 1);
+      assert.equal(gpay.transactionCount, 2);
+
+      assert.equal(matchesAccountFilter("HDFC Bank", "hdfc bank", "GPay"), true);
+      assert.equal(matchesAccountFilter("HDFC Bank", "gpay", "GPay"), true);
+      assert.equal(matchesAccountFilter("HDFC Bank", "Cash", "GPay"), false);
     } finally {
       close();
     }

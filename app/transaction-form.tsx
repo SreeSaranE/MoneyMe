@@ -45,7 +45,7 @@ import {
 } from "@/data/db/types";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -70,7 +70,7 @@ const STEP_SLIDE_DISTANCE_PX = 14;
 
 function getRecipientCategoryId(
   recipient: RecipientSummary | null | undefined,
-  direction: TransactionDirection
+  direction: CashflowDirection
 ): number | null {
   if (!recipient) {
     return null;
@@ -81,7 +81,13 @@ function getRecipientCategoryId(
 }
 
 export default function TransactionFormScreen() {
-  const params = useLocalSearchParams<{ id?: string; mode?: string }>();
+  const params = useLocalSearchParams<{
+    id?: string;
+    mode?: string;
+    direction?: string;
+  }>();
+  const initialCreateDirection: CashflowDirection =
+    params.direction === "credit" ? "credit" : "debit";
   const rawId = typeof params.id === "string" ? params.id.trim() : "";
   const hasEditingParam = rawId.length > 0;
   const parsedId = hasEditingParam ? Number(rawId) : null;
@@ -141,8 +147,12 @@ export default function TransactionFormScreen() {
   const [step, setStep] = useState<FormStep>(
     isEditMode ? "details" : "amount"
   );
-  const [direction, setDirection] = useState<TransactionDirection>(
-    existingTx?.direction ?? "debit"
+  const [direction, setDirection] = useState<CashflowDirection>(() =>
+    existingTx
+      ? existingTx.direction === "credit"
+        ? "credit"
+        : "debit"
+      : initialCreateDirection
   );
   const [amountMinor, setAmountMinor] = useState<number>(
     existingTx ? existingTx.amountMinor : 0
@@ -209,7 +219,7 @@ export default function TransactionFormScreen() {
 
   const resetCreateForm = useCallback(() => {
     setStep("amount");
-    setDirection("debit");
+    setDirection(initialCreateDirection);
     setAmountMinor(0);
     setAmountBuf("");
     setAccount(defaultAccount);
@@ -231,14 +241,20 @@ export default function TransactionFormScreen() {
     isSubmittingRef.current = false;
     isDeletingRef.current = false;
     fallbackHandledRef.current = false;
-  }, [defaultAccount]);
+  }, [defaultAccount, initialCreateDirection]);
+
+  useEffect(() => {
+    if (!hasEditingParam && !isEditMode) {
+      setDirection(initialCreateDirection);
+    }
+  }, [hasEditingParam, isEditMode, initialCreateDirection]);
 
   useEffect(() => {
     if (existingTx !== null && hydratedEditIdRef.current !== existingTx.id) {
       hydratedEditIdRef.current = existingTx.id;
       prevStepRef.current = "details";
       setStep("details");
-      setDirection(existingTx.direction);
+      setDirection(existingTx.direction === "credit" ? "credit" : "debit");
       setAmountMinor(existingTx.amountMinor);
       setAmountBuf(minorToNumpadBuffer(existingTx.amountMinor));
       setAccount(existingTx.account);
@@ -631,7 +647,7 @@ export default function TransactionFormScreen() {
     return () => sub.remove();
   }, [hasEditingParam, isEditMode, step, handleBack, handlePromptCancel]);
 
-  const handleChangeDirection = (nextDir: TransactionDirection) => {
+  const handleChangeDirection = (nextDir: CashflowDirection) => {
     if (nextDir === direction) {
       return;
     }
@@ -1039,6 +1055,7 @@ export default function TransactionFormScreen() {
   const activeFallback = isFallback ? pendingFallback : null;
   const isAccountStep =
     (step === "from" && !isCredit) || (step === "to" && isCredit);
+  const showBackButton = isEditMode || step !== "amount";
 
   if (hasEditingParam && existingTx === null && !isDeletingRef.current) {
     return (
@@ -1087,7 +1104,8 @@ export default function TransactionFormScreen() {
       edges={["top", "bottom"]}
     >
       <TopBar
-        variant="back"
+        variant={showBackButton ? "back" : "none"}
+        bordered
         onBack={handleBack}
         right={
           <View style={styles.topBarRight}>
@@ -1307,7 +1325,6 @@ export default function TransactionFormScreen() {
               onFocusProductAmount={focusProductAmount}
               onSave={handleSave}
               onDelete={handleDelete}
-              onPromptCancel={handlePromptCancel}
             />
           )}
         </Animated.View>

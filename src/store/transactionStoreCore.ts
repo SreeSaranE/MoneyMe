@@ -31,8 +31,10 @@ import {
 } from "@/data/repositories/recipientRepository";
 import {
   deleteTransaction,
+  getTransactionById,
   listTransactions,
   recordTransaction,
+  recordTransfer,
   updateTransaction,
 } from "@/data/repositories/transactionRepository";
 import {
@@ -50,7 +52,7 @@ import {
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
 import { sanitizeAccountList } from "@/features/onboarding/accountsCatalog";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import {
   processIncomingShareIntentBatch,
   type ShareIntakeOutcome,
@@ -74,7 +76,7 @@ export interface PendingShareFallback {
 export interface ManualTransactionInput {
   recipientDisplayName: string;
   amountMinor: number;
-  direction: TransactionDirection;
+  direction: CashflowDirection;
   occurredAt: number;
   categoryId: number | null;
   rememberForRecipient?: boolean;
@@ -86,13 +88,29 @@ export interface ManualTransactionInput {
 
 export interface UpdateTransactionInput {
   amountMinor?: number;
-  direction?: TransactionDirection;
+  direction?: CashflowDirection;
   occurredAt?: number;
   categoryId?: number | null;
   rememberForRecipient?: boolean;
   account?: string;
   description?: string | null;
   products?: TransactionProduct[];
+}
+
+export interface SelfTransferInput {
+  amountMinor: number;
+  fromAccount: string;
+  toAccount: string;
+  occurredAt: number;
+  description?: string | null;
+}
+
+export interface UpdateSelfTransferInput {
+  amountMinor?: number;
+  fromAccount?: string;
+  toAccount?: string;
+  occurredAt?: number;
+  description?: string | null;
 }
 
 export interface TransactionStoreState {
@@ -120,19 +138,21 @@ export interface TransactionStoreState {
   handleIncomingShare: (shareIntent: ShareIntent) => ShareIntakeOutcome;
   addManualTransaction: (input: ManualTransactionInput) => boolean;
   editTransaction: (id: number, patch: UpdateTransactionInput) => boolean;
+  addSelfTransfer: (input: SelfTransferInput) => boolean;
+  editSelfTransfer: (id: number, patch: UpdateSelfTransferInput) => boolean;
   removeTransaction: (id: number) => boolean;
   assignCategoryToRecipient: (
     recipientId: number,
     categoryId: number,
-    direction?: TransactionDirection
+    direction?: CashflowDirection
   ) => boolean;
   clearLearnedRecipientCategory: (
     recipientId: number,
-    direction?: TransactionDirection
+    direction?: CashflowDirection
   ) => boolean;
   addCategory: (input: {
     name: string;
-    direction?: TransactionDirection;
+    direction?: CashflowDirection;
     color?: string | null;
     icon?: string | null;
   }) => boolean;
@@ -140,7 +160,7 @@ export interface TransactionStoreState {
     id: number,
     patch: {
       name?: string;
-      direction?: TransactionDirection;
+      direction?: CashflowDirection;
       color?: string | null;
       icon?: string | null;
     }
@@ -541,6 +561,21 @@ export function createTransactionStoreState(
     editTransaction(id, patch) {
       try {
         const db = deps.getDatabase();
+        const existingBefore = getTransactionById(db, id);
+        if (!existingBefore) {
+          set({ toast: nextToast("error", "Transaction not found.") });
+          return false;
+        }
+        if (existingBefore.direction === "transfer") {
+          set({
+            toast: nextToast(
+              "error",
+              "Self transfers must be edited from the transfer editor."
+            ),
+          });
+          return false;
+        }
+
         const updated = db.withTransactionSync(() => {
           let nextTx = updateTransaction(db, id, {
             amountMinor: patch.amountMinor,
@@ -583,7 +618,9 @@ export function createTransactionStoreState(
           if (
             patch.rememberForRecipient &&
             patch.categoryId !== undefined &&
-            patch.categoryId !== null
+            patch.categoryId !== null &&
+            nextTx.recipientId !== null &&
+            nextTx.direction !== "transfer"
           ) {
             learnRecipientCategory(db, {
               recipientId: nextTx.recipientId,
@@ -612,6 +649,82 @@ export function createTransactionStoreState(
               ? `Updated & learned category for ${updated.recipientDisplayName}.`
               : "Transaction updated."
           ),
+        });
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ toast: nextToast("error", message) });
+        return false;
+      }
+    },
+
+    addSelfTransfer(input) {
+      try {
+        const db = deps.getDatabase();
+        const recorded = recordTransfer(db, {
+          amountMinor: input.amountMinor,
+          fromAccount: input.fromAccount,
+          toAccount: input.toAccount,
+          occurredAt: input.occurredAt,
+          description: input.description,
+        });
+
+        if (recorded.status === "duplicate") {
+          set({
+            toast: nextToast("info", "Duplicate self transfer already exists."),
+          });
+          return false;
+        }
+
+        const snapshot = readLedgerSnapshot(db);
+        const amountLabel = formatMinorCurrency(
+          recorded.transaction.amountMinor,
+          recorded.transaction.currency
+        );
+        set({
+          ...snapshot,
+          toast: nextToast(
+            "success",
+            `Transferred ${amountLabel} (${recorded.transaction.account} → ${recorded.transaction.toAccount})`
+          ),
+        });
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ toast: nextToast("error", message) });
+        return false;
+      }
+    },
+
+    editSelfTransfer(id, patch) {
+      try {
+        const db = deps.getDatabase();
+        const existing = getTransactionById(db, id);
+        if (!existing) {
+          set({ toast: nextToast("error", "Transfer not found.") });
+          return false;
+        }
+        if (existing.direction !== "transfer") {
+          set({ toast: nextToast("error", "Selected entry is not a self transfer.") });
+          return false;
+        }
+
+        const updated = updateTransaction(db, id, {
+          amountMinor: patch.amountMinor,
+          occurredAt: patch.occurredAt,
+          account: patch.fromAccount,
+          toAccount: patch.toAccount,
+          description: patch.description,
+        });
+        if (!updated) {
+          set({ toast: nextToast("error", "Transfer not found.") });
+          return false;
+        }
+
+        const snapshot = readLedgerSnapshot(db);
+        set({
+          ...snapshot,
+          toast: nextToast("success", "Transfer updated."),
         });
         return true;
       } catch (err) {
@@ -712,7 +825,7 @@ export function createTransactionStoreState(
           set({ toast: nextToast("error", "Category name cannot be empty.") });
           return false;
         }
-        const direction: TransactionDirection = input.direction ?? "debit";
+        const direction: CashflowDirection = input.direction ?? "debit";
         const db = deps.getDatabase();
         if (getCategoryByName(db, trimmed, direction)) {
           set({

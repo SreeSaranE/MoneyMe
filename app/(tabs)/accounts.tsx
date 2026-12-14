@@ -23,6 +23,7 @@ import {
   SegmentedControl,
   SurfaceCard,
   TopBar,
+  TransferIcon,
   type SegmentOption,
 } from "@/components/ui";
 import {
@@ -311,6 +312,44 @@ export default function AccountsScreen() {
                       </Text>
                     </View>
                   </View>
+
+                  {item.transferCount > 0 ? (
+                    <View
+                      style={[
+                        styles.transferRow,
+                        { borderTopColor: colors.separator },
+                      ]}
+                    >
+                      <View style={styles.transferLabelGroup}>
+                        <TransferIcon size={13} color={colors.accent} />
+                        <Text
+                          style={[
+                            typography.bentoCaption,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          Transfers
+                        </Text>
+                      </View>
+                      <Text
+                        style={[styles.transferValue, { color: colors.accent }]}
+                        numberOfLines={1}
+                      >
+                        {hideAmounts
+                          ? formatMaskedCurrency("", true)
+                          : [
+                              item.transferInMinor > 0
+                                ? `In ${formatMinorCurrency(item.transferInMinor)}`
+                                : null,
+                              item.transferOutMinor > 0
+                                ? `Out ${formatMinorCurrency(item.transferOutMinor)}`
+                                : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                      </Text>
+                    </View>
+                  ) : null}
                 </SurfaceCard>
               </Pressable>
             );
@@ -431,6 +470,26 @@ const styles = StyleSheet.create({
     fontSize: 17,
     lineHeight: 22,
     fontVariant: ["tabular-nums"],
+  },
+  transferRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+  },
+  transferLabelGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  transferValue: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontVariant: ["tabular-nums"],
+    flexShrink: 1,
   },
   manageCard: {
     marginTop: 4,

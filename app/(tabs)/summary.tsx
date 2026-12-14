@@ -27,7 +27,7 @@ import {
   computeMonthlySummary,
   getAvailableMonths,
 } from "@/features/analytics/summaryService";
-import type { TransactionDirection } from "@/features/parser/types";
+import type { CashflowDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -36,7 +36,7 @@ import {
   formatMinorCurrency,
 } from "@/utils/formatters";
 
-const BREAKDOWN_OPTIONS: readonly SegmentOption<TransactionDirection>[] = [
+const BREAKDOWN_OPTIONS: readonly SegmentOption<CashflowDirection>[] = [
   { value: "debit", label: "Spending" },
   { value: "credit", label: "Income" },
 ];
@@ -73,7 +73,7 @@ export default function SummaryScreen() {
     () => months[0]?.key ?? ""
   );
   const [breakdownDirection, setBreakdownDirection] =
-    useState<TransactionDirection>("debit");
+    useState<CashflowDirection>("debit");
 
   useEffect(() => {
     if (months.length > 0 && !months.some((m) => m.key === selectedKey)) {

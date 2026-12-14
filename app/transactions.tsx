@@ -41,7 +41,7 @@ import { normalizeAccountLabel } from "@/features/onboarding/accountsCatalog";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
-type DirectionFilter = "all" | "debit" | "credit";
+type DirectionFilter = "all" | "debit" | "credit" | "transfer";
 
 type TransactionListItem =
   | {
@@ -62,6 +62,7 @@ const DIRECTION_OPTIONS: readonly SegmentOption<DirectionFilter>[] = [
   { value: "all", label: "All" },
   { value: "debit", label: "Paid" },
   { value: "credit", label: "Received" },
+  { value: "transfer", label: "Transfers" },
 ];
 
 function normalizeRouteAccountParam(
@@ -104,7 +105,10 @@ export default function TransactionsScreen() {
   const filteredTransactions = useMemo(() => {
     const query = deferredSearchQuery.trim().toLowerCase();
     return transactions.filter((tx) => {
-      if (accountFilter && !matchesAccountFilter(tx.account, accountFilter)) {
+      if (
+        accountFilter &&
+        !matchesAccountFilter(tx.account, accountFilter, tx.toAccount)
+      ) {
         return false;
       }
       if (directionFilter !== "all" && tx.direction !== directionFilter) {
@@ -113,9 +117,14 @@ export default function TransactionsScreen() {
       if (!query) {
         return true;
       }
-      const cat = (tx.categoryName ?? "Uncategorized").toLowerCase();
+      const cat = (
+        tx.direction === "transfer"
+          ? "Self Transfer"
+          : (tx.categoryName ?? "Uncategorized")
+      ).toLowerCase();
       const recipient = tx.recipientDisplayName.toLowerCase();
       const account = tx.account.toLowerCase();
+      const toAccount = (tx.toAccount ?? "").toLowerCase();
       const desc = (tx.description ?? "").toLowerCase();
       const hasMatchingProduct = tx.products.some((p) =>
         p.name.toLowerCase().includes(query)
@@ -124,6 +133,7 @@ export default function TransactionsScreen() {
         recipient.includes(query) ||
         cat.includes(query) ||
         account.includes(query) ||
+        toAccount.includes(query) ||
         desc.includes(query) ||
         hasMatchingProduct
       );
@@ -158,7 +168,8 @@ export default function TransactionsScreen() {
 
   const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
     router.push({
-      pathname: "/transaction-form",
+      pathname:
+        tx.direction === "transfer" ? "/self-transfer" : "/transaction-form",
       params: { id: String(tx.id) },
     });
   }, []);

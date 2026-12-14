@@ -98,3 +98,19 @@ export function buildTransactionFingerprint(params: {
   const epochSec = Math.floor(params.occurredAtMs / 1000);
   return `v1:${epochSec}|${params.amountMinor}|${params.direction}|${params.normalizedRecipient}`;
 }
+
+export function buildTransferFingerprint(params: {
+  occurredAtMs: number;
+  amountMinor: number;
+  fromAccount: string;
+  toAccount: string;
+}): string {
+  const fromNormalized = params.fromAccount.trim().replace(/\s+/g, " ").toLowerCase();
+  const toNormalized = params.toAccount.trim().replace(/\s+/g, " ").toLowerCase();
+  return buildTransactionFingerprint({
+    occurredAtMs: params.occurredAtMs,
+    amountMinor: params.amountMinor,
+    direction: "transfer",
+    normalizedRecipient: `${fromNormalized}->${toNormalized}`,
+  });
+}

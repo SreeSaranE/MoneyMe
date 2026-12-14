@@ -738,4 +738,85 @@ describe("useTransactionStore core", () => {
       ctx.close();
     }
   });
+
+  it("records, edits, deduplicates, and deletes self transfers via store actions", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+
+      // Same-account error.
+      assert.equal(
+        ctx.store.getState().addSelfTransfer({
+          amountMinor: 5000,
+          fromAccount: "GPay",
+          toAccount: "  gpay ",
+          occurredAt: 1796369482000,
+        }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "error");
+
+      // Valid transfer creation.
+      assert.equal(
+        ctx.store.getState().addSelfTransfer({
+          amountMinor: 120000,
+          fromAccount: "HDFC Bank",
+          toAccount: "GPay",
+          occurredAt: 1796369482000,
+          description: "Wallet refill",
+        }),
+        true
+      );
+      assert.equal(ctx.store.getState().transactions.length, 1);
+      assert.equal(ctx.store.getState().uncategorizedCount, 0);
+      assert.equal(ctx.store.getState().pendingRecipientCount, 0);
+      assert.equal(ctx.store.getState().recipients.length, 0);
+      assert.equal(ctx.store.getState().toast?.tone, "success");
+
+      const created = ctx.store.getState().transactions[0];
+      assert.equal(created.direction, "transfer");
+      assert.equal(created.account, "HDFC Bank");
+      assert.equal(created.toAccount, "GPay");
+
+      // Duplicate transfer is rejected with info toast.
+      assert.equal(
+        ctx.store.getState().addSelfTransfer({
+          amountMinor: 120000,
+          fromAccount: "HDFC Bank",
+          toAccount: "GPay",
+          occurredAt: 1796369482500,
+        }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "info");
+
+      // editTransaction rejects transfer rows cleanly.
+      assert.equal(
+        ctx.store.getState().editTransaction(created.id, { amountMinor: 5000 }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "error");
+
+      // editSelfTransfer updates amount and destination account.
+      assert.equal(
+        ctx.store.getState().editSelfTransfer(created.id, {
+          amountMinor: 150000,
+          fromAccount: "HDFC Bank",
+          toAccount: "Cash",
+          description: "ATM",
+        }),
+        true
+      );
+      const updated = ctx.store.getState().transactions[0];
+      assert.equal(updated.amountMinor, 150000);
+      assert.equal(updated.toAccount, "Cash");
+      assert.equal(updated.description, "ATM");
+
+      // removeTransaction deletes transfer cleanly.
+      assert.equal(ctx.store.getState().removeTransaction(created.id), true);
+      assert.equal(ctx.store.getState().transactions.length, 0);
+    } finally {
+      ctx.close();
+    }
+  });
 });

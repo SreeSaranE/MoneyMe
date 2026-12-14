@@ -101,7 +101,8 @@ export default function DashboardScreen() {
 
   const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
     router.push({
-      pathname: "/transaction-form",
+      pathname:
+        tx.direction === "transfer" ? "/self-transfer" : "/transaction-form",
       params: { id: String(tx.id) },
     });
   }, []);

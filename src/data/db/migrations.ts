@@ -175,6 +175,90 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 6,
+    name: "self_transfers",
+    disableForeignKeys: true,
+    up(db) {
+      db.execSync(`
+        CREATE TABLE transactions_v6 (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+          currency TEXT NOT NULL DEFAULT 'INR',
+          direction TEXT NOT NULL DEFAULT 'debit' CHECK (direction IN ('debit', 'credit', 'transfer')),
+          recipient_id INTEGER REFERENCES recipients(id),
+          category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+          occurred_at INTEGER NOT NULL,
+          fingerprint TEXT NOT NULL UNIQUE,
+          raw_share_title TEXT,
+          source TEXT NOT NULL DEFAULT 'gpay_share' CHECK (source IN ('gpay_share', 'manual')),
+          account TEXT NOT NULL DEFAULT 'GPay',
+          to_account TEXT,
+          description TEXT,
+          products TEXT,
+          created_at INTEGER NOT NULL,
+          CHECK (
+            (direction = 'transfer' AND recipient_id IS NULL AND category_id IS NULL AND to_account IS NOT NULL AND length(trim(to_account)) > 0)
+            OR
+            (direction IN ('debit', 'credit') AND recipient_id IS NOT NULL AND to_account IS NULL)
+          )
+        );
+
+        INSERT INTO transactions_v6 (
+          id,
+          amount_minor,
+          currency,
+          direction,
+          recipient_id,
+          category_id,
+          occurred_at,
+          fingerprint,
+          raw_share_title,
+          source,
+          account,
+          to_account,
+          description,
+          products,
+          created_at
+        )
+        SELECT
+          id,
+          amount_minor,
+          currency,
+          direction,
+          recipient_id,
+          category_id,
+          occurred_at,
+          fingerprint,
+          raw_share_title,
+          source,
+          account,
+          NULL,
+          description,
+          products,
+          created_at
+        FROM transactions;
+
+        DROP TABLE transactions;
+        ALTER TABLE transactions_v6 RENAME TO transactions;
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_occurred_at
+          ON transactions (occurred_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_recipient_id
+          ON transactions (recipient_id);
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_category_id
+          ON transactions (category_id);
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_occurred_at_id
+          ON transactions (occurred_at DESC, id DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_transactions_category_occurred
+          ON transactions (category_id, occurred_at DESC, id DESC);
+      `);
+    },
+  },
 ];
 
 export function getSchemaVersion(db: SqliteExecutor): number {
