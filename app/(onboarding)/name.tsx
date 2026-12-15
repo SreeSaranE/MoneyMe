@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type ComponentRef } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { Keyboard, StyleSheet, TextInput, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 
 import { useOnboarding } from "@/features/onboarding/OnboardingContext";
@@ -22,9 +22,11 @@ export default function NameScreen() {
   const { userName, setUserName } = useOnboarding();
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const navigatingRef = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
+      navigatingRef.current = false;
       const timer = setTimeout(
         () => {
           inputRef.current?.focus();
@@ -38,14 +40,21 @@ export default function NameScreen() {
   const cleanedName = sanitizeUserName(userName);
 
   const handleContinue = () => {
-    if (!cleanedName) {
+    if (!cleanedName || navigatingRef.current) {
       return;
     }
+    navigatingRef.current = true;
+    Keyboard.dismiss();
     setUserName(cleanedName);
     router.push("/finish");
   };
 
   const handleSkip = () => {
+    if (navigatingRef.current) {
+      return;
+    }
+    navigatingRef.current = true;
+    Keyboard.dismiss();
     setUserName("");
     router.push("/finish");
   };

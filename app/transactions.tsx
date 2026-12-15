@@ -396,9 +396,15 @@ export default function TransactionsScreen() {
                   { color: colors.textSecondary },
                 ]}
               >
-                Share any Google Pay transaction screenshot to MoneyMe to record
-                it automatically, or tap + below for manual entry.
+                Share any Google Pay receipt screenshot to MoneyMe to log it
+                automatically, or add a transaction manually.
               </Text>
+              <PillButton
+                label="Add Transaction"
+                variant="primary"
+                size="md"
+                onPress={() => router.push("/transaction-form")}
+              />
               <PillButton
                 label="Open Share Probe"
                 variant="secondary"

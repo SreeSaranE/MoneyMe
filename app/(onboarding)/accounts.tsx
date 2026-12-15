@@ -1,5 +1,6 @@
-import { StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useCallback, useRef } from "react";
+import { Keyboard, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import { AccountSelectorGrid } from "@/components/AccountSelectorGrid";
 import { useOnboarding } from "@/features/onboarding/OnboardingContext";
@@ -10,9 +11,25 @@ export default function AccountsScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { selectedAccounts, toggleAccount, addCustom } = useOnboarding();
+  const navigatingRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      navigatingRef.current = false;
+    }, [])
+  );
 
   const count = selectedAccounts.length;
   const buttonLabel = count >= 2 ? "Sounds good, continue" : "Continue";
+
+  const handleContinue = () => {
+    if (count === 0 || navigatingRef.current) {
+      return;
+    }
+    navigatingRef.current = true;
+    Keyboard.dismiss();
+    router.push("/name");
+  };
 
   return (
     <StepShell
@@ -30,7 +47,7 @@ export default function AccountsScreen() {
           <PrimaryButton
             label={buttonLabel}
             disabled={count === 0}
-            onPress={() => router.push("/name")}
+            onPress={handleContinue}
           />
         </View>
       }

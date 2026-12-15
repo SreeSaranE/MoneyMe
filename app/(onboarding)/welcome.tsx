@@ -1,5 +1,6 @@
+import { useCallback, useRef } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import { PrimaryButton, StepShell } from "@/features/onboarding/StepShell";
 import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
@@ -7,6 +8,21 @@ import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
 export default function WelcomeScreen() {
   const router = useRouter();
   const { colors } = useTheme();
+  const navigatingRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      navigatingRef.current = false;
+    }, [])
+  );
+
+  const handleStart = () => {
+    if (navigatingRef.current) {
+      return;
+    }
+    navigatingRef.current = true;
+    router.push("/accounts");
+  };
 
   return (
     <StepShell
@@ -26,10 +42,7 @@ export default function WelcomeScreen() {
       }
       subtitle="No bank logins, no cloud, no ads. Share any Google Pay screenshot to log expenses automatically—100% private on your device."
       footer={
-        <PrimaryButton
-          label="Let's get started"
-          onPress={() => router.push("/accounts")}
-        />
+        <PrimaryButton label="Let's get started" onPress={handleStart} />
       }
     >
       <View style={styles.spacer} />

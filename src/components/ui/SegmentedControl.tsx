@@ -46,6 +46,8 @@ export function SegmentedControl<T extends string>({
     }
   }, [scrollable]);
 
+  const isCompact = !scrollable && options.length >= 4;
+
   const buttons = options.map((opt) => {
     const active = opt.value === value;
     return (
@@ -57,6 +59,7 @@ export function SegmentedControl<T extends string>({
         accessibilityState={{ selected: active }}
         style={[
           styles.button,
+          isCompact && styles.buttonCompact,
           !scrollable && styles.buttonFlex,
           {
             borderRadius: 8,
@@ -77,6 +80,8 @@ export function SegmentedControl<T extends string>({
             },
           ]}
           numberOfLines={1}
+          adjustsFontSizeToFit={isCompact}
+          minimumFontScale={0.85}
         >
           {opt.label}
         </Text>
@@ -152,6 +157,9 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     paddingHorizontal: 12,
   },
+  buttonCompact: {
+    paddingHorizontal: 6,
+  },
   buttonFlex: {
     flex: 1,
   },
@@ -161,5 +169,6 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 13,
     lineHeight: 18,
+    flexShrink: 1,
   },
 });
