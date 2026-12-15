@@ -210,15 +210,18 @@ const CategoryAssignChip = memo(function CategoryAssignChip({
 const IconOptionCell = memo(function IconOptionCell({
   option,
   selected,
-  selectedColor,
+  accentColor,
   onSelect,
 }: {
   option: CategoryIconOption;
   selected: boolean;
-  selectedColor: string;
+  accentColor?: string;
   onSelect: (key: CategoryIconKey) => void;
 }) {
   const { colors, radii } = useTheme();
+  const activeBg = selected && accentColor ? accentColor : colors.surface;
+  const activeBorder =
+    selected && accentColor ? accentColor : colors.separator;
 
   return (
     <Pressable
@@ -230,8 +233,8 @@ const IconOptionCell = memo(function IconOptionCell({
         styles.iconCell,
         {
           borderRadius: radii.sm,
-          backgroundColor: selected ? selectedColor : colors.surface,
-          borderColor: selected ? selectedColor : colors.separator,
+          backgroundColor: activeBg,
+          borderColor: activeBorder,
           opacity: pressed ? 0.72 : 1,
         },
       ]}
@@ -553,8 +556,11 @@ export default function CategoriesScreen() {
   editingCategoryIdRef.current = editingCategory?.id ?? null;
   const hasManualIconPickRef = useRef(false);
 
-  if (sheetKeyboardInset === 0 && backdropHeight > 0) {
-    idleBackdropHeightRef.current = backdropHeight;
+  if (sheetVisible && sheetKeyboardInset === 0 && backdropHeight > 0) {
+    idleBackdropHeightRef.current = Math.max(
+      idleBackdropHeightRef.current,
+      backdropHeight
+    );
   }
 
   const windowShrankForKeyboard =
@@ -570,6 +576,10 @@ export default function CategoriesScreen() {
 
   const availableSheetViewport =
     backdropHeight > 0 ? backdropHeight : windowHeight;
+  const usableSheetViewport = Math.max(
+    240,
+    availableSheetViewport - effectiveAndroidKeyboardInset
+  );
   const topSheetGuard =
     Platform.OS === "ios"
       ? Math.max(insets.top, 20)
@@ -580,7 +590,7 @@ export default function CategoriesScreen() {
   );
   const scrollMaxHeight =
     sheetKeyboardInset > 0
-      ? Math.max(120, Math.round(availableSheetViewport * 0.28))
+      ? Math.max(96, Math.round(usableSheetViewport * 0.28))
       : Math.min(340, Math.round(availableSheetViewport * 0.42));
 
   const debitCategories = useMemo(
@@ -620,7 +630,6 @@ export default function CategoriesScreen() {
 
   useEffect(() => {
     if (!sheetVisible) {
-      setSheetKeyboardInset(0);
       return;
     }
     const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
@@ -654,12 +663,20 @@ export default function CategoriesScreen() {
 
   const handleSheetDismissed = useCallback(() => {
     hasManualIconPickRef.current = false;
+    idleBackdropHeightRef.current = 0;
+    setSheetKeyboardInset(0);
+    setBackdropHeight(0);
     setEditingCategory(null);
     setSelectedDirection("debit");
     setNameInput("");
     setSelectedColor(COLOR_SWATCHES[0]);
     setSelectedIcon(DEFAULT_CATEGORY_ICON);
     setSheetError(null);
+  }, []);
+
+  const handleSelectIcon = useCallback((key: CategoryIconKey) => {
+    hasManualIconPickRef.current = true;
+    setSelectedIcon(key);
   }, []);
 
   const handleOpenCreate = useCallback(
@@ -1224,18 +1241,18 @@ export default function CategoriesScreen() {
                       Suggested
                     </Text>
                     <View style={styles.iconGrid}>
-                      {suggestedIcons.map((opt) => (
-                        <IconOptionCell
-                          key={`suggested-${opt.key}`}
-                          option={opt}
-                          selected={opt.key === selectedIcon}
-                          selectedColor={selectedColor}
-                          onSelect={(key) => {
-                            hasManualIconPickRef.current = true;
-                            setSelectedIcon(key);
-                          }}
-                        />
-                      ))}
+                      {suggestedIcons.map((opt) => {
+                        const isSelected = opt.key === selectedIcon;
+                        return (
+                          <IconOptionCell
+                            key={`suggested-${opt.key}`}
+                            option={opt}
+                            selected={isSelected}
+                            accentColor={isSelected ? selectedColor : undefined}
+                            onSelect={handleSelectIcon}
+                          />
+                        );
+                      })}
                     </View>
                   </View>
                 ) : null}
@@ -1251,18 +1268,18 @@ export default function CategoriesScreen() {
                       {group.label}
                     </Text>
                     <View style={styles.iconGrid}>
-                      {icons.map((opt) => (
-                        <IconOptionCell
-                          key={opt.key}
-                          option={opt}
-                          selected={opt.key === selectedIcon}
-                          selectedColor={selectedColor}
-                          onSelect={(key) => {
-                            hasManualIconPickRef.current = true;
-                            setSelectedIcon(key);
-                          }}
-                        />
-                      ))}
+                      {icons.map((opt) => {
+                        const isSelected = opt.key === selectedIcon;
+                        return (
+                          <IconOptionCell
+                            key={opt.key}
+                            option={opt}
+                            selected={isSelected}
+                            accentColor={isSelected ? selectedColor : undefined}
+                            onSelect={handleSelectIcon}
+                          />
+                        );
+                      })}
                     </View>
                   </View>
                 ))}

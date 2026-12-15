@@ -42,6 +42,7 @@ import { CloseIcon, PillButton, TopBar } from "@/components/ui";
 import {
   TRANSACTION_ACCOUNTS,
   type TransactionProduct,
+  type TransactionWithDetails,
 } from "@/data/db/types";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
@@ -128,17 +129,29 @@ export default function TransactionFormScreen() {
     return transactions.find((tx) => tx.id === editingId) ?? null;
   }, [editingId, transactions]);
 
-  const isEditMode = existingTx !== null;
-  const currency = existingTx?.currency ?? "INR";
+  const isDeletingRef = useRef<boolean>(false);
+  const lastExistingTxRef = useRef<TransactionWithDetails | null>(existingTx);
+  if (existingTx !== null) {
+    lastExistingTxRef.current = existingTx;
+  } else if (!hasEditingParam) {
+    lastExistingTxRef.current = null;
+  }
+  const activeExistingTx =
+    existingTx ?? (isDeletingRef.current ? lastExistingTxRef.current : null);
+  const isEditMode = activeExistingTx !== null;
+  const currency = activeExistingTx?.currency ?? "INR";
 
   const availableAccounts = useMemo(() => {
     const base =
       storeAccounts.length > 0 ? storeAccounts : [...TRANSACTION_ACCOUNTS];
-    if (existingTx?.account && !base.includes(existingTx.account)) {
-      return [...base, existingTx.account];
+    if (
+      activeExistingTx?.account &&
+      !base.includes(activeExistingTx.account)
+    ) {
+      return [...base, activeExistingTx.account];
     }
     return base;
-  }, [storeAccounts, existingTx]);
+  }, [storeAccounts, activeExistingTx]);
 
   const defaultAccount = availableAccounts.includes("GPay")
     ? "GPay"
@@ -211,7 +224,6 @@ export default function TransactionFormScreen() {
   const stepOpacity = useRef(new Animated.Value(1)).current;
   const stepTranslateX = useRef(new Animated.Value(0)).current;
   const prevStepRef = useRef<FormStep>(step);
-  const isDeletingRef = useRef<boolean>(false);
   const isFallbackRef = useRef<boolean>(isFallback);
   const fallbackHandledRef = useRef<boolean>(false);
   const rememberTouchedRef = useRef<boolean>(false);
@@ -562,6 +574,15 @@ export default function TransactionFormScreen() {
   ]);
 
   useEffect(() => {
+    if (reduceMotion) {
+      prevStepRef.current = step;
+      stepOpacity.stopAnimation();
+      stepTranslateX.stopAnimation();
+      stepOpacity.setValue(1);
+      stepTranslateX.setValue(0);
+      return;
+    }
+
     if (prevStepRef.current === step) {
       return;
     }
@@ -571,12 +592,6 @@ export default function TransactionFormScreen() {
 
     stepOpacity.stopAnimation();
     stepTranslateX.stopAnimation();
-
-    if (reduceMotion) {
-      stepOpacity.setValue(1);
-      stepTranslateX.setValue(0);
-      return;
-    }
 
     stepOpacity.setValue(0);
     stepTranslateX.setValue(dir * STEP_SLIDE_DISTANCE_PX);
@@ -609,6 +624,7 @@ export default function TransactionFormScreen() {
   }, [stepOpacity, stepTranslateX]);
 
   const handleBack = useCallback(() => {
+    Keyboard.dismiss();
     setValidationError(null);
     if (isEditMode) {
       handleCancel();
@@ -716,11 +732,13 @@ export default function TransactionFormScreen() {
   }, [amountBuf]);
 
   const handleGoToAmount = useCallback(() => {
+    Keyboard.dismiss();
     setValidationError(null);
     setStep("amount");
   }, []);
 
   const handleGoToFrom = useCallback(() => {
+    Keyboard.dismiss();
     setValidationError(null);
     setStep("from");
   }, []);
@@ -831,14 +849,17 @@ export default function TransactionFormScreen() {
   );
 
   const handleOpenNumpad = useCallback(() => {
+    Keyboard.dismiss();
     setNumpadOpen(true);
   }, []);
 
   const handleOpenRecipientModal = useCallback(() => {
+    Keyboard.dismiss();
     setRecipientModalOpen(true);
   }, []);
 
   const handleOpenDateTimeModal = useCallback(() => {
+    Keyboard.dismiss();
     setDtModalOpen(true);
   }, []);
 
@@ -924,7 +945,7 @@ export default function TransactionFormScreen() {
   }, []);
 
   const handleSave = useCallback(() => {
-    if (isSubmittingRef.current) {
+    if (isSubmittingRef.current || isDeletingRef.current) {
       return;
     }
     Keyboard.dismiss();

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
+  Keyboard,
   KeyboardAvoidingView,
-  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -44,6 +44,7 @@ export default function ManageAccountsScreen() {
   }, [draftAccounts, initialAccounts]);
 
   const handleBack = useCallback(() => {
+    Keyboard.dismiss();
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -69,6 +70,7 @@ export default function ManageAccountsScreen() {
   }, []);
 
   const handleSave = useCallback(() => {
+    Keyboard.dismiss();
     if (updateAccounts(draftAccountsRef.current)) {
       handleBack();
     }
@@ -89,10 +91,7 @@ export default function ManageAccountsScreen() {
         }
       />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
-      >
+      <KeyboardAvoidingView behavior="padding" style={styles.flex}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
