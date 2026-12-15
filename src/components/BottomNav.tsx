@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -192,14 +193,19 @@ const NavTabItem = memo(function NavTabItem({
   );
 
   const iconColor = active ? colors.text : colors.textTertiary;
-  const activeScale = activeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.08],
-  });
-  const activeLift = activeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -1],
-  });
+  const { combinedScale, activeLift } = useMemo(() => {
+    const activeScale = activeProgress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [1, 1.08],
+    });
+    return {
+      combinedScale: Animated.multiply(activeScale, pressScale),
+      activeLift: activeProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, -1],
+      }),
+    };
+  }, [activeProgress, pressScale]);
 
   return (
     <Pressable
@@ -213,10 +219,7 @@ const NavTabItem = memo(function NavTabItem({
     >
       <Animated.View
         style={{
-          transform: [
-            { scale: Animated.multiply(activeScale, pressScale) },
-            { translateY: activeLift },
-          ],
+          transform: [{ scale: combinedScale }, { translateY: activeLift }],
         }}
       >
         {renderTabIcon(routeName, iconColor)}
@@ -245,6 +248,8 @@ export function BottomNav({
   const [menuMounted, setMenuMounted] = useState(false);
   const menuOpenRef = useRef(false);
   menuOpenRef.current = menuOpen;
+  const menuMountedRef = useRef(menuMounted);
+  menuMountedRef.current = menuMounted;
 
   const menuProgress = useRef(new Animated.Value(0)).current;
   const itemProgresses = useRef([
@@ -385,7 +390,7 @@ export function BottomNav({
       return;
     }
 
-    if (!menuMounted) {
+    if (!menuMountedRef.current) {
       return;
     }
 
@@ -413,7 +418,7 @@ export function BottomNav({
     return () => {
       anim.stop();
     };
-  }, [itemProgresses, menuMounted, menuOpen, menuProgress, reduceMotion]);
+  }, [itemProgresses, menuOpen, menuProgress, reduceMotion]);
 
   useEffect(() => {
     if (!menuOpen) {
@@ -589,6 +594,10 @@ export function BottomNav({
   );
 
   const handleSelectAction = useCallback((key: QuickActionKey) => {
+    if (!menuOpenRef.current) {
+      return;
+    }
+    menuOpenRef.current = false;
     setMenuOpen(false);
     if (key === "income") {
       router.push({
@@ -613,22 +622,53 @@ export function BottomNav({
     (windowWidth - rowWidth) / 2 + FLOATING_NAV_HEIGHT / 2;
   const fabCenterBottom = bottomBarPadding + FLOATING_NAV_HEIGHT / 2;
 
-  const pillOpacity = menuProgress.interpolate({
-    inputRange: [0, 0.7, 1],
-    outputRange: [1, 0, 0],
-  });
-  const pillTranslateY = menuProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 26],
-  });
-  const pillScale = menuProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0.95],
-  });
-  const fabRotate = menuProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0deg", "45deg"],
-  });
+  const { pillOpacity, pillTranslateY, pillScale, fabRotate } = useMemo(
+    () => ({
+      pillOpacity: menuProgress.interpolate({
+        inputRange: [0, 0.7, 1],
+        outputRange: [1, 0, 0],
+      }),
+      pillTranslateY: menuProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, 26],
+      }),
+      pillScale: menuProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [1, 0.95],
+      }),
+      fabRotate: menuProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: ["0deg", "45deg"],
+      }),
+    }),
+    [menuProgress]
+  );
+
+  const radialAnimStyles = useMemo(
+    () =>
+      RADIAL_ACTIONS.map((action, idx) => {
+        const p = itemProgresses[idx];
+        return {
+          translateX: p.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0, action.dx],
+          }),
+          translateY: p.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0, action.dy],
+          }),
+          scale: p.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.45, 1],
+          }),
+          opacity: p.interpolate({
+            inputRange: [0, 0.35, 1],
+            outputRange: [0, 1, 1],
+          }),
+        };
+      }),
+    [itemProgresses]
+  );
 
   const renderQuickActionIcon = (key: QuickActionKey) => {
     switch (key) {
@@ -641,9 +681,11 @@ export function BottomNav({
     }
   };
 
+  const showMenuOverlay = menuOpen || menuMounted;
+
   return (
     <View pointerEvents="box-none" style={styles.fullOverlay}>
-      {menuMounted ? (
+      {showMenuOverlay ? (
         <Animated.View
           pointerEvents={menuOpen ? "auto" : "none"}
           style={[
@@ -663,25 +705,10 @@ export function BottomNav({
         </Animated.View>
       ) : null}
 
-      {menuMounted
+      {showMenuOverlay
         ? RADIAL_ACTIONS.map((action, idx) => {
-            const p = itemProgresses[idx];
-            const translateX = p.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, action.dx],
-            });
-            const translateY = p.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, action.dy],
-            });
-            const scale = p.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0.45, 1],
-            });
-            const opacity = p.interpolate({
-              inputRange: [0, 0.35, 1],
-              outputRange: [0, 1, 1],
-            });
+            const { translateX, translateY, scale, opacity } =
+              radialAnimStyles[idx];
 
             return (
               <Animated.View
@@ -899,18 +926,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   pillShadowLight: {
-    shadowColor: "#111113",
-    shadowOpacity: 0.1,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 8,
+    boxShadow: "0px 6px 16px rgba(17, 17, 19, 0.10)",
   },
   pillShadowDark: {
-    shadowColor: "#000000",
-    shadowOpacity: 0.42,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
+    boxShadow: "0px 8px 18px rgba(0, 0, 0, 0.42)",
   },
   track: {
     flex: 1,

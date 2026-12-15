@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  type ReactNode,
 } from "react";
 import {
   Animated,
@@ -39,6 +40,47 @@ export interface TabsTopBarProps {
   onHeightChange?: (height: number) => void;
 }
 
+function TopBarFadeSlot({
+  animateOnMount,
+  reduceMotion,
+  children,
+}: {
+  animateOnMount: boolean;
+  reduceMotion: boolean;
+  children: ReactNode;
+}) {
+  const opacity = useRef(
+    new Animated.Value(!animateOnMount || reduceMotion ? 1 : 0)
+  ).current;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      opacity.stopAnimation();
+      opacity.setValue(1);
+      return;
+    }
+
+    const anim = Animated.timing(opacity, {
+      toValue: 1,
+      duration: 160,
+      easing: TAB_TRANSITION_EASING,
+      useNativeDriver: true,
+    });
+    anim.start();
+    return () => {
+      anim.stop();
+    };
+  }, [reduceMotion, opacity]);
+
+  useEffect(() => {
+    return () => {
+      opacity.stopAnimation();
+    };
+  }, [opacity]);
+
+  return <Animated.View style={{ opacity }}>{children}</Animated.View>;
+}
+
 export function TabsTopBar({
   activeRouteName,
   onHeightChange,
@@ -57,39 +99,11 @@ export function TabsTopBar({
 
   const greeting = useMemo(() => formatHomeGreeting(userName), [userName]);
 
-  const contentOpacity = useRef(new Animated.Value(1)).current;
-  const prevRouteRef = useRef(activeRouteName);
-
+  const routeKey = activeRouteName ?? "index";
+  const hasMountedRef = useRef(false);
   useEffect(() => {
-    if (prevRouteRef.current === activeRouteName) {
-      return;
-    }
-    prevRouteRef.current = activeRouteName;
-    contentOpacity.stopAnimation();
-
-    if (reduceMotion) {
-      contentOpacity.setValue(1);
-      return;
-    }
-
-    contentOpacity.setValue(0);
-    const anim = Animated.timing(contentOpacity, {
-      toValue: 1,
-      duration: 160,
-      easing: TAB_TRANSITION_EASING,
-      useNativeDriver: true,
-    });
-    anim.start();
-    return () => {
-      anim.stop();
-    };
-  }, [activeRouteName, reduceMotion, contentOpacity]);
-
-  useEffect(() => {
-    return () => {
-      contentOpacity.stopAnimation();
-    };
-  }, [contentOpacity]);
+    hasMountedRef.current = true;
+  }, []);
 
   const handleLayout = useCallback(
     (e: LayoutChangeEvent) => {
@@ -191,9 +205,13 @@ export function TabsTopBar({
       ]}
       onLayout={handleLayout}
     >
-      <Animated.View style={{ opacity: contentOpacity }}>
+      <TopBarFadeSlot
+        key={routeKey}
+        animateOnMount={hasMountedRef.current}
+        reduceMotion={reduceMotion}
+      >
         {topBarContent}
-      </Animated.View>
+      </TopBarFadeSlot>
     </View>
   );
 }

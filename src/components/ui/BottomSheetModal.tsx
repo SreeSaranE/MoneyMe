@@ -142,6 +142,8 @@ export function BottomSheetModal({
     <Modal
       visible
       transparent
+      statusBarTranslucent
+      navigationBarTranslucent
       animationType="none"
       onRequestClose={onClose}
     >

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -30,7 +30,7 @@ export interface AmountNumpadModalProps {
   onClose: () => void;
 }
 
-export function AmountNumpadModal({
+function AmountNumpadContent({
   visible,
   initialAmountMinor,
   direction = "debit",
@@ -39,15 +39,16 @@ export function AmountNumpadModal({
   onClose,
 }: AmountNumpadModalProps) {
   const { colors, radii } = useTheme();
-  const insets = useSafeAreaInsets();
   const [buf, setBuf] = useState<string>(() =>
     minorToNumpadBuffer(initialAmountMinor)
   );
+  const wasVisibleRef = useRef(visible);
 
   useEffect(() => {
-    if (visible) {
+    if (visible && !wasVisibleRef.current) {
       setBuf(minorToNumpadBuffer(initialAmountMinor));
     }
+    wasVisibleRef.current = visible;
   }, [visible, initialAmountMinor]);
 
   const handleKey = (key: string) => {
@@ -68,19 +69,7 @@ export function AmountNumpadModal({
   const prefix = direction === "credit" ? `+${symbol}` : symbol;
 
   return (
-    <BottomSheetModal
-      visible={visible}
-      onClose={onClose}
-      backdropAccessibilityLabel="Close amount pad"
-      sheetStyle={[
-        styles.panel,
-        {
-          backgroundColor: colors.card,
-          borderTopColor: colors.separator,
-          paddingBottom: Math.max(insets.bottom, 22),
-        },
-      ]}
-    >
+    <>
       <View
         style={[
           styles.handle,
@@ -145,6 +134,43 @@ export function AmountNumpadModal({
           style={styles.doneBtn}
         />
       </View>
+    </>
+  );
+}
+
+export function AmountNumpadModal({
+  visible,
+  initialAmountMinor,
+  direction = "debit",
+  currency = "INR",
+  onApply,
+  onClose,
+}: AmountNumpadModalProps) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <BottomSheetModal
+      visible={visible}
+      onClose={onClose}
+      backdropAccessibilityLabel="Close amount pad"
+      sheetStyle={[
+        styles.panel,
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.separator,
+          paddingBottom: Math.max(insets.bottom, 22),
+        },
+      ]}
+    >
+      <AmountNumpadContent
+        visible={visible}
+        initialAmountMinor={initialAmountMinor}
+        direction={direction}
+        currency={currency}
+        onApply={onApply}
+        onClose={onClose}
+      />
     </BottomSheetModal>
   );
 }

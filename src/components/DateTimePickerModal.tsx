@@ -331,14 +331,13 @@ const ClockKnobDot = memo(
   })
 );
 
-export function DateTimePickerModal({
+function DateTimePickerContent({
   visible,
   initialEpochMs,
   onApply,
   onClose,
 }: DateTimePickerModalProps) {
   const { colors, radii } = useTheme();
-  const insets = useSafeAreaInsets();
 
   const [draftMs, setDraftMs] = useState(initialEpochMs);
   const [clockMode, setClockMode] = useState<ClockMode>("hour");
@@ -499,7 +498,16 @@ export function DateTimePickerModal({
     [angleAnim]
   );
 
+  const isFirstMountRef = useRef(true);
+
   useEffect(() => {
+    if (isFirstMountRef.current) {
+      isFirstMountRef.current = false;
+      if (visible) {
+        return;
+      }
+    }
+
     if (visible) {
       clearAutoAdvanceTimer();
       stopDragLoop();
@@ -848,19 +856,7 @@ export function DateTimePickerModal({
   };
 
   return (
-    <BottomSheetModal
-      visible={visible}
-      onClose={handleClose}
-      backdropAccessibilityLabel="Close date and time picker"
-      sheetStyle={[
-        styles.panel,
-        {
-          backgroundColor: colors.card,
-          borderTopColor: colors.separator,
-          paddingBottom: Math.max(insets.bottom, 20),
-        },
-      ]}
-    >
+    <>
       <View
         style={[
           styles.handle,
@@ -1033,6 +1029,39 @@ export function DateTimePickerModal({
               style={styles.doneBtn}
             />
           </View>
+    </>
+  );
+}
+
+export function DateTimePickerModal({
+  visible,
+  initialEpochMs,
+  onApply,
+  onClose,
+}: DateTimePickerModalProps) {
+  const { colors } = useTheme();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <BottomSheetModal
+      visible={visible}
+      onClose={onClose}
+      backdropAccessibilityLabel="Close date and time picker"
+      sheetStyle={[
+        styles.panel,
+        {
+          backgroundColor: colors.card,
+          borderTopColor: colors.separator,
+          paddingBottom: Math.max(insets.bottom, 20),
+        },
+      ]}
+    >
+      <DateTimePickerContent
+        visible={visible}
+        initialEpochMs={initialEpochMs}
+        onApply={onApply}
+        onClose={onClose}
+      />
     </BottomSheetModal>
   );
 }
