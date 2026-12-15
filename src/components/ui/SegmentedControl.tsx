@@ -156,11 +156,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   activeShadow: {
-    shadowColor: "#000000",
-    shadowOpacity: 0.05,
-    shadowRadius: 2.5,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
+    boxShadow: "0px 1px 2.5px rgba(0, 0, 0, 0.05)",
   },
   label: {
     fontSize: 13,

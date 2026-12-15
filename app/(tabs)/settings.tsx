@@ -10,18 +10,15 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getFloatingNavBottomPadding } from "@/components/BottomNav";
+import { useTabsHeaderHeight } from "@/components/TabsTopBar";
 import {
   ChevronIcon,
   PillButton,
   SectionLabel,
   SurfaceCard,
-  TopBar,
 } from "@/components/ui";
 import {
   pickBackupJsonFile,
@@ -124,6 +121,7 @@ function SettingsRow({
 export default function SettingsScreen() {
   const { colors, spacing } = useTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useTabsHeaderHeight();
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
 
   const transactionCount = useTransactionStore((s) => s.transactions.length);
@@ -248,12 +246,12 @@ export default function SettingsScreen() {
   };
 
   return (
-    <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.bg }]}
-      edges={["top"]}
+    <View
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.bg, paddingTop: headerHeight },
+      ]}
     >
-      <TopBar variant="title" title="Settings" />
-
       <ScrollView
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={[
@@ -442,7 +440,7 @@ export default function SettingsScreen() {
           MoneyMe v{appVersion} · 100% Offline SQLite
         </Text>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 

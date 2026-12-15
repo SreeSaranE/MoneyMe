@@ -50,10 +50,6 @@ export function SurfaceCard({
 
 const styles = StyleSheet.create({
   lightShadow: {
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 1,
+    boxShadow: "0px 1px 3px rgba(0, 0, 0, 0.04)",
   },
 });
