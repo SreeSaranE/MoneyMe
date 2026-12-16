@@ -12,7 +12,6 @@ import {
   BackHandler,
   Easing,
   Keyboard,
-  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -31,6 +30,7 @@ import {
   AccountLogo,
   ChevronIcon,
   CloseIcon,
+  KeyboardAwareView,
   PillButton,
   SectionLabel,
   SurfaceCard,
@@ -214,6 +214,51 @@ export default function SelfTransferScreen() {
       resetCreateForm();
     }
   }, [hasEditingParam, existingTx, defaultToAccount, resetCreateForm]);
+
+  useEffect(() => {
+    if (isEditMode || hasEditingParam) {
+      return;
+    }
+    if (availableAccounts.length === 0) {
+      if (fromAccount !== "") {
+        setFromAccount("");
+      }
+      if (toAccount !== "") {
+        setToAccount("");
+      }
+      return;
+    }
+
+    const matchedFrom = availableAccounts.find(
+      (acc) => acc.toLowerCase() === fromAccount.toLowerCase()
+    );
+    const nextFrom = matchedFrom ?? defaultFromAccount;
+    const matchedTo = availableAccounts.find(
+      (acc) =>
+        acc.toLowerCase() === toAccount.toLowerCase() &&
+        acc.toLowerCase() !== nextFrom.toLowerCase()
+    );
+    const nextTo =
+      matchedTo ??
+      availableAccounts.find(
+        (acc) => acc.toLowerCase() !== nextFrom.toLowerCase()
+      ) ??
+      "";
+
+    if (nextFrom !== fromAccount) {
+      setFromAccount(nextFrom);
+    }
+    if (nextTo !== toAccount) {
+      setToAccount(nextTo);
+    }
+  }, [
+    isEditMode,
+    hasEditingParam,
+    availableAccounts,
+    defaultFromAccount,
+    fromAccount,
+    toAccount,
+  ]);
 
   const navigateExit = useCallback(() => {
     Keyboard.dismiss();
@@ -621,9 +666,8 @@ export default function SelfTransferScreen() {
         </View>
       ) : null}
 
-      <KeyboardAvoidingView
+      <KeyboardAwareView
         style={styles.keyboardAvoid}
-        behavior="padding"
         enabled={step !== "amount"}
       >
         <Animated.View
@@ -827,8 +871,14 @@ export default function SelfTransferScreen() {
                       fullWidth
                       disabled={
                         step === "from"
-                          ? !fromAccount.trim()
-                          : !toAccount.trim()
+                          ? !availableAccounts.some(
+                              (acc) =>
+                                acc.toLowerCase() === fromAccount.toLowerCase()
+                            )
+                          : !toAccountChoices.some(
+                              (acc) =>
+                                acc.toLowerCase() === toAccount.toLowerCase()
+                            )
                       }
                       onPress={() => {
                         setValidationError(null);
@@ -1193,7 +1243,7 @@ export default function SelfTransferScreen() {
             </ScrollView>
           )}
         </Animated.View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
 
       <AmountNumpadModal
         visible={numpadOpen}

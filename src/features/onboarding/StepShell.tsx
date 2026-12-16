@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +12,7 @@ import {
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
+import { KeyboardAwareView } from "@/components/ui/KeyboardAwareView";
 import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
 import { OnboardingIllustration } from "./OnboardingIllustration";
 import { BAR_HEIGHT } from "./steps";
@@ -44,9 +44,8 @@ export function StepShell({
       <OnboardingIllustration step={step} />
 
       <SafeAreaView style={styles.flex} edges={["bottom", "left", "right"]}>
-        <KeyboardAvoidingView
+        <KeyboardAwareView
           style={[styles.flex, { paddingTop: insets.top + BAR_HEIGHT }]}
-          behavior="padding"
         >
           <ScrollView
             style={styles.flex}
@@ -75,7 +74,7 @@ export function StepShell({
           </ScrollView>
 
           <View style={styles.footer}>{footer}</View>
-        </KeyboardAvoidingView>
+        </KeyboardAwareView>
       </SafeAreaView>
     </View>
   );

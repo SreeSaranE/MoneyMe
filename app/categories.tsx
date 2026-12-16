@@ -639,6 +639,7 @@ export default function CategoriesScreen() {
 
   useEffect(() => {
     if (!sheetVisible) {
+      setSheetKeyboardInset(0);
       return;
     }
     const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
@@ -655,6 +656,7 @@ export default function CategoriesScreen() {
 
   const closeSheet = useCallback(() => {
     Keyboard.dismiss();
+    setSheetKeyboardInset(0);
     setSheetVisible(false);
   }, []);
 
@@ -691,6 +693,7 @@ export default function CategoriesScreen() {
   const handleOpenCreate = useCallback(
     (initialDirection?: CashflowDirection) => {
       hasManualIconPickRef.current = false;
+      setSheetKeyboardInset(0);
       setEditingCategory(null);
       setSelectedDirection(
         initialDirection ?? (activeTab === "manage" ? manageDirection : "debit")
@@ -706,6 +709,7 @@ export default function CategoriesScreen() {
 
   const handleOpenEdit = useCallback((cat: CategoryRecord) => {
     hasManualIconPickRef.current = true;
+    setSheetKeyboardInset(0);
     setEditingCategory(cat);
     setSelectedDirection(cat.direction);
     setNameInput(cat.name);

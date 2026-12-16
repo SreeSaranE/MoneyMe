@@ -12,7 +12,6 @@ import {
   BackHandler,
   Easing,
   Keyboard,
-  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -38,7 +37,7 @@ import {
   type OpenDrawer,
   type ProductDraft,
 } from "@/components/transaction-form";
-import { CloseIcon, PillButton, TopBar } from "@/components/ui";
+import { CloseIcon, KeyboardAwareView, PillButton, TopBar } from "@/components/ui";
 import {
   TRANSACTION_ACCOUNTS,
   type TransactionProduct,
@@ -123,12 +122,25 @@ export default function TransactionFormScreen() {
     (s) => s.clearAllPendingFallbacks
   );
 
-  const existingTx = useMemo(() => {
+  const rawFoundTx = useMemo(() => {
     if (editingId === null) {
       return null;
     }
     return transactions.find((tx) => tx.id === editingId) ?? null;
   }, [editingId, transactions]);
+
+  const isTransferRedirect = rawFoundTx?.direction === "transfer";
+  const existingTx =
+    rawFoundTx && rawFoundTx.direction !== "transfer" ? rawFoundTx : null;
+
+  useEffect(() => {
+    if (rawFoundTx && rawFoundTx.direction === "transfer") {
+      router.replace({
+        pathname: "/self-transfer",
+        params: { id: String(rawFoundTx.id) },
+      });
+    }
+  }, [rawFoundTx]);
 
   const isDeletingRef = useRef<boolean>(false);
   const lastExistingTxRef = useRef<TransactionWithDetails | null>(existingTx);
@@ -147,7 +159,9 @@ export default function TransactionFormScreen() {
       storeAccounts.length > 0 ? storeAccounts : [...TRANSACTION_ACCOUNTS];
     if (
       activeExistingTx?.account &&
-      !base.includes(activeExistingTx.account)
+      !base.some(
+        (acc) => acc.toLowerCase() === activeExistingTx.account.toLowerCase()
+      )
     ) {
       return [...base, activeExistingTx.account];
     }
@@ -174,9 +188,16 @@ export default function TransactionFormScreen() {
   const [amountBuf, setAmountBuf] = useState<string>(() =>
     minorToNumpadBuffer(existingTx ? existingTx.amountMinor : 0)
   );
-  const [account, setAccount] = useState<string>(
-    existingTx?.account ?? defaultAccount
-  );
+  const [account, setAccount] = useState<string>(() => {
+    if (!existingTx) {
+      return defaultAccount;
+    }
+    return (
+      availableAccounts.find(
+        (acc) => acc.toLowerCase() === existingTx.account.toLowerCase()
+      ) ?? existingTx.account
+    );
+  });
   const [counterparty, setCounterparty] = useState<string>(
     existingTx?.recipientDisplayName ?? ""
   );
@@ -275,7 +296,11 @@ export default function TransactionFormScreen() {
       setDirection(existingTx.direction === "credit" ? "credit" : "debit");
       setAmountMinor(existingTx.amountMinor);
       setAmountBuf(minorToNumpadBuffer(existingTx.amountMinor));
-      setAccount(existingTx.account);
+      setAccount(
+        availableAccounts.find(
+          (acc) => acc.toLowerCase() === existingTx.account.toLowerCase()
+        ) ?? existingTx.account
+      );
       setCounterparty(existingTx.recipientDisplayName);
       setPartyQuery("");
       setSelectedCategoryId(existingTx.categoryId);
@@ -309,7 +334,14 @@ export default function TransactionFormScreen() {
       hydratedEditIdRef.current = null;
       resetCreateForm();
     }
-  }, [hasEditingParam, editingId, existingTx, isFallback, resetCreateForm]);
+  }, [
+    hasEditingParam,
+    editingId,
+    existingTx,
+    isFallback,
+    availableAccounts,
+    resetCreateForm,
+  ]);
 
   const directionCategories = useMemo(
     () => categories.filter((c) => c.direction === direction),
@@ -538,18 +570,6 @@ export default function TransactionFormScreen() {
   }, [clearAllPendingFallbacks]);
 
   const handlePromptCancel = useCallback(() => {
-    const hasInput =
-      (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0 ||
-      counterparty.trim().length > 0 ||
-      partyQuery.trim().length > 0 ||
-      description.trim().length > 0 ||
-      products.some(
-        (p) => p.name.trim().length > 0 || p.amount.trim().length > 0
-      );
-    if (!hasInput) {
-      handleCancel();
-      return;
-    }
     if (isFallback && pendingFallbackQueueLength > 1) {
       Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
         { text: "Keep Editing", style: "cancel" },
@@ -560,6 +580,18 @@ export default function TransactionFormScreen() {
           onPress: handleDiscardAllFallbacks,
         },
       ]);
+      return;
+    }
+    const hasInput =
+      (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0 ||
+      counterparty.trim().length > 0 ||
+      partyQuery.trim().length > 0 ||
+      description.trim().length > 0 ||
+      products.some(
+        (p) => p.name.trim().length > 0 || p.amount.trim().length > 0
+      );
+    if (!hasInput) {
+      handleCancel();
       return;
     }
     Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
@@ -1107,6 +1139,10 @@ export default function TransactionFormScreen() {
             <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
               Loading transaction...
             </Text>
+          ) : isTransferRedirect ? (
+            <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
+              Opening transfer editor...
+            </Text>
           ) : (
             <>
               <Text style={[styles.missingTitle, { color: colors.text }]}>
@@ -1239,9 +1275,8 @@ export default function TransactionFormScreen() {
         </View>
       ) : null}
 
-      <KeyboardAvoidingView
+      <KeyboardAwareView
         style={styles.keyboardAvoid}
-        behavior="padding"
         enabled={step !== "amount"}
       >
         <Animated.View
@@ -1361,7 +1396,7 @@ export default function TransactionFormScreen() {
             />
           )}
         </Animated.View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
 
       <AmountNumpadModal
         visible={numpadOpen}

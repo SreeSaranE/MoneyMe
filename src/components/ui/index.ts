@@ -5,6 +5,7 @@ export * from "./calendarUtils";
 export * from "./CategoryIcon";
 export * from "./DateTimeScheduler";
 export * from "./Icons";
+export * from "./KeyboardAwareView";
 export * from "./KeyValueRow";
 export * from "./MetricChip";
 export * from "./PillButton";

@@ -19,7 +19,7 @@ export default function NameScreen() {
   const router = useRouter();
   const { colors, radii } = useTheme();
   const reduceMotion = useReduceMotion();
-  const { userName, setUserName } = useOnboarding();
+  const { userName, savedUserName, setUserName } = useOnboarding();
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const navigatingRef = useRef(false);
@@ -55,7 +55,7 @@ export default function NameScreen() {
     }
     navigatingRef.current = true;
     Keyboard.dismiss();
-    setUserName("");
+    setUserName(savedUserName);
     router.push("/finish");
   };
 
