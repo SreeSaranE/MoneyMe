@@ -606,6 +606,70 @@ describe("notification controller concurrency", () => {
     await notify1;
     assert.equal(activePosted, true);
   });
+
+  it("retries cleanly after synchronous throws in handler, channel setup, and permission prompt", async () => {
+    let handlerCalls = 0;
+    let channelCalls = 0;
+    let requestCalls = 0;
+    const scheduled: string[] = [];
+
+    const controller = createNotificationController({
+      isAndroid: true,
+      setNotificationHandler() {
+        handlerCalls += 1;
+        if (handlerCalls === 1) {
+          throw new Error("sync handler boom");
+        }
+      },
+      setNotificationChannelAsync() {
+        channelCalls += 1;
+        if (channelCalls === 1) {
+          throw new Error("sync channel boom");
+        }
+        return Promise.resolve();
+      },
+      async getPermissionsAsync() {
+        return { granted: false, canAskAgain: true };
+      },
+      requestPermissionsAsync() {
+        requestCalls += 1;
+        if (requestCalls === 1) {
+          throw new Error("sync permission boom");
+        }
+        return Promise.resolve({ granted: true });
+      },
+      async dismissNotificationAsync() {},
+      async scheduleNotificationAsync(input) {
+        scheduled.push(input.body);
+      },
+    });
+
+    // Call 1: setNotificationHandler throws synchronously; must not poison configurePromise.
+    await controller.configureLocalNotifications();
+    assert.equal(handlerCalls, 1);
+    assert.equal(channelCalls, 0);
+
+    // Call 2: setNotificationHandler succeeds, setNotificationChannelAsync throws synchronously.
+    await controller.configureLocalNotifications();
+    assert.equal(handlerCalls, 2);
+    assert.equal(channelCalls, 1);
+
+    // Call 3: configureLocalNotifications succeeds and caches cleanly.
+    await controller.configureLocalNotifications();
+    assert.equal(handlerCalls, 3);
+    assert.equal(channelCalls, 2);
+
+    // Notify 1: requestPermissionsAsync throws synchronously; must not poison permissionRequestPromise.
+    await controller.notifyUncategorizedRecipients(1, "Shop A");
+    assert.equal(requestCalls, 1);
+    assert.equal(scheduled.length, 0);
+
+    // Notify 2: retries requestPermissionsAsync and schedules the notification.
+    await controller.notifyUncategorizedRecipients(1, "Shop A");
+    assert.equal(requestCalls, 2);
+    assert.equal(scheduled.length, 1);
+    assert.match(scheduled[0], /Shop A/);
+  });
 });
 
 describe("categoryIcons catalog", () => {

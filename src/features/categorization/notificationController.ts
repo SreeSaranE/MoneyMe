@@ -52,7 +52,9 @@ export function createNotificationController(
       return configurePromise;
     }
 
-    configurePromise = (async () => {
+    let failedSynchronously = false;
+    let pending: Promise<void> | null = null;
+    pending = (async () => {
       try {
         adapter.setNotificationHandler();
 
@@ -60,11 +62,15 @@ export function createNotificationController(
           await adapter.setNotificationChannelAsync(CHANNEL_ID);
         }
       } catch {
-        configurePromise = null;
+        failedSynchronously = true;
+        if (configurePromise === pending) {
+          configurePromise = null;
+        }
       }
     })();
 
-    return configurePromise;
+    configurePromise = failedSynchronously ? null : pending;
+    return pending;
   }
 
   async function ensureNotificationPermission(): Promise<boolean> {
@@ -80,7 +86,9 @@ export function createNotificationController(
         return false;
       }
       hasAskedPermission = true;
-      permissionRequestPromise = (async () => {
+      let settledSynchronously = false;
+      let pending: Promise<boolean> | null = null;
+      pending = (async () => {
         try {
           const requested = await adapter.requestPermissionsAsync();
           return requested.granted;
@@ -88,10 +96,15 @@ export function createNotificationController(
           hasAskedPermission = false;
           return false;
         } finally {
-          permissionRequestPromise = null;
+          settledSynchronously = true;
+          if (permissionRequestPromise === pending) {
+            permissionRequestPromise = null;
+          }
         }
       })();
-      return permissionRequestPromise;
+
+      permissionRequestPromise = settledSynchronously ? null : pending;
+      return pending;
     } catch {
       return false;
     }
