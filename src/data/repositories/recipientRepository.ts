@@ -3,7 +3,6 @@ import { getCategoryById } from "@/data/repositories/categoryRepository";
 import {
   cleanRecipientDisplayName,
   isValidTimestampMs,
-  normalizeRecipientName,
 } from "@/features/parser/normalizer";
 import type { CashflowDirection } from "@/features/parser/types";
 
@@ -146,7 +145,7 @@ export function upsertRecipient(
   }
 
   const cleanedDisplay = cleanRecipientDisplayName(input.displayName);
-  const normalizedName = normalizeRecipientName(cleanedDisplay);
+  const normalizedName = cleanedDisplay.toLowerCase();
 
   if (!normalizedName) {
     throw new Error("Recipient name cannot be empty");

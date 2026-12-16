@@ -35,6 +35,10 @@ import {
   recordTransfer,
   updateTransaction,
 } from "@/data/repositories/transactionRepository";
+import {
+  learnRecipientCategory,
+  resolveLearnedCategoryId,
+} from "@/features/categorization/categorizationService";
 import { parseGPayTitle } from "@/features/parser/gpayParser";
 import { createTestDatabase } from "./sqliteTestHelper";
 
@@ -920,6 +924,176 @@ describe("self transfers repository", () => {
       assert.equal(deleteTransaction(db, first.transaction.id), true);
       assert.equal(listTransactions(db).length, 1);
       assert.equal(listRecipientsWithStats(db).length, 0);
+    } finally {
+      close();
+    }
+  });
+
+  it("keeps fingerprint, recipients.normalized_name, dedup, and rule lookup consistent for chained prefixes", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const food = getCategoryByName(db, "Food & Dining");
+      assert.ok(food);
+
+      const occurredAt = 1796369482000;
+      const first = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "Paid to From Scratch Bakery",
+        occurredAt,
+      });
+      assert.equal(first.status, "created");
+      if (first.status !== "created") return;
+
+      assert.equal(first.recipient.displayName, "Scratch Bakery");
+      assert.equal(first.recipient.normalizedName, "scratch bakery");
+      assert.equal(
+        first.transaction.fingerprint,
+        "v1:1796369482|1000|debit|scratch bakery"
+      );
+
+      // Re-recording with stored displayName must deduplicate cleanly.
+      const dup = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: first.recipient.displayName,
+        occurredAt,
+      });
+      assert.equal(dup.status, "duplicate");
+      assert.equal(listTransactions(db).length, 1);
+
+      // Learning a category resolves equally from raw and cleaned names.
+      learnRecipientCategory(db, {
+        recipientId: first.recipient.id,
+        categoryId: food.id,
+        direction: "debit",
+      });
+      assert.equal(
+        resolveLearnedCategoryId(db, "Paid to From Scratch Bakery", "debit"),
+        food.id
+      );
+      assert.equal(
+        resolveLearnedCategoryId(db, "Scratch Bakery", "debit"),
+        food.id
+      );
+
+      // Updating amount keeps the same normalized recipient in the fingerprint.
+      const updated = updateTransaction(db, first.transaction.id, {
+        amountMinor: 2500,
+      });
+      assert.ok(updated);
+      assert.equal(
+        updated.fingerprint,
+        "v1:1796369482|2500|debit|scratch bakery"
+      );
+    } finally {
+      close();
+    }
+  });
+
+  it("enforces category direction invariants in recordTransaction and updateTransaction", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const foodDebit = getCategoryByName(db, "Food & Dining", "debit");
+      const salaryCredit = getCategoryByName(db, "Salary", "credit");
+      assert.ok(foodDebit);
+      assert.ok(salaryCredit);
+
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "credit",
+            recipientDisplayName: "Acme Corp",
+            occurredAt: 1796369482000,
+            categoryIdOverride: foodDebit.id,
+          }),
+        /is for debit transactions, not credit/
+      );
+
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "debit",
+            recipientDisplayName: "Acme Corp",
+            occurredAt: 1796369482000,
+            categoryIdOverride: salaryCredit.id,
+          }),
+        /is for credit transactions, not debit/
+      );
+
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "debit",
+            recipientDisplayName: "Acme Corp",
+            occurredAt: 1796369482000,
+            categoryIdOverride: 999999,
+          }),
+        /Category 999999 not found/
+      );
+
+      const created = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "Cafe Mocha",
+        occurredAt: 1796369482000,
+        categoryIdOverride: foodDebit.id,
+      });
+      assert.equal(created.status, "created");
+      if (created.status !== "created") return;
+
+      assert.throws(
+        () =>
+          updateTransaction(db, created.transaction.id, {
+            categoryId: salaryCredit.id,
+          }),
+        /is for credit transactions, not debit/
+      );
+
+      assert.throws(
+        () =>
+          updateTransaction(db, created.transaction.id, {
+            categoryId: 999999,
+          }),
+        /Category 999999 not found/
+      );
+
+      // Flipping direction without patch.categoryId clears incompatible category.
+      const flippedToCredit = updateTransaction(db, created.transaction.id, {
+        direction: "credit",
+      });
+      assert.ok(flippedToCredit);
+      assert.equal(flippedToCredit.direction, "credit");
+      assert.equal(flippedToCredit.categoryId, null);
+
+      // Assigning credit category and flipping back clears credit category too.
+      const withSalary = updateTransaction(db, created.transaction.id, {
+        categoryId: salaryCredit.id,
+      });
+      assert.ok(withSalary);
+      assert.equal(withSalary.categoryId, salaryCredit.id);
+
+      const flippedToDebitWithOverride = updateTransaction(
+        db,
+        created.transaction.id,
+        {
+          direction: "debit",
+          categoryId: foodDebit.id,
+        }
+      );
+      assert.ok(flippedToDebitWithOverride);
+      assert.equal(flippedToDebitWithOverride.direction, "debit");
+      assert.equal(flippedToDebitWithOverride.categoryId, foodDebit.id);
+
+      const flippedBackToCredit = updateTransaction(db, created.transaction.id, {
+        direction: "credit",
+      });
+      assert.ok(flippedBackToCredit);
+      assert.equal(flippedBackToCredit.direction, "credit");
+      assert.equal(flippedBackToCredit.categoryId, null);
     } finally {
       close();
     }

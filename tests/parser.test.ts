@@ -7,17 +7,42 @@ import {
 } from "@/features/parser/gpayParser";
 import {
   buildTransactionFingerprint,
+  cleanRecipientDisplayName,
   normalizeEpochToMs,
   normalizeRecipientName,
   parseAmountToMinorUnits,
 } from "@/features/parser/normalizer";
 
 describe("normalizer utilities", () => {
-  it("normalizes recipient names consistently", () => {
+  it("normalizes recipient names consistently and idempotently across chained prefixes", () => {
     assert.equal(normalizeRecipientName("  K M   STORES "), "k m stores");
     assert.equal(normalizeRecipientName("To K M STORES"), "k m stores");
     assert.equal(normalizeRecipientName("Paid to Zomato"), "zomato");
     assert.equal(normalizeRecipientName("Received from Rahul"), "rahul");
+
+    const samples = [
+      "Paid to From Scratch Bakery",
+      "To From Kitchen",
+      "Received from To Cafe",
+      "To From",
+    ];
+    for (const sample of samples) {
+      const cleanedOnce = cleanRecipientDisplayName(sample);
+      const cleanedTwice = cleanRecipientDisplayName(cleanedOnce);
+      assert.equal(cleanedTwice, cleanedOnce);
+
+      const normalizedOnce = normalizeRecipientName(sample);
+      const normalizedTwice = normalizeRecipientName(cleanedOnce);
+      assert.equal(normalizedTwice, normalizedOnce);
+    }
+
+    assert.equal(
+      cleanRecipientDisplayName("Paid to From Scratch Bakery"),
+      "Scratch Bakery"
+    );
+    assert.equal(cleanRecipientDisplayName("To From Kitchen"), "Kitchen");
+    assert.equal(cleanRecipientDisplayName("Received from To Cafe"), "Cafe");
+    assert.equal(cleanRecipientDisplayName("To From"), "From");
   });
 
   it("parses currency amounts to exact integer minor units without float drift", () => {
@@ -214,6 +239,54 @@ describe("parseGPayTitle", () => {
     assert.equal(adjacentInvalidPct.ok, true);
     if (!adjacentInvalidPct.ok) return;
     assert.equal(adjacentInvalidPct.data.recipientDisplayName, "50%AF Store");
+
+    const phoneColonMerchant = parseGPayTitle(
+      "/storage/emulated/0/Download/1796369482 - 500.00 To Phone:1234567890 - 9 To 5 Store on Google Pay.png"
+    );
+    assert.equal(phoneColonMerchant.ok, true);
+    if (!phoneColonMerchant.ok) return;
+    assert.equal(phoneColonMerchant.data.occurredAt, 1796369482000);
+    assert.equal(phoneColonMerchant.data.amountMinor, 50000);
+    assert.equal(phoneColonMerchant.data.direction, "debit");
+    assert.equal(
+      phoneColonMerchant.data.recipientDisplayName,
+      "Phone:1234567890 - 9 To 5 Store"
+    );
+
+    const phoneColonStopShop = parseGPayTitle(
+      "/storage/emulated/0/Download/1796369482 - 10.00 To Phone:9876543210 - 1 Stop Shop on Google Pay.png"
+    );
+    assert.equal(phoneColonStopShop.ok, true);
+    if (!phoneColonStopShop.ok) return;
+    assert.equal(phoneColonStopShop.data.occurredAt, 1796369482000);
+    assert.equal(phoneColonStopShop.data.amountMinor, 1000);
+    assert.equal(
+      phoneColonStopShop.data.recipientDisplayName,
+      "Phone:9876543210 - 1 Stop Shop"
+    );
+
+    const refSlashMerchant = parseGPayTitle(
+      "/storage/emulated/0/Download/1796369482 - 500.00 To Ref/1234567890 - 9 To 5 Store on Google Pay.png"
+    );
+    assert.equal(refSlashMerchant.ok, true);
+    if (!refSlashMerchant.ok) return;
+    assert.equal(refSlashMerchant.data.amountMinor, 50000);
+    assert.equal(
+      refSlashMerchant.data.recipientDisplayName,
+      "Ref/1234567890 - 9 To 5 Store"
+    );
+
+    const safPhoneColon = parseGPayTitle(
+      "content://com.android.externalstorage.documents/document/primary%3A1796369482%20-%2010.00%20To%20Phone%3A9876543210%20-%201%20Stop%20Shop%20on%20Google%20Pay.png"
+    );
+    assert.equal(safPhoneColon.ok, true);
+    if (!safPhoneColon.ok) return;
+    assert.equal(safPhoneColon.data.occurredAt, 1796369482000);
+    assert.equal(safPhoneColon.data.amountMinor, 1000);
+    assert.equal(
+      safPhoneColon.data.recipientDisplayName,
+      "Phone:9876543210 - 1 Stop Shop"
+    );
   });
 
   it("rejects adversarial whitespace inputs in linear time without backtracking", () => {

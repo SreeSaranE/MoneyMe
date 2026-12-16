@@ -798,4 +798,63 @@ describe("offline JSON backup and restore", () => {
       mergeTarget.close();
     }
   });
+
+  it("round-trips transactions recorded from chained prefix names without mutation or duplication", () => {
+    const source = createTestDatabase();
+    const replaceTarget = createTestDatabase();
+    const mergeTarget = createTestDatabase();
+
+    try {
+      const recorded = recordTransaction(source.db, {
+        amountMinor: 1500,
+        direction: "debit",
+        recipientDisplayName: "Paid to From Scratch Bakery",
+        occurredAt: 1796369482000,
+      });
+      assert.equal(recorded.status, "created");
+      if (recorded.status !== "created") return;
+
+      const json = serializeBackup(source.db);
+      const parsed = parseAndValidateBackup(json);
+
+      assert.equal(parsed.data.recipients.length, 1);
+      assert.equal(parsed.data.recipients[0].displayName, "Scratch Bakery");
+      assert.equal(parsed.data.recipients[0].normalizedName, "scratch bakery");
+      assert.equal(parsed.data.transactions.length, 1);
+      assert.equal(
+        parsed.data.transactions[0].recipientDisplayName,
+        "Scratch Bakery"
+      );
+      assert.equal(
+        parsed.data.transactions[0].recipientNormalizedName,
+        "scratch bakery"
+      );
+      assert.equal(
+        parsed.data.transactions[0].fingerprint,
+        recorded.transaction.fingerprint
+      );
+
+      restoreBackupSnapshot(replaceTarget.db, parsed, { mode: "replace" });
+      const replacedTxs = listTransactions(replaceTarget.db);
+      assert.equal(replacedTxs.length, 1);
+      assert.equal(replacedTxs[0].recipientDisplayName, "Scratch Bakery");
+      assert.equal(replacedTxs[0].recipientNormalizedName, "scratch bakery");
+      assert.equal(replacedTxs[0].fingerprint, recorded.transaction.fingerprint);
+
+      const firstMerge = restoreBackupSnapshot(mergeTarget.db, parsed, {
+        mode: "merge",
+      });
+      assert.equal(firstMerge.transactionsImported, 1);
+
+      const secondMerge = restoreBackupSnapshot(mergeTarget.db, parsed, {
+        mode: "merge",
+      });
+      assert.equal(secondMerge.transactionsImported, 0);
+      assert.equal(secondMerge.transactionsSkipped, 1);
+    } finally {
+      source.close();
+      replaceTarget.close();
+      mergeTarget.close();
+    }
+  });
 });

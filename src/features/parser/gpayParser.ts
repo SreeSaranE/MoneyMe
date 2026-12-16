@@ -2,7 +2,6 @@ import {
   buildTransactionFingerprint,
   cleanRecipientDisplayName,
   normalizeEpochToMs,
-  normalizeRecipientName,
   parseAmountToMinorUnits,
 } from "./normalizer";
 import type {
@@ -16,6 +15,9 @@ type ParserStrategy = (candidate: string, rawTitle: string) => ParsedTransaction
 const LEADING_EPOCH_PREFIX_REGEX = /^(?:\d{10}|\d{13})\s*-/;
 const PATH_EPOCH_BOUNDARY_REGEX = /(^|[\\/:])(?=(?:\d{10}|\d{13})\s*-)/g;
 const REAL_PATH_OR_URI_REGEX = /^(?:[a-z][a-z0-9+.-]*:\/\/|\/|\\|[a-z]:[\\/])/i;
+const GPAY_CANDIDATE_PREFIX_REGEX =
+  /^(?:\d{10}|\d{13})\s*-\s*(?:(?:₹|rs\.?|inr)\s*)?[\d,]+(?:\.\d{1,2})?\s+\S/i;
+const MAX_PATH_CANDIDATES = 16;
 const GPAY_AMOUNT_PREFIX_REGEX =
   /^(\d{10}|\d{13})\s*-\s*(?:(?:₹|rs\.?|inr)\s*)?([\d,]+(?:\.\d{1,2})?)\s+([\s\S]+)$/i;
 const GPAY_PREFIX_V1_REGEX =
@@ -61,13 +63,13 @@ function safeDecodePercentEncoding(input: string): string {
   return input.replace(/(?:%[0-9A-Fa-f]{2})+/g, decodeUtf8TokenRun);
 }
 
-function sanitizeTitleCandidate(rawTitle: string): string {
+function extractTitleCandidates(rawTitle: string): string[] {
   const decoded = safeDecodePercentEncoding(rawTitle.trim()).trim();
   if (!decoded) {
-    return "";
+    return [];
   }
   if (LEADING_EPOCH_PREFIX_REGEX.test(decoded)) {
-    return decoded;
+    return [decoded];
   }
 
   const candidateStarts: number[] = [];
@@ -80,18 +82,23 @@ function sanitizeTitleCandidate(rawTitle: string): string {
     }
   }
 
+  const matchedSegments: string[] = [];
   let rightmostEpochSegment: string | null = null;
-  for (let i = candidateStarts.length - 1; i >= 0; i -= 1) {
+  for (let i = 0; i < candidateStarts.length; i += 1) {
     const segment = decoded.slice(candidateStarts[i]).trim();
-    if (rightmostEpochSegment === null) {
-      rightmostEpochSegment = segment;
-    }
-    if (GPAY_AMOUNT_PREFIX_REGEX.test(segment)) {
-      return segment;
+    rightmostEpochSegment = segment;
+    if (GPAY_CANDIDATE_PREFIX_REGEX.test(segment)) {
+      matchedSegments.push(segment);
+      if (matchedSegments.length >= MAX_PATH_CANDIDATES) {
+        break;
+      }
     }
   }
+  if (matchedSegments.length > 0) {
+    return matchedSegments;
+  }
   if (rightmostEpochSegment !== null) {
-    return rightmostEpochSegment;
+    return [rightmostEpochSegment];
   }
 
   if (REAL_PATH_OR_URI_REGEX.test(decoded)) {
@@ -99,10 +106,13 @@ function sanitizeTitleCandidate(rawTitle: string): string {
       decoded.lastIndexOf("/"),
       decoded.lastIndexOf("\\")
     );
-    return (lastSlash >= 0 ? decoded.slice(lastSlash + 1) : decoded).trim();
+    const basename = (
+      lastSlash >= 0 ? decoded.slice(lastSlash + 1) : decoded
+    ).trim();
+    return basename ? [basename] : [];
   }
 
-  return decoded;
+  return [decoded];
 }
 
 function stripTrailingCopySuffixes(input: string): {
@@ -185,7 +195,7 @@ function buildParsedTransaction(params: {
   }
 
   const recipientDisplayName = cleanRecipientDisplayName(params.rawRecipient);
-  const recipientNormalizedName = normalizeRecipientName(recipientDisplayName);
+  const recipientNormalizedName = recipientDisplayName.toLowerCase();
   if (!recipientNormalizedName) {
     return null;
   }
@@ -315,8 +325,8 @@ const PARSER_STRATEGIES: ParserStrategy[] = [
  * transaction payload.
  */
 export function parseGPayTitle(rawTitle: string): ParseResult {
-  const candidate = sanitizeTitleCandidate(rawTitle);
-  if (!candidate) {
+  const candidates = extractTitleCandidates(rawTitle);
+  if (candidates.length === 0) {
     return {
       ok: false,
       reason: "Empty share title",
@@ -324,10 +334,12 @@ export function parseGPayTitle(rawTitle: string): ParseResult {
     };
   }
 
-  for (const strategy of PARSER_STRATEGIES) {
-    const parsed = strategy(candidate, rawTitle);
-    if (parsed) {
-      return { ok: true, data: parsed };
+  for (const candidate of candidates) {
+    for (const strategy of PARSER_STRATEGIES) {
+      const parsed = strategy(candidate, rawTitle);
+      if (parsed) {
+        return { ok: true, data: parsed };
+      }
     }
   }
 

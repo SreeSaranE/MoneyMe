@@ -5,7 +5,7 @@ const MAX_VALID_EPOCH_MS = Date.UTC(2100, 0, 1);
 export const MAX_VALID_TIMESTAMP_MS = Date.UTC(2200, 0, 1);
 
 const LEADING_DIRECTION_PREFIX_REGEX =
-  /^(?:paid\s+to|received\s+from|to|from)\s+/i;
+  /^(?:(?:paid to|received from|to|from) )+/i;
 
 /**
  * Checks that a timestamp is a non-negative safe integer within valid calendar bounds.

@@ -262,11 +262,10 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     if (!displayName) {
       throw new Error(`Invalid recipient entry at index ${i}.`);
     }
-    const rawNormalized =
+    const normalized =
       typeof item.normalizedName === "string" && item.normalizedName.trim()
-        ? item.normalizedName
-        : displayName;
-    const normalized = normalizeRecipientName(rawNormalized);
+        ? normalizeRecipientName(item.normalizedName)
+        : displayName.toLowerCase();
     if (!normalized) {
       throw new Error(`Invalid recipient normalizedName at index ${i}.`);
     }
@@ -354,12 +353,11 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
         if (!cleanedDisplay) {
           throw new Error(`Invalid transaction recipient at index ${i}.`);
         }
-        const rawRecipientNormalized =
+        const normalized =
           typeof item.recipientNormalizedName === "string" &&
           item.recipientNormalizedName.trim()
-            ? item.recipientNormalizedName
-            : cleanedDisplay;
-        const normalized = normalizeRecipientName(rawRecipientNormalized);
+            ? normalizeRecipientName(item.recipientNormalizedName)
+            : cleanedDisplay.toLowerCase();
         if (!normalized) {
           throw new Error(`Invalid transaction recipient at index ${i}.`);
         }

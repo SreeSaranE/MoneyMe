@@ -7,6 +7,7 @@ import type {
   TransactionSource,
   TransactionWithDetails,
 } from "@/data/db/types";
+import { getCategoryById } from "@/data/repositories/categoryRepository";
 import { upsertRecipient } from "@/data/repositories/recipientRepository";
 import { normalizeAccountLabel } from "@/features/onboarding/accountsCatalog";
 import {
@@ -233,6 +234,22 @@ export function findTransactionByFingerprint(
   return row ? mapTransactionDetailRow(row) : null;
 }
 
+function assertCategoryMatchesDirection(
+  db: SqliteExecutor,
+  categoryId: number,
+  direction: CashflowDirection
+): void {
+  const category = getCategoryById(db, categoryId);
+  if (!category) {
+    throw new Error(`Category ${categoryId} not found`);
+  }
+  if (category.direction !== direction) {
+    throw new Error(
+      `Category "${category.name}" is for ${category.direction} transactions, not ${direction}`
+    );
+  }
+}
+
 /**
  * Atomically deduplicates, upserts the recipient, applies any learned category,
  * and persists the transaction.
@@ -294,6 +311,10 @@ export function recordTransaction(
         : input.direction === "credit"
           ? recipient.creditCategoryId
           : recipient.categoryId;
+
+    if (effectiveCategoryId !== null) {
+      assertCategoryMatchesDirection(db, effectiveCategoryId, input.direction);
+    }
 
     const currency = input.currency?.trim()
       ? input.currency.trim().toUpperCase()
@@ -614,8 +635,21 @@ export function updateTransaction(
 
     const nextDirection =
       patch.direction !== undefined ? patch.direction : existing.direction;
-    const nextCategoryId =
-      patch.categoryId !== undefined ? patch.categoryId : existing.categoryId;
+    let nextCategoryId: number | null;
+    if (patch.categoryId !== undefined) {
+      nextCategoryId = patch.categoryId;
+      if (nextCategoryId !== null) {
+        assertCategoryMatchesDirection(db, nextCategoryId, nextDirection);
+      }
+    } else {
+      nextCategoryId = existing.categoryId;
+      if (nextCategoryId !== null && nextDirection !== existing.direction) {
+        const existingCategory = getCategoryById(db, nextCategoryId);
+        if (!existingCategory || existingCategory.direction !== nextDirection) {
+          nextCategoryId = null;
+        }
+      }
+    }
     const nextAccount =
       patch.account !== undefined
         ? patch.account.trim() || "GPay"
