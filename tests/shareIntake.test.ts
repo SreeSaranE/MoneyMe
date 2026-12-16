@@ -18,6 +18,10 @@ import {
   createShareIntentDeduplicator,
   SHARE_BURST_DEDUPE_WINDOW_MS,
 } from "@/features/share-intake/shareDeduplicator";
+import {
+  createDeferredFallbackRouter,
+  isMainAppReadyForShareRoute,
+} from "@/features/share-intake/shareRouting";
 import { createTestDatabase } from "./sqliteTestHelper";
 
 describe("processIncomingShareIntent", () => {
@@ -436,5 +440,100 @@ describe("shareDeduplicator", () => {
     );
     assert.equal(deduper.shouldProcess(unnamedA, 2000), true);
     assert.equal(deduper.shouldProcess(unnamedB, 2050), true);
+  });
+});
+
+describe("shareRouting", () => {
+  it("reports main app share route readiness accurately across onboarding and init states", () => {
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: null,
+        initError: null,
+        firstSegment: undefined,
+      }),
+      false
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: false,
+        initError: null,
+        firstSegment: "(onboarding)",
+      }),
+      false
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: "(onboarding)",
+      }),
+      false
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: undefined,
+      }),
+      false
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: "(tabs)",
+      }),
+      true
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: "transactions",
+      }),
+      true
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: "transaction-form",
+      }),
+      true
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: null,
+        initError: "SQLite init failed",
+        firstSegment: "(tabs)",
+      }),
+      true
+    );
+  });
+
+  it("defers unmatched share routing during onboarding and flushes once main app is ready", () => {
+    const routerState = createDeferredFallbackRouter();
+
+    // Immediate navigation when main app is already ready.
+    assert.equal(routerState.onUnmatchedShare(true), true);
+    assert.equal(routerState.hasDeferred(), false);
+
+    // Multiple unmatched shares during onboarding defer without premature flush.
+    assert.equal(routerState.onUnmatchedShare(false), false);
+    assert.equal(routerState.hasDeferred(), true);
+    assert.equal(routerState.onUnmatchedShare(false), false);
+    assert.equal(routerState.flush(false, 2), false);
+    assert.equal(routerState.hasDeferred(), true);
+
+    // Flushes exactly once when main app becomes ready with pending items.
+    assert.equal(routerState.flush(true, 2), true);
+    assert.equal(routerState.hasDeferred(), false);
+    assert.equal(routerState.flush(true, 2), false);
+
+    // Clears deferred flag if queue is cleared before readiness.
+    assert.equal(routerState.onUnmatchedShare(false), false);
+    assert.equal(routerState.hasDeferred(), true);
+    assert.equal(routerState.flush(true, 0), false);
+    assert.equal(routerState.hasDeferred(), false);
   });
 });

@@ -20,7 +20,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
@@ -79,6 +79,7 @@ export default function SelfTransferScreen() {
       : null;
 
   const { colors, radii, spacing, typography } = useTheme();
+  const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
   const initialized = useTransactionStore((s) => s.initialized);
@@ -313,6 +314,9 @@ export default function SelfTransferScreen() {
   }, [stepOpacity, stepTranslateX]);
 
   useEffect(() => {
+    if (!isFocused) {
+      return;
+    }
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (hasEditingParam) {
         return false;
@@ -328,7 +332,7 @@ export default function SelfTransferScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [hasEditingParam, isEditMode, step, handleBack, handlePromptCancel]);
+  }, [hasEditingParam, isEditMode, isFocused, step, handleBack, handlePromptCancel]);
 
   const handleNumpadKeyPress = useCallback(
     (k: string) => {

@@ -18,7 +18,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from "react-native";
-import { router, type Tabs } from "expo-router";
+import { router, useIsFocused, type Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -237,6 +237,7 @@ export function BottomNav({
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const { colors, isDark, radii, spacing } = useTheme();
+  const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
   const [trackWidth, setTrackWidth] = useState(0);
@@ -421,7 +422,7 @@ export function BottomNav({
   }, [itemProgresses, menuOpen, menuProgress, reduceMotion]);
 
   useEffect(() => {
-    if (!menuOpen) {
+    if (!menuOpen || !isFocused) {
       return;
     }
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -429,7 +430,7 @@ export function BottomNav({
       return true;
     });
     return () => sub.remove();
-  }, [menuOpen]);
+  }, [isFocused, menuOpen]);
 
   const clearFallbackTimer = useCallback(() => {
     if (fallbackTimerRef.current !== null) {
@@ -504,6 +505,12 @@ export function BottomNav({
   useEffect(() => {
     setMenuOpen(false);
   }, [activeRouteName]);
+
+  useEffect(() => {
+    if (!isFocused) {
+      setMenuOpen(false);
+    }
+  }, [isFocused]);
 
   useEffect(() => {
     return () => {

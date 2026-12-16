@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import * as Notifications from "expo-notifications";
-import { router } from "expo-router";
+import { router, useSegments } from "expo-router";
 import { useShareIntentContext } from "expo-share-intent";
 
 import { configureLocalNotifications } from "@/features/categorization/notifications";
 import { createShareIntentDeduplicator } from "@/features/share-intake/shareDeduplicator";
+import {
+  createDeferredFallbackRouter,
+  isMainAppReadyForShareRoute,
+} from "@/features/share-intake/shareRouting";
 import { useTransactionStore } from "@/store/useTransactionStore";
 
 /**
@@ -20,9 +24,26 @@ export function ShareIntentListener() {
   const bootstrap = useTransactionStore((s) => s.bootstrap);
   const handleIncomingShare = useTransactionStore((s) => s.handleIncomingShare);
   const showToast = useTransactionStore((s) => s.showToast);
+  const onboardingCompleted = useTransactionStore((s) => s.onboardingCompleted);
+  const initError = useTransactionStore((s) => s.initError);
+  const pendingFallbackCount = useTransactionStore(
+    (s) => s.pendingFallbackQueue.length
+  );
+
+  const segments = useSegments();
+  const firstSegment = segments[0];
+  const firstSegmentRef = useRef<string | undefined>(firstSegment);
+  firstSegmentRef.current = firstSegment;
 
   const [deduplicator] = useState(() => createShareIntentDeduplicator());
+  const [fallbackRouter] = useState(() => createDeferredFallbackRouter());
   const handledNotificationRef = useRef<string | null>(null);
+
+  const mainAppReady = isMainAppReadyForShareRoute({
+    onboardingCompleted,
+    initError,
+    firstSegment,
+  });
 
   useEffect(() => {
     bootstrap();
@@ -103,19 +124,31 @@ export function ShareIntentListener() {
     const outcome = handleIncomingShare(shareIntent);
     resetShareIntent();
 
-    if (
-      outcome.kind === "unmatched" &&
-      useTransactionStore.getState().onboardingCompleted !== false
-    ) {
-      router.navigate("/transaction-form?mode=fallback");
+    if (outcome.kind === "unmatched") {
+      const state = useTransactionStore.getState();
+      const ready = isMainAppReadyForShareRoute({
+        onboardingCompleted: state.onboardingCompleted,
+        initError: state.initError,
+        firstSegment: firstSegmentRef.current,
+      });
+      if (fallbackRouter.onUnmatchedShare(ready)) {
+        router.navigate("/transaction-form?mode=fallback");
+      }
     }
   }, [
     hasShareIntent,
     shareIntent,
     deduplicator,
+    fallbackRouter,
     handleIncomingShare,
     resetShareIntent,
   ]);
+
+  useEffect(() => {
+    if (fallbackRouter.flush(mainAppReady, pendingFallbackCount)) {
+      router.navigate("/transaction-form?mode=fallback");
+    }
+  }, [fallbackRouter, mainAppReady, pendingFallbackCount]);
 
   return null;
 }

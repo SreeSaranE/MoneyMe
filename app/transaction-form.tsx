@@ -20,7 +20,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
@@ -99,6 +99,7 @@ export default function TransactionFormScreen() {
   const isFallback = params.mode === "fallback";
 
   const { colors, radii, spacing } = useTheme();
+  const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
   const initialized = useTransactionStore((s) => s.initialized);
@@ -225,11 +226,13 @@ export default function TransactionFormScreen() {
   const stepTranslateX = useRef(new Animated.Value(0)).current;
   const prevStepRef = useRef<FormStep>(step);
   const isFallbackRef = useRef<boolean>(isFallback);
+  const prevIsFallbackRef = useRef<boolean>(isFallback);
   const fallbackHandledRef = useRef<boolean>(false);
   const rememberTouchedRef = useRef<boolean>(false);
   isFallbackRef.current = isFallback;
 
   const resetCreateForm = useCallback(() => {
+    prevStepRef.current = "amount";
     setStep("amount");
     setDirection(initialCreateDirection);
     setAmountMinor(0);
@@ -262,6 +265,9 @@ export default function TransactionFormScreen() {
   }, [hasEditingParam, isEditMode, initialCreateDirection]);
 
   useEffect(() => {
+    const fallbackModeChanged = prevIsFallbackRef.current !== isFallback;
+    prevIsFallbackRef.current = isFallback;
+
     if (existingTx !== null && hydratedEditIdRef.current !== existingTx.id) {
       hydratedEditIdRef.current = existingTx.id;
       prevStepRef.current = "details";
@@ -296,11 +302,14 @@ export default function TransactionFormScreen() {
       return;
     }
 
-    if (!hasEditingParam && hydratedEditIdRef.current !== null) {
+    if (
+      !hasEditingParam &&
+      (hydratedEditIdRef.current !== null || fallbackModeChanged)
+    ) {
       hydratedEditIdRef.current = null;
       resetCreateForm();
     }
-  }, [hasEditingParam, editingId, existingTx, resetCreateForm]);
+  }, [hasEditingParam, editingId, existingTx, isFallback, resetCreateForm]);
 
   const directionCategories = useMemo(
     () => categories.filter((c) => c.direction === direction),
@@ -646,6 +655,9 @@ export default function TransactionFormScreen() {
   }, [isEditMode, step, handleCancel, handlePromptCancel]);
 
   useEffect(() => {
+    if (!isFocused) {
+      return;
+    }
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (hasEditingParam) {
         return false;
@@ -661,7 +673,7 @@ export default function TransactionFormScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [hasEditingParam, isEditMode, step, handleBack, handlePromptCancel]);
+  }, [hasEditingParam, isEditMode, isFocused, step, handleBack, handlePromptCancel]);
 
   const handleChangeDirection = (nextDir: CashflowDirection) => {
     if (nextDir === direction) {

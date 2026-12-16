@@ -21,7 +21,7 @@ export default function WelcomeScreen() {
       return;
     }
     navigatingRef.current = true;
-    router.push("/accounts");
+    router.push("/setup-accounts");
   };
 
   return (

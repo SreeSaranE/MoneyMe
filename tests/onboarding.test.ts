@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it } from "node:test";
 
 import { TRANSACTION_ACCOUNTS } from "@/data/db/types";
@@ -18,6 +20,7 @@ import {
   toggleAccountSelection,
 } from "@/features/onboarding/accountsCatalog";
 import {
+  ONBOARDING_ROUTES,
   TOTAL_STEPS,
   stepFromPathname,
 } from "@/features/onboarding/steps";
@@ -33,13 +36,44 @@ describe("onboarding steps", () => {
   it("resolves 0-based step indices from pathnames cleanly", () => {
     assert.equal(TOTAL_STEPS, 4);
     assert.equal(stepFromPathname("/welcome"), 0);
-    assert.equal(stepFromPathname("/(onboarding)/accounts"), 1);
+    assert.equal(stepFromPathname("/(onboarding)/setup-accounts"), 1);
     assert.equal(stepFromPathname("/name"), 2);
     assert.equal(stepFromPathname("/(onboarding)/name/"), 2);
     assert.equal(stepFromPathname("/finish/"), 3);
-    assert.equal(stepFromPathname("/accounts?edit=1#top"), 1);
+    assert.equal(stepFromPathname("/setup-accounts?edit=1#top"), 1);
+    assert.equal(stepFromPathname("/accounts"), 0);
     assert.equal(stepFromPathname(""), 0);
     assert.equal(stepFromPathname("/unknown"), 0);
+  });
+
+  it("keeps onboarding routes disjoint from tab routes and backed by files", () => {
+    const onboardingDir = path.resolve(process.cwd(), "app/(onboarding)");
+    const tabsDir = path.resolve(process.cwd(), "app/(tabs)");
+
+    const listRouteNames = (dir: string) =>
+      fs
+        .readdirSync(dir)
+        .filter((file) => file.endsWith(".tsx") && file !== "_layout.tsx")
+        .map((file) => file.replace(/\.tsx$/, ""));
+
+    const onboardingRoutes = listRouteNames(onboardingDir);
+    const tabRoutes = new Set(listRouteNames(tabsDir));
+
+    for (const route of onboardingRoutes) {
+      assert.equal(
+        tabRoutes.has(route),
+        false,
+        `Onboarding route "${route}" collides with (tabs) route`
+      );
+    }
+
+    for (const routePath of ONBOARDING_ROUTES) {
+      const routeName = routePath.replace(/^\//, "");
+      assert.ok(
+        onboardingRoutes.includes(routeName),
+        `Missing screen file for onboarding route ${routePath}`
+      );
+    }
   });
 });
 
