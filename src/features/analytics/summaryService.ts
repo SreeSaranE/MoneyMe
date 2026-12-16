@@ -536,7 +536,11 @@ export function computeAccountSummaries(
   for (const bucket of buckets.values()) {
     const itemTransactionCount =
       bucket.debitCount + bucket.creditCount + bucket.transferCount;
-    const netMinor = bucket.totalCreditMinor - bucket.totalDebitMinor;
+    const netMinor =
+      bucket.totalCreditMinor -
+      bucket.totalDebitMinor +
+      bucket.transferInMinor -
+      bucket.transferOutMinor;
     items.push({
       account: bucket.account,
       isOwned: bucket.isOwned,

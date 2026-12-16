@@ -3,6 +3,7 @@ import type {
   SqliteBindValue,
   SqliteExecutor,
 } from "@/data/db/types";
+import { pruneUnreferencedZeroTxRecipients } from "@/data/repositories/recipientCleanup";
 import type { CashflowDirection } from "@/features/parser/types";
 
 interface CategoryRow {
@@ -203,6 +204,7 @@ export function updateCategory(
         "UPDATE transactions SET category_id = NULL WHERE category_id = ? AND direction != ?",
         [id, nextDirection]
       );
+      pruneUnreferencedZeroTxRecipients(db);
     }
 
     return getCategoryById(db, id);
@@ -210,6 +212,12 @@ export function updateCategory(
 }
 
 export function deleteCategory(db: SqliteExecutor, id: number): boolean {
-  const result = db.runSync("DELETE FROM categories WHERE id = ?", [id]);
-  return result.changes > 0;
+  return db.withTransactionSync(() => {
+    const result = db.runSync("DELETE FROM categories WHERE id = ?", [id]);
+    if (result.changes === 0) {
+      return false;
+    }
+    pruneUnreferencedZeroTxRecipients(db);
+    return true;
+  });
 }

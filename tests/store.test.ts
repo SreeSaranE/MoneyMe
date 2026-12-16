@@ -227,11 +227,85 @@ describe("useTransactionStore core", () => {
       assert.equal(ctx.store.getState().toast?.tone, "error");
       assert.equal(ctx.store.getState().removeTransaction(999999), false);
 
+      // Missing categoryId surfaces explicit category validation error rather than raw FK failure (M11).
+      assert.equal(
+        ctx.store.getState().editTransaction(tx.id, { categoryId: 999999 }),
+        false
+      );
+      assert.equal(ctx.store.getState().toast?.tone, "error");
+      assert.match(
+        ctx.store.getState().toast?.message ?? "",
+        /Category 999999 not found/
+      );
+
+      // Omitting patch.categoryId when rememberForRecipient is true learns the existing category (L6).
+      const groceries = getCategoryByName(ctx.db, "Groceries", "debit");
+      assert.ok(groceries);
+      ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "Corner Bakery",
+        amountMinor: 3000,
+        direction: "debit",
+        occurredAt: 1796369600000,
+        categoryId: groceries.id,
+        rememberForRecipient: false,
+      });
+      ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "Corner Bakery",
+        amountMinor: 4000,
+        direction: "debit",
+        occurredAt: 1796369700000,
+        categoryId: null,
+        rememberForRecipient: false,
+      });
+      const categorizedBakeryTx = ctx.store
+        .getState()
+        .transactions.find(
+          (item) =>
+            item.recipientDisplayName === "Corner Bakery" &&
+            item.categoryId === groceries.id
+        );
+      assert.ok(categorizedBakeryTx);
+      assert.equal(ctx.store.getState().learnedRecipients.length, 1);
+
+      assert.equal(
+        ctx.store.getState().editTransaction(categorizedBakeryTx.id, {
+          amountMinor: 3500,
+          rememberForRecipient: true,
+        }),
+        true
+      );
+      assert.match(
+        ctx.store.getState().toast?.message ?? "",
+        /Updated & learned category for Corner Bakery\./
+      );
+      assert.equal(
+        ctx.store
+          .getState()
+          .learnedRecipients.some(
+            (r) =>
+              r.displayName === "Corner Bakery" && r.categoryId === groceries.id
+          ),
+        true
+      );
+      assert.equal(
+        ctx.store
+          .getState()
+          .transactions.filter(
+            (t) =>
+              t.recipientDisplayName === "Corner Bakery" &&
+              t.categoryId === groceries.id
+          ).length,
+        2
+      );
+
       // Removing last transaction updates ledger and clears notifications.
       const clearsBeforeDelete = ctx.getClearNotificationCalls();
       assert.equal(ctx.store.getState().removeTransaction(tx.id), true);
       assert.equal(ctx.getClearNotificationCalls(), clearsBeforeDelete + 1);
-      assert.equal(ctx.store.getState().transactions.length, 0);
+      assert.equal(
+        ctx.store.getState().transactions.some((t) => t.id === tx.id),
+        false
+      );
     } finally {
       ctx.close();
     }
@@ -320,6 +394,44 @@ describe("useTransactionStore core", () => {
       assert.equal(ctx.store.getState().pendingFallback, null);
       assert.equal(ctx.store.getState().pendingFallbackQueue.length, 0);
 
+      // Mid-batch DB write failure keeps Zustand in sync with SQLite and uses the failing file's imageUri (L7).
+      let insertCount = 0;
+      const origRunSync = ctx.db.runSync.bind(ctx.db);
+      ctx.db.runSync = (sql, params) => {
+        if (sql.includes("INSERT INTO transactions")) {
+          insertCount += 1;
+          if (insertCount === 2) {
+            throw new Error("Simulated batch write failure");
+          }
+        }
+        return origRunSync(sql, params);
+      };
+      const partialOutcome = ctx.store.getState().handleIncomingShare(
+        makeShareIntent([
+          makeShareFile(
+            "1796369600 - 30.00 To Bakery One on Google Pay.png",
+            "file:///cache/bakery1.png"
+          ),
+          makeShareFile(
+            "1796369660 - 40.00 To Bakery Two on Google Pay.png",
+            "file:///cache/bakery2.png"
+          ),
+        ])
+      );
+      ctx.db.runSync = origRunSync;
+      assert.equal(partialOutcome.kind, "unmatched");
+      assert.equal(
+        ctx.store
+          .getState()
+          .transactions.some((t) => t.recipientDisplayName === "Bakery One"),
+        true
+      );
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 1);
+      assert.equal(
+        ctx.store.getState().pendingFallback?.imageUri,
+        "file:///cache/bakery2.png"
+      );
+
       unsubscribe();
     } finally {
       ctx.close();
@@ -363,6 +475,37 @@ describe("useTransactionStore core", () => {
       assert.equal(ctx.store.getState().learnedRecipients.length, 0);
       assert.equal(ctx.store.getState().transactions, prevTransactions);
       assert.equal(ctx.store.getState().categories, prevCategories);
+
+      // Forgetting the sole rule on a 0-transaction recipient returns true and prunes it from recipients (M8).
+      ctx.store.getState().addManualTransaction({
+        recipientDisplayName: "Typo Shop",
+        amountMinor: 500,
+        direction: "debit",
+        occurredAt: 1796369999000,
+        categoryId: groceries.id,
+        rememberForRecipient: true,
+      });
+      const typoTx = ctx.store
+        .getState()
+        .transactions.find((t) => t.recipientDisplayName === "Typo Shop");
+      assert.ok(typoTx && typoTx.recipientId);
+      assert.equal(ctx.store.getState().removeTransaction(typoTx.id), true);
+      assert.equal(
+        ctx.store.getState().recipients.some((r) => r.id === typoTx.recipientId),
+        true
+      );
+      assert.equal(
+        ctx.store.getState().clearLearnedRecipientCategory(typoTx.recipientId),
+        true
+      );
+      assert.match(
+        ctx.store.getState().toast?.message ?? "",
+        /Cleared learned rule for Typo Shop\./
+      );
+      assert.equal(
+        ctx.store.getState().recipients.some((r) => r.id === typoTx.recipientId),
+        false
+      );
     } finally {
       ctx.close();
     }

@@ -1,5 +1,6 @@
 import type { RecipientRecord, SqliteExecutor } from "@/data/db/types";
 import { getCategoryById } from "@/data/repositories/categoryRepository";
+import { pruneUnreferencedZeroTxRecipients } from "@/data/repositories/recipientCleanup";
 import {
   cleanRecipientDisplayName,
   isValidTimestampMs,
@@ -465,8 +466,13 @@ export function assignRecipientCategory(
       backfilledCount = updateResult.changes;
     }
 
+    const updated = getRecipientById(db, recipientId);
+    if (categoryId === null) {
+      pruneUnreferencedZeroTxRecipients(db, recipientId);
+    }
+
     return {
-      recipient: getRecipientById(db, recipientId),
+      recipient: updated,
       backfilledCount,
     };
   });

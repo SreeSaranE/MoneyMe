@@ -14,17 +14,21 @@ import {
 } from "@/features/parser/normalizer";
 
 describe("normalizer utilities", () => {
-  it("normalizes recipient names consistently and idempotently across chained prefixes", () => {
+  it("normalizes recipient whitespace and casing idempotently without stripping merchant prefixes", () => {
     assert.equal(normalizeRecipientName("  K M   STORES "), "k m stores");
-    assert.equal(normalizeRecipientName("To K M STORES"), "k m stores");
-    assert.equal(normalizeRecipientName("Paid to Zomato"), "zomato");
-    assert.equal(normalizeRecipientName("Received from Rahul"), "rahul");
+    assert.equal(normalizeRecipientName("To K M STORES"), "to k m stores");
+    assert.equal(normalizeRecipientName("Paid to Zomato"), "paid to zomato");
+    assert.equal(
+      normalizeRecipientName("Received from Rahul"),
+      "received from rahul"
+    );
 
     const samples = [
-      "Paid to From Scratch Bakery",
-      "To From Kitchen",
-      "Received from To Cafe",
-      "To From",
+      "From Scratch Bakery",
+      "To Go Coffee",
+      "Paid to Win",
+      "Received from Nature",
+      "  From   Scratch  Bakery ",
     ];
     for (const sample of samples) {
       const cleanedOnce = cleanRecipientDisplayName(sample);
@@ -37,12 +41,15 @@ describe("normalizer utilities", () => {
     }
 
     assert.equal(
-      cleanRecipientDisplayName("Paid to From Scratch Bakery"),
-      "Scratch Bakery"
+      cleanRecipientDisplayName("  From   Scratch Bakery "),
+      "From Scratch Bakery"
     );
-    assert.equal(cleanRecipientDisplayName("To From Kitchen"), "Kitchen");
-    assert.equal(cleanRecipientDisplayName("Received from To Cafe"), "Cafe");
-    assert.equal(cleanRecipientDisplayName("To From"), "From");
+    assert.equal(cleanRecipientDisplayName("To Go Coffee"), "To Go Coffee");
+    assert.equal(cleanRecipientDisplayName("Paid to Win"), "Paid to Win");
+    assert.equal(
+      cleanRecipientDisplayName("Received from Nature"),
+      "Received from Nature"
+    );
   });
 
   it("parses currency amounts to exact integer minor units without float drift", () => {
@@ -368,6 +375,47 @@ describe("parseGPayTitle", () => {
     const elapsedMs = Date.now() - start;
     assert.equal(adv.ok, false);
     assert.ok(elapsedMs < 100, `Expected < 100ms, took ${elapsedMs}ms`);
+  });
+
+  it("preserves legitimate merchant names starting with To, From, Paid to, or Received from", () => {
+    const debitFrom = parseGPayTitle(
+      "1796369482 - 10.00 To From Scratch Bakery on Google Pay.png"
+    );
+    assert.equal(debitFrom.ok, true);
+    if (!debitFrom.ok) return;
+    assert.equal(debitFrom.data.direction, "debit");
+    assert.equal(debitFrom.data.recipientDisplayName, "From Scratch Bakery");
+    assert.equal(debitFrom.data.recipientNormalizedName, "from scratch bakery");
+
+    const debitTo = parseGPayTitle(
+      "1796369482 - 10.00 To To Go Coffee on Google Pay.png"
+    );
+    assert.equal(debitTo.ok, true);
+    if (!debitTo.ok) return;
+    assert.equal(debitTo.data.direction, "debit");
+    assert.equal(debitTo.data.recipientDisplayName, "To Go Coffee");
+    assert.equal(debitTo.data.recipientNormalizedName, "to go coffee");
+
+    const creditFrom = parseGPayTitle(
+      "1796369482 - 25.00 From From Farm Co on Google Pay.png"
+    );
+    assert.equal(creditFrom.ok, true);
+    if (!creditFrom.ok) return;
+    assert.equal(creditFrom.data.direction, "credit");
+    assert.equal(creditFrom.data.recipientDisplayName, "From Farm Co");
+    assert.equal(creditFrom.data.recipientNormalizedName, "from farm co");
+
+    const requestedFrom = parseGPayTitle(
+      "1796369482 - 50.00 You requested money from From Scratch Bakery on Google Pay.png"
+    );
+    assert.equal(requestedFrom.ok, true);
+    if (!requestedFrom.ok) return;
+    assert.equal(requestedFrom.data.direction, "credit");
+    assert.equal(requestedFrom.data.recipientDisplayName, "From Scratch Bakery");
+    assert.equal(
+      requestedFrom.data.recipientNormalizedName,
+      "from scratch bakery"
+    );
   });
 });
 

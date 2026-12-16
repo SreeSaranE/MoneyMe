@@ -4,9 +4,6 @@ const MIN_VALID_EPOCH_MS = Date.UTC(2000, 0, 1);
 const MAX_VALID_EPOCH_MS = Date.UTC(2100, 0, 1);
 export const MAX_VALID_TIMESTAMP_MS = Date.UTC(2200, 0, 1);
 
-const LEADING_DIRECTION_PREFIX_REGEX =
-  /^(?:(?:paid to|received from|to|from) )+/i;
-
 /**
  * Checks that a timestamp is a non-negative safe integer within valid calendar bounds.
  */
@@ -23,11 +20,7 @@ export function isValidTimestampMs(value: unknown): value is number {
  * Cleans a recipient name for display while preserving user-readable casing.
  */
 export function cleanRecipientDisplayName(rawName: string): string {
-  return rawName
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(LEADING_DIRECTION_PREFIX_REGEX, "")
-    .trim();
+  return rawName.trim().replace(/\s+/g, " ");
 }
 
 /**

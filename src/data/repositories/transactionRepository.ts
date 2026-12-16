@@ -8,6 +8,7 @@ import type {
   TransactionWithDetails,
 } from "@/data/db/types";
 import { getCategoryById } from "@/data/repositories/categoryRepository";
+import { pruneUnreferencedZeroTxRecipients } from "@/data/repositories/recipientCleanup";
 import { upsertRecipient } from "@/data/repositories/recipientRepository";
 import { normalizeAccountLabel } from "@/features/onboarding/accountsCatalog";
 import {
@@ -755,10 +756,7 @@ export function deleteTransaction(db: SqliteExecutor, id: number): boolean {
         existing.recipient_id,
       ]);
     } else {
-      db.runSync(
-        "DELETE FROM recipients WHERE id = ? AND category_id IS NULL AND credit_category_id IS NULL",
-        [existing.recipient_id]
-      );
+      pruneUnreferencedZeroTxRecipients(db, existing.recipient_id);
     }
 
     return true;

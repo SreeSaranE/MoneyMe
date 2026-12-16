@@ -118,11 +118,25 @@ export function processIncomingShareIntentBatch(
             shareIntent.text,
           ]
         : [file?.fileName, file?.path];
-    return processSingleShareCandidates(
-      db,
-      candidates,
-      file?.path ?? null,
-      nowMs
-    );
+    try {
+      return processSingleShareCandidates(
+        db,
+        candidates,
+        file?.path ?? null,
+        nowMs
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const firstCandidate = candidates.find(
+        (candidate): candidate is string =>
+          typeof candidate === "string" && candidate.trim().length > 0
+      );
+      return {
+        kind: "unmatched",
+        rawTitle: firstCandidate?.trim() ?? "",
+        reason: message,
+        imageUri: file?.path ?? null,
+      };
+    }
   });
 }
