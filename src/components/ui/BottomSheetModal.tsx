@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import {
   Animated,
   Easing,
@@ -21,6 +28,7 @@ export interface BottomSheetModalProps {
   onClose: () => void;
   onDismissed?: () => void;
   backdropAccessibilityLabel?: string;
+  backdropRef?: RefObject<ComponentRef<typeof View> | null>;
   onBackdropLayout?: (event: LayoutChangeEvent) => void;
   avoidKeyboardOnIos?: boolean;
   sheetStyle?: StyleProp<ViewStyle>;
@@ -40,6 +48,7 @@ export function BottomSheetModal({
   onClose,
   onDismissed,
   backdropAccessibilityLabel = "Close sheet",
+  backdropRef,
   onBackdropLayout,
   avoidKeyboardOnIos = false,
   sheetStyle,
@@ -148,6 +157,7 @@ export function BottomSheetModal({
       onRequestClose={onClose}
     >
       <View
+        ref={backdropRef}
         style={styles.backdrop}
         onLayout={onBackdropLayout}
         pointerEvents={visible ? "auto" : "none"}

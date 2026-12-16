@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
 } from "react";
 import {
   Alert,
@@ -56,6 +57,7 @@ import {
   type CategoryIconOption,
 } from "@/features/categorization/categoryIcons";
 import type { CashflowDirection } from "@/features/parser/types";
+import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -558,30 +560,20 @@ export default function CategoriesScreen() {
     DEFAULT_CATEGORY_ICON
   );
   const [sheetError, setSheetError] = useState<string | null>(null);
-  const [sheetKeyboardInset, setSheetKeyboardInset] = useState(0);
   const [backdropHeight, setBackdropHeight] = useState(0);
-  const idleBackdropHeightRef = useRef(0);
+  const sheetBackdropRef = useRef<ComponentRef<typeof View>>(null);
   const editingCategoryIdRef = useRef<number | null>(null);
   editingCategoryIdRef.current = editingCategory?.id ?? null;
   const hasManualIconPickRef = useRef(false);
 
-  if (sheetVisible && sheetKeyboardInset === 0 && backdropHeight > 0) {
-    idleBackdropHeightRef.current = Math.max(
-      idleBackdropHeightRef.current,
-      backdropHeight
-    );
-  }
-
-  const windowShrankForKeyboard =
-    sheetKeyboardInset > 0 &&
-    idleBackdropHeightRef.current > 0 &&
-    backdropHeight > 0 &&
-    backdropHeight < idleBackdropHeightRef.current - 50;
+  const {
+    overlap: sheetKeyboardOverlap,
+    keyboardVisible: sheetKeyboardVisible,
+    onLayout: handleSheetKeyboardLayout,
+  } = useAndroidKeyboardOverlap(sheetBackdropRef, sheetVisible);
 
   const effectiveAndroidKeyboardInset =
-    Platform.OS === "android" && !windowShrankForKeyboard
-      ? sheetKeyboardInset
-      : 0;
+    Platform.OS === "android" ? sheetKeyboardOverlap : 0;
 
   const availableSheetViewport =
     backdropHeight > 0 ? backdropHeight : windowHeight;
@@ -597,10 +589,9 @@ export default function CategoriesScreen() {
     280,
     availableSheetViewport - topSheetGuard
   );
-  const scrollMaxHeight =
-    sheetKeyboardInset > 0
-      ? Math.max(96, Math.round(usableSheetViewport * 0.28))
-      : Math.min(340, Math.round(availableSheetViewport * 0.42));
+  const scrollMaxHeight = sheetKeyboardVisible
+    ? Math.max(96, Math.round(usableSheetViewport * 0.28))
+    : Math.min(340, Math.round(availableSheetViewport * 0.42));
 
   const debitCategories = useMemo(
     () => categories.filter((c) => c.direction === "debit"),
@@ -637,26 +628,8 @@ export default function CategoriesScreen() {
     }
   }, [activeTab, learnedRecipients, editingRuleKey]);
 
-  useEffect(() => {
-    if (!sheetVisible) {
-      setSheetKeyboardInset(0);
-      return;
-    }
-    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
-      setSheetKeyboardInset(e.endCoordinates.height);
-    });
-    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
-      setSheetKeyboardInset(0);
-    });
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [sheetVisible]);
-
   const closeSheet = useCallback(() => {
     Keyboard.dismiss();
-    setSheetKeyboardInset(0);
     setSheetVisible(false);
   }, []);
 
@@ -674,8 +647,6 @@ export default function CategoriesScreen() {
 
   const handleSheetDismissed = useCallback(() => {
     hasManualIconPickRef.current = false;
-    idleBackdropHeightRef.current = 0;
-    setSheetKeyboardInset(0);
     setBackdropHeight(0);
     setEditingCategory(null);
     setSelectedDirection("debit");
@@ -693,7 +664,6 @@ export default function CategoriesScreen() {
   const handleOpenCreate = useCallback(
     (initialDirection?: CashflowDirection) => {
       hasManualIconPickRef.current = false;
-      setSheetKeyboardInset(0);
       setEditingCategory(null);
       setSelectedDirection(
         initialDirection ?? (activeTab === "manage" ? manageDirection : "debit")
@@ -709,7 +679,6 @@ export default function CategoriesScreen() {
 
   const handleOpenEdit = useCallback((cat: CategoryRecord) => {
     hasManualIconPickRef.current = true;
-    setSheetKeyboardInset(0);
     setEditingCategory(cat);
     setSelectedDirection(cat.direction);
     setNameInput(cat.name);
@@ -1127,7 +1096,11 @@ export default function CategoriesScreen() {
         onClose={closeSheet}
         onDismissed={handleSheetDismissed}
         backdropAccessibilityLabel="Close category sheet"
-        onBackdropLayout={(e) => setBackdropHeight(e.nativeEvent.layout.height)}
+        backdropRef={sheetBackdropRef}
+        onBackdropLayout={(e) => {
+          setBackdropHeight(e.nativeEvent.layout.height);
+          handleSheetKeyboardLayout();
+        }}
         avoidKeyboardOnIos
         sheetStyle={[
           styles.sheetPanel,
@@ -1217,6 +1190,7 @@ export default function CategoriesScreen() {
               <ScrollView
                 style={[styles.sheetScroll, { maxHeight: scrollMaxHeight }]}
                 keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
                 showsVerticalScrollIndicator={false}
               >
                 <SectionLabel tight>Color</SectionLabel>

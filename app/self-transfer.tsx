@@ -166,6 +166,10 @@ export default function SelfTransferScreen() {
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
+  const detailsScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const noteScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
+    null
+  );
   const hydratedEditIdRef = useRef<number | null>(existingTx?.id ?? null);
   const isSubmittingRef = useRef(false);
   const stepOpacity = useRef(new Animated.Value(1)).current;
@@ -355,6 +359,10 @@ export default function SelfTransferScreen() {
     return () => {
       stepOpacity.stopAnimation();
       stepTranslateX.stopAnimation();
+      if (noteScrollTimerRef.current !== null) {
+        clearTimeout(noteScrollTimerRef.current);
+        noteScrollTimerRef.current = null;
+      }
     };
   }, [stepOpacity, stepTranslateX]);
 
@@ -451,10 +459,22 @@ export default function SelfTransferScreen() {
   );
 
   const handleSwapAccounts = useCallback(() => {
+    Keyboard.dismiss();
     setValidationError(null);
     setFromAccount(toAccount);
     setToAccount(fromAccount);
   }, [fromAccount, toAccount]);
+
+  const handleNoteFocus = useCallback(() => {
+    if (noteScrollTimerRef.current !== null) {
+      clearTimeout(noteScrollTimerRef.current);
+    }
+    const delayMs = Keyboard.isVisible() ? 80 : 280;
+    noteScrollTimerRef.current = setTimeout(() => {
+      noteScrollTimerRef.current = null;
+      detailsScrollRef.current?.scrollToEnd({ animated: !reduceMotion });
+    }, delayMs);
+  }, [reduceMotion]);
 
   const handleSave = useCallback(() => {
     if (isSubmittingRef.current || isDeletingRef.current) {
@@ -891,6 +911,7 @@ export default function SelfTransferScreen() {
             </View>
           ) : (
             <ScrollView
+              ref={detailsScrollRef}
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
@@ -950,9 +971,10 @@ export default function SelfTransferScreen() {
                     From
                   </Text>
                   <Pressable
-                    onPress={() =>
-                      setOpenDrawer((prev) => (prev === "from" ? null : "from"))
-                    }
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setOpenDrawer((prev) => (prev === "from" ? null : "from"));
+                    }}
                     style={({ pressed }) => [
                       styles.partyTrigger,
                       {
@@ -1066,9 +1088,10 @@ export default function SelfTransferScreen() {
                     To
                   </Text>
                   <Pressable
-                    onPress={() =>
-                      setOpenDrawer((prev) => (prev === "to" ? null : "to"))
-                    }
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setOpenDrawer((prev) => (prev === "to" ? null : "to"));
+                    }}
                     style={({ pressed }) => [
                       styles.partyTrigger,
                       {
@@ -1207,6 +1230,7 @@ export default function SelfTransferScreen() {
                     placeholder="Add a note..."
                     placeholderTextColor={colors.textTertiary}
                     returnKeyType="done"
+                    onFocus={handleNoteFocus}
                     style={[styles.noteInput, { color: colors.text }]}
                   />
                 </Pressable>

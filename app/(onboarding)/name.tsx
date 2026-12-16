@@ -23,18 +23,30 @@ export default function NameScreen() {
   const [focused, setFocused] = useState(false);
   const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const navigatingRef = useRef(false);
+  const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearFocusTimer = useCallback(() => {
+    if (focusTimerRef.current !== null) {
+      clearTimeout(focusTimerRef.current);
+      focusTimerRef.current = null;
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
       navigatingRef.current = false;
-      const timer = setTimeout(
+      clearFocusTimer();
+      focusTimerRef.current = setTimeout(
         () => {
-          inputRef.current?.focus();
+          focusTimerRef.current = null;
+          if (!navigatingRef.current) {
+            inputRef.current?.focus();
+          }
         },
         reduceMotion ? 60 : 250
       );
-      return () => clearTimeout(timer);
-    }, [reduceMotion])
+      return clearFocusTimer;
+    }, [reduceMotion, clearFocusTimer])
   );
 
   const cleanedName = sanitizeUserName(userName);
@@ -44,6 +56,7 @@ export default function NameScreen() {
       return;
     }
     navigatingRef.current = true;
+    clearFocusTimer();
     Keyboard.dismiss();
     setUserName(cleanedName);
     router.push("/finish");
@@ -54,6 +67,7 @@ export default function NameScreen() {
       return;
     }
     navigatingRef.current = true;
+    clearFocusTimer();
     Keyboard.dismiss();
     setUserName(savedUserName);
     router.push("/finish");
