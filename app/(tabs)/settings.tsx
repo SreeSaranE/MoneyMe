@@ -501,6 +501,7 @@ const styles = StyleSheet.create({
   },
   backupActionBtn: {
     flex: 1,
+    height: 44,
   },
   previewBox: {
     marginTop: 2,

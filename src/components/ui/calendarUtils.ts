@@ -101,3 +101,11 @@ export function getWeekDays(anchorDate: Date): Date[] {
     (_, i) => new Date(year, monthIndex, startDay + i)
   );
 }
+
+export function toDateKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+export function toMonthKey(date: Date): string {
+  return `${date.getFullYear()}-${date.getMonth()}`;
+}

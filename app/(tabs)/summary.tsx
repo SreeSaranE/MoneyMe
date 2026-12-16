@@ -154,7 +154,12 @@ export default function SummaryScreen() {
               Spent
             </Text>
             <View>
-              <Text style={[typography.bentoValue, { color: colors.text }]}>
+              <Text
+                style={[typography.bentoValue, { color: colors.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+              >
                 {formatMaskedCurrency(
                   formatCompactInr(summary.totalDebitMinor, {
                     compactThresholdRupees: 100000,
@@ -192,7 +197,12 @@ export default function SummaryScreen() {
               Received
             </Text>
             <View>
-              <Text style={[typography.bentoValue, { color: colors.success }]}>
+              <Text
+                style={[typography.bentoValue, { color: colors.success }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+              >
                 {formatMaskedCurrency(
                   formatCompactInr(summary.totalCreditMinor, {
                     compactThresholdRupees: 1000,

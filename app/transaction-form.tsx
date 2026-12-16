@@ -685,6 +685,7 @@ export default function TransactionFormScreen() {
       setStep("from");
       return;
     }
+    setOpenDrawer(null);
     setStep("to");
   }, [isEditMode, step, handleCancel, handlePromptCancel]);
 

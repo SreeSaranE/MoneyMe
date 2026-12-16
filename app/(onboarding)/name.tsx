@@ -50,9 +50,10 @@ export default function NameScreen() {
   );
 
   const cleanedName = sanitizeUserName(userName);
+  const canClearSavedName = savedUserName.length > 0 && cleanedName.length === 0;
 
   const handleContinue = () => {
-    if (!cleanedName || navigatingRef.current) {
+    if ((!cleanedName && !canClearSavedName) || navigatingRef.current) {
       return;
     }
     navigatingRef.current = true;
@@ -82,8 +83,8 @@ export default function NameScreen() {
         <View style={styles.footerContainer}>
           <SecondaryButton label="Skip for now" onPress={handleSkip} />
           <PrimaryButton
-            label="Continue"
-            disabled={cleanedName.length === 0}
+            label={canClearSavedName ? "Remove name" : "Continue"}
+            disabled={cleanedName.length === 0 && !canClearSavedName}
             onPress={handleContinue}
           />
         </View>
@@ -105,7 +106,7 @@ export default function NameScreen() {
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onSubmitEditing={() => {
-            if (cleanedName.length > 0) {
+            if (cleanedName.length > 0 || canClearSavedName) {
               handleContinue();
             }
           }}

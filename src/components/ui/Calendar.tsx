@@ -20,6 +20,8 @@ import {
   isWithinRange,
   MONTH_NAMES,
   startOfDay,
+  toDateKey,
+  toMonthKey,
   WEEKDAY_LABELS_MON,
   WEEKDAY_LABELS_SUN,
   type CalendarEvent,
@@ -71,10 +73,6 @@ type NavView = "days" | "months" | "years";
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const EMPTY_DATES: Date[] = [];
-
-function toDateKey(date: Date): string {
-  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
-}
 
 export function Calendar(props: CalendarProps) {
   const {
@@ -147,8 +145,10 @@ export function Calendar(props: CalendarProps) {
 
   const slideAnim = useRef(new Animated.Value(0)).current;
   const opacityAnim = useRef(new Animated.Value(1)).current;
-  const monthKey = `${displayedMonth.getFullYear()}-${displayedMonth.getMonth()}`;
+  const monthKey = toMonthKey(displayedMonth);
   const prevMonthKeyRef = useRef(monthKey);
+  const prevControlledMonthKeyRef = useRef(monthKey);
+  const lastInternalMonthKeyRef = useRef<string | null>(null);
   const prevNavViewRef = useRef<NavView>(navView);
   const directionRef = useRef(direction);
   directionRef.current = direction;
@@ -218,6 +218,7 @@ export function Calendar(props: CalendarProps) {
   const setMonth = useCallback(
     (next: Date, dir: number) => {
       setDirection(dir);
+      lastInternalMonthKeyRef.current = toMonthKey(next);
       if (!isMonthControlled) {
         setInternalMonth(next);
       }
@@ -320,6 +321,21 @@ export function Calendar(props: CalendarProps) {
     weekStartsOn === 1 ? WEEKDAY_LABELS_MON : WEEKDAY_LABELS_SUN;
   const displayedYear = displayedMonth.getFullYear();
   const displayedMonthIndex = displayedMonth.getMonth();
+
+  // Reset picker view to days only when controlled `month` jumps externally (e.g. Now).
+  useEffect(() => {
+    if (!isMonthControlled || prevControlledMonthKeyRef.current === monthKey) {
+      return;
+    }
+    prevControlledMonthKeyRef.current = monthKey;
+    if (lastInternalMonthKeyRef.current === monthKey) {
+      lastInternalMonthKeyRef.current = null;
+      return;
+    }
+    lastInternalMonthKeyRef.current = null;
+    setNavView("days");
+    setYearAnchor(displayedYear);
+  }, [isMonthControlled, monthKey, displayedYear]);
   const grid = useMemo(
     () =>
       buildMonthGrid(
@@ -370,6 +386,7 @@ export function Calendar(props: CalendarProps) {
       <View style={styles.header}>
         <Pressable
           onPress={() => goToMonth(-1)}
+          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Previous month"
           style={({ pressed }) => [
@@ -458,6 +475,7 @@ export function Calendar(props: CalendarProps) {
 
         <Pressable
           onPress={() => goToMonth(1)}
+          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Next month"
           style={({ pressed }) => [
@@ -656,6 +674,7 @@ export function Calendar(props: CalendarProps) {
               <View style={styles.yearHeader}>
                 <Pressable
                   onPress={() => setYearAnchor((y) => y - 12)}
+                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Previous years"
                   style={({ pressed }) => [
@@ -684,6 +703,7 @@ export function Calendar(props: CalendarProps) {
 
                 <Pressable
                   onPress={() => setYearAnchor((y) => y + 12)}
+                  hitSlop={8}
                   accessibilityRole="button"
                   accessibilityLabel="Next years"
                   style={({ pressed }) => [

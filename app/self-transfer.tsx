@@ -310,6 +310,7 @@ export default function SelfTransferScreen() {
       setStep("from");
       return;
     }
+    setOpenDrawer(null);
     setStep("to");
   }, [isEditMode, step, navigateExit, handlePromptCancel]);
 
