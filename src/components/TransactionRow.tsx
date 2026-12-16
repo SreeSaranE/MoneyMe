@@ -6,6 +6,7 @@ import { TransferIcon } from "@/components/ui/Icons";
 import type { TransactionWithDetails } from "@/data/db/types";
 import { useTheme } from "@/theme";
 import {
+  formatMaskedCurrency,
   formatShortTransactionDate,
   formatSignedAmount,
 } from "@/utils/formatters";
@@ -13,6 +14,7 @@ import {
 interface TransactionRowProps {
   transaction: TransactionWithDetails;
   onPress: (transaction: TransactionWithDetails) => void;
+  hideAmounts?: boolean;
   debitRed?: boolean;
   showTopDivider?: boolean;
   isFirst?: boolean;
@@ -22,6 +24,7 @@ interface TransactionRowProps {
 export const TransactionRow = memo(function TransactionRow({
   transaction,
   onPress,
+  hideAmounts = false,
   debitRed = false,
   showTopDivider = false,
   isFirst = false,
@@ -114,9 +117,13 @@ export const TransactionRow = memo(function TransactionRow({
         style={[typography.rowAmount, styles.amountText, { color: amountColor }]}
         numberOfLines={1}
       >
-        {formatSignedAmount(
-          transaction.amountMinor,
-          transaction.direction,
+        {formatMaskedCurrency(
+          formatSignedAmount(
+            transaction.amountMinor,
+            transaction.direction,
+            transaction.currency
+          ),
+          hideAmounts,
           transaction.currency
         )}
       </Text>

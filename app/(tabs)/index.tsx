@@ -284,6 +284,7 @@ export default function DashboardScreen() {
                     key={tx.id}
                     transaction={tx}
                     onPress={handleOpenEdit}
+                    hideAmounts={hideAmounts}
                     debitRed
                     showTopDivider={idx > 0}
                     isFirst={idx === 0}

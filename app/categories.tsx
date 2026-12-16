@@ -58,7 +58,10 @@ import {
 import type { CashflowDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { formatMinorCurrency } from "@/utils/formatters";
+import {
+  formatMaskedCurrency,
+  formatMinorCurrency,
+} from "@/utils/formatters";
 
 const COLOR_SWATCHES = [
   "#EA580C",
@@ -251,11 +254,13 @@ const IconOptionCell = memo(function IconOptionCell({
 const PendingRecipientCard = memo(function PendingRecipientCard({
   recipient,
   categories,
+  hideAmounts = false,
   onAssign,
   onCreateCategory,
 }: {
   recipient: UncategorizedRecipientSummary;
   categories: readonly CategoryRecord[];
+  hideAmounts?: boolean;
   onAssign: (
     recipientId: number,
     categoryId: number,
@@ -281,7 +286,10 @@ const PendingRecipientCard = memo(function PendingRecipientCard({
       <Text style={[styles.pendingSub, { color: colors.textSecondary }]}>
         {recipient.transactionCount}{" "}
         {recipient.transactionCount === 1 ? "transaction" : "transactions"} ·{" "}
-        {formatMinorCurrency(recipient.totalAmountMinor)}
+        {formatMaskedCurrency(
+          formatMinorCurrency(recipient.totalAmountMinor),
+          hideAmounts
+        )}
       </Text>
 
       {categories.length === 0 ? (
@@ -515,6 +523,7 @@ export default function CategoriesScreen() {
   const { height: windowHeight } = useWindowDimensions();
 
   const categories = useTransactionStore((s) => s.categories);
+  const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const uncategorizedRecipients = useTransactionStore(
     (s) => s.uncategorizedRecipients
   );
@@ -936,6 +945,7 @@ export default function CategoriesScreen() {
                   ? creditCategories
                   : debitCategories
               }
+              hideAmounts={hideAmounts}
               onAssign={handleAssign}
               onCreateCategory={handleOpenCreate}
             />
@@ -1010,6 +1020,7 @@ export default function CategoriesScreen() {
       handleOpenCreate,
       handleOpenEdit,
       handleToggleRuleEdit,
+      hideAmounts,
       typography.body,
     ]
   );

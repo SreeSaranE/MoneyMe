@@ -83,6 +83,7 @@ export default function TransactionsScreen() {
   }>();
   const transactions = useTransactionStore((s) => s.transactions);
   const uncategorizedCount = useTransactionStore((s) => s.uncategorizedCount);
+  const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const refresh = useTransactionStore((s) => s.refresh);
 
   const normalizedAccountParam = useMemo(
@@ -214,6 +215,7 @@ export default function TransactionsScreen() {
           <TransactionRow
             transaction={item.transaction}
             onPress={handleOpenEdit}
+            hideAmounts={hideAmounts}
             showTopDivider={!item.isFirstInSection}
             isFirst={item.isFirstInSection}
             isLast={item.isLastInSection}
@@ -225,6 +227,7 @@ export default function TransactionsScreen() {
       colors.card,
       colors.separator,
       handleOpenEdit,
+      hideAmounts,
       radii.card,
       spacing.lg,
       spacing.md,
