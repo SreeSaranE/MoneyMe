@@ -16,13 +16,15 @@ const MONTHS = [
 ] as const;
 
 export function formatIndianInteger(whole: string): string {
-  if (whole.length <= 3) {
+  const negative = whole.startsWith("-");
+  const digits = negative ? whole.slice(1) : whole;
+  if (digits.length <= 3) {
     return whole;
   }
-  const lastThree = whole.slice(-3);
-  const leading = whole.slice(0, -3);
+  const lastThree = digits.slice(-3);
+  const leading = digits.slice(0, -3);
   const groupedLeading = leading.replace(/\B(?=(\d{2})+(?!\d))/g, ",");
-  return `${groupedLeading},${lastThree}`;
+  return `${negative ? "-" : ""}${groupedLeading},${lastThree}`;
 }
 
 function formatCompactScaled(value: number, suffix: string): string {
@@ -60,8 +62,9 @@ export function formatSignedAmount(
   if (direction === "transfer") {
     return formatMinorCurrency(amountMinor, currency);
   }
+  const absMinor = Number.isFinite(amountMinor) ? Math.abs(amountMinor) : 0;
   const prefix = direction === "credit" ? "+" : "-";
-  return `${prefix}${formatMinorCurrency(amountMinor, currency)}`;
+  return `${prefix}${formatMinorCurrency(absMinor, currency)}`;
 }
 
 /**

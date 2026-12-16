@@ -56,7 +56,7 @@ function RootNavigator() {
       <ShareIntentListener />
       {!isBootstrapped ? null : (
         <Stack screenOptions={screenOptions}>
-          <Stack.Protected guard={showApp} redirectTo="/welcome">
+          <Stack.Protected guard={showApp} redirectTo="(onboarding)">
             <Stack.Screen name="(tabs)" options={fadeScreenOptions} />
             <Stack.Screen name="transactions" />
             <Stack.Screen name="manage-accounts" />
@@ -65,7 +65,7 @@ function RootNavigator() {
             <Stack.Screen name="transaction-form" options={formScreenOptions} />
             <Stack.Screen name="self-transfer" options={formScreenOptions} />
           </Stack.Protected>
-          <Stack.Protected guard={!showApp} redirectTo="/">
+          <Stack.Protected guard={!showApp} redirectTo="(tabs)">
             <Stack.Screen name="(onboarding)" options={fadeScreenOptions} />
           </Stack.Protected>
         </Stack>

@@ -262,11 +262,10 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     if (!displayName) {
       throw new Error(`Invalid recipient entry at index ${i}.`);
     }
-    const rawNormalized =
+    const normalized =
       typeof item.normalizedName === "string" && item.normalizedName.trim()
-        ? item.normalizedName
-        : displayName;
-    const normalized = normalizeRecipientName(rawNormalized);
+        ? normalizeRecipientName(item.normalizedName)
+        : displayName.toLowerCase();
     if (!normalized) {
       throw new Error(`Invalid recipient normalizedName at index ${i}.`);
     }
@@ -314,17 +313,20 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
         throw new Error(`Invalid transaction direction at index ${i}.`);
       }
 
-      const account =
-        typeof item.account === "string" && normalizeAccountLabel(item.account)
-          ? normalizeAccountLabel(item.account)
-          : "GPay";
-
+      let account: string;
       let toAccount: string | null = null;
       let recipientDisplayName: string;
       let recipientNormalizedName: string;
       let categoryName: string | null;
 
       if (item.direction === "transfer") {
+        const rawFrom =
+          typeof item.account === "string"
+            ? normalizeAccountLabel(item.account)
+            : "";
+        if (!rawFrom) {
+          throw new Error(`Invalid transfer account at index ${i}.`);
+        }
         const rawTo =
           typeof item.toAccount === "string"
             ? normalizeAccountLabel(item.toAccount)
@@ -332,16 +334,21 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
         if (!rawTo) {
           throw new Error(`Invalid transfer toAccount at index ${i}.`);
         }
-        if (rawTo.toLowerCase() === account.toLowerCase()) {
+        if (rawTo.toLowerCase() === rawFrom.toLowerCase()) {
           throw new Error(
             `Transfer source and destination accounts must be different at index ${i}.`
           );
         }
+        account = rawFrom;
         toAccount = rawTo;
         recipientDisplayName = `${account} → ${toAccount}`;
         recipientNormalizedName = "";
         categoryName = null;
       } else {
+        account =
+          typeof item.account === "string" && normalizeAccountLabel(item.account)
+            ? normalizeAccountLabel(item.account)
+            : "GPay";
         if (
           typeof item.recipientDisplayName !== "string" ||
           !item.recipientDisplayName.trim()
@@ -354,12 +361,11 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
         if (!cleanedDisplay) {
           throw new Error(`Invalid transaction recipient at index ${i}.`);
         }
-        const rawRecipientNormalized =
+        const normalized =
           typeof item.recipientNormalizedName === "string" &&
           item.recipientNormalizedName.trim()
-            ? item.recipientNormalizedName
-            : cleanedDisplay;
-        const normalized = normalizeRecipientName(rawRecipientNormalized);
+            ? normalizeRecipientName(item.recipientNormalizedName)
+            : cleanedDisplay.toLowerCase();
         if (!normalized) {
           throw new Error(`Invalid transaction recipient at index ${i}.`);
         }

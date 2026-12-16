@@ -189,11 +189,7 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
     paddingHorizontal: 14,
     paddingVertical: 9,
-    shadowColor: "#000000",
-    shadowOpacity: 0.16,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 6,
+    boxShadow: "0px 4px 10px rgba(0, 0, 0, 0.16)",
   },
   message: {
     fontFamily: FONT_FAMILY.medium,

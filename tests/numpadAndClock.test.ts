@@ -144,4 +144,40 @@ describe("clockUtils", () => {
     assert.equal(min25.activeDialValue, 25);
     assert.equal(min25.showMinuteSubDot, false);
   });
+
+  it("normalizes negative or wrapped degrees and ignores non-finite inputs cleanly (L1)", () => {
+    const startPm = new Date(2026, 5, 10, 15, 20, 0, 0).getTime();
+
+    const negHour = applyClockSelection(startPm, "hour", -90);
+    assert.equal(negHour.changed, true);
+    const negHourDate = new Date(negHour.nextMs);
+    assert.equal(negHourDate.getDate(), 10);
+    assert.equal(negHourDate.getHours(), 21);
+    assert.equal(negHour.hours12, 9);
+
+    const wrapHour = applyClockSelection(startPm, "hour", 450);
+    assert.equal(wrapHour.changed, false);
+    assert.equal(wrapHour.hours12, 3);
+
+    const negMinute = applyClockSelection(startPm, "minute", -30);
+    assert.equal(negMinute.changed, true);
+    const negMinDate = new Date(negMinute.nextMs);
+    assert.equal(negMinDate.getDate(), 10);
+    assert.equal(negMinDate.getHours(), 15);
+    assert.equal(negMinDate.getMinutes(), 55);
+
+    const wrapMinute = applyClockSelection(startPm, "minute", 359.9);
+    assert.equal(wrapMinute.changed, true);
+    assert.equal(wrapMinute.minutes, 0);
+
+    for (const badDeg of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      const badHour = applyClockSelection(startPm, "hour", badDeg);
+      assert.equal(badHour.changed, false);
+      assert.equal(badHour.nextMs, startPm);
+
+      const badMin = applyClockSelection(startPm, "minute", badDeg);
+      assert.equal(badMin.changed, false);
+      assert.equal(badMin.nextMs, startPm);
+    }
+  });
 });

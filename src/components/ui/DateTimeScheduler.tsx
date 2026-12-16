@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -132,6 +133,17 @@ export function DateTimeScheduler({
     () => new Date(value.getFullYear(), value.getMonth(), 1)
   );
 
+  const setCalendarMonthIfChanged = useCallback(
+    (year: number, month: number) => {
+      setCalendarMonth((prev) =>
+        prev.getFullYear() === year && prev.getMonth() === month
+          ? prev
+          : new Date(year, month, 1)
+      );
+    },
+    []
+  );
+
   // Sync week strip when value jumps outside current week (e.g. Now).
   const valueMs = value.getTime();
   const prevValueMsRef = useRef(valueMs);
@@ -141,13 +153,13 @@ export function DateTimeScheduler({
     }
     prevValueMsRef.current = valueMs;
     const d = new Date(valueMs);
-    setCalendarMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+    setCalendarMonthIfChanged(d.getFullYear(), d.getMonth());
     const week = getWeekDays(weekAnchor);
     const inCurrentWeek = week.some((wd) => isSameDay(wd, d));
     if (!inCurrentWeek) {
       setWeekAnchor(startOfDay(d));
     }
-  }, [valueMs, weekAnchor]);
+  }, [valueMs, weekAnchor, setCalendarMonthIfChanged]);
 
   const weekDays = useMemo(() => getWeekDays(weekAnchor), [weekAnchor]);
 
@@ -165,7 +177,7 @@ export function DateTimeScheduler({
     next.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
     onChange(next);
     setWeekAnchor(startOfDay(day));
-    setCalendarMonth(new Date(day.getFullYear(), day.getMonth(), 1));
+    setCalendarMonthIfChanged(day.getFullYear(), day.getMonth());
   };
 
   return (
@@ -183,7 +195,7 @@ export function DateTimeScheduler({
             onPress={() => {
               const now = new Date();
               setWeekAnchor(startOfDay(now));
-              setCalendarMonth(new Date(now.getFullYear(), now.getMonth(), 1));
+              setCalendarMonthIfChanged(now.getFullYear(), now.getMonth());
               onNow();
             }}
           />
@@ -194,14 +206,13 @@ export function DateTimeScheduler({
       <View style={styles.monthHeaderRow}>
         <Pressable
           onPress={() => {
-            setShowFullCalendar((prev) => {
-              if (!prev) {
-                setCalendarMonth(
-                  new Date(weekAnchor.getFullYear(), weekAnchor.getMonth(), 1)
-                );
-              }
-              return !prev;
-            });
+            if (!showFullCalendar) {
+              setCalendarMonthIfChanged(
+                weekAnchor.getFullYear(),
+                weekAnchor.getMonth()
+              );
+            }
+            setShowFullCalendar((prev) => !prev);
           }}
           accessibilityRole="button"
           accessibilityLabel={

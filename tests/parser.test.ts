@@ -7,17 +7,49 @@ import {
 } from "@/features/parser/gpayParser";
 import {
   buildTransactionFingerprint,
+  cleanRecipientDisplayName,
   normalizeEpochToMs,
   normalizeRecipientName,
   parseAmountToMinorUnits,
 } from "@/features/parser/normalizer";
 
 describe("normalizer utilities", () => {
-  it("normalizes recipient names consistently", () => {
+  it("normalizes recipient whitespace and casing idempotently without stripping merchant prefixes", () => {
     assert.equal(normalizeRecipientName("  K M   STORES "), "k m stores");
-    assert.equal(normalizeRecipientName("To K M STORES"), "k m stores");
-    assert.equal(normalizeRecipientName("Paid to Zomato"), "zomato");
-    assert.equal(normalizeRecipientName("Received from Rahul"), "rahul");
+    assert.equal(normalizeRecipientName("To K M STORES"), "to k m stores");
+    assert.equal(normalizeRecipientName("Paid to Zomato"), "paid to zomato");
+    assert.equal(
+      normalizeRecipientName("Received from Rahul"),
+      "received from rahul"
+    );
+
+    const samples = [
+      "From Scratch Bakery",
+      "To Go Coffee",
+      "Paid to Win",
+      "Received from Nature",
+      "  From   Scratch  Bakery ",
+    ];
+    for (const sample of samples) {
+      const cleanedOnce = cleanRecipientDisplayName(sample);
+      const cleanedTwice = cleanRecipientDisplayName(cleanedOnce);
+      assert.equal(cleanedTwice, cleanedOnce);
+
+      const normalizedOnce = normalizeRecipientName(sample);
+      const normalizedTwice = normalizeRecipientName(cleanedOnce);
+      assert.equal(normalizedTwice, normalizedOnce);
+    }
+
+    assert.equal(
+      cleanRecipientDisplayName("  From   Scratch Bakery "),
+      "From Scratch Bakery"
+    );
+    assert.equal(cleanRecipientDisplayName("To Go Coffee"), "To Go Coffee");
+    assert.equal(cleanRecipientDisplayName("Paid to Win"), "Paid to Win");
+    assert.equal(
+      cleanRecipientDisplayName("Received from Nature"),
+      "Received from Nature"
+    );
   });
 
   it("parses currency amounts to exact integer minor units without float drift", () => {
@@ -214,6 +246,54 @@ describe("parseGPayTitle", () => {
     assert.equal(adjacentInvalidPct.ok, true);
     if (!adjacentInvalidPct.ok) return;
     assert.equal(adjacentInvalidPct.data.recipientDisplayName, "50%AF Store");
+
+    const phoneColonMerchant = parseGPayTitle(
+      "/storage/emulated/0/Download/1796369482 - 500.00 To Phone:1234567890 - 9 To 5 Store on Google Pay.png"
+    );
+    assert.equal(phoneColonMerchant.ok, true);
+    if (!phoneColonMerchant.ok) return;
+    assert.equal(phoneColonMerchant.data.occurredAt, 1796369482000);
+    assert.equal(phoneColonMerchant.data.amountMinor, 50000);
+    assert.equal(phoneColonMerchant.data.direction, "debit");
+    assert.equal(
+      phoneColonMerchant.data.recipientDisplayName,
+      "Phone:1234567890 - 9 To 5 Store"
+    );
+
+    const phoneColonStopShop = parseGPayTitle(
+      "/storage/emulated/0/Download/1796369482 - 10.00 To Phone:9876543210 - 1 Stop Shop on Google Pay.png"
+    );
+    assert.equal(phoneColonStopShop.ok, true);
+    if (!phoneColonStopShop.ok) return;
+    assert.equal(phoneColonStopShop.data.occurredAt, 1796369482000);
+    assert.equal(phoneColonStopShop.data.amountMinor, 1000);
+    assert.equal(
+      phoneColonStopShop.data.recipientDisplayName,
+      "Phone:9876543210 - 1 Stop Shop"
+    );
+
+    const refSlashMerchant = parseGPayTitle(
+      "/storage/emulated/0/Download/1796369482 - 500.00 To Ref/1234567890 - 9 To 5 Store on Google Pay.png"
+    );
+    assert.equal(refSlashMerchant.ok, true);
+    if (!refSlashMerchant.ok) return;
+    assert.equal(refSlashMerchant.data.amountMinor, 50000);
+    assert.equal(
+      refSlashMerchant.data.recipientDisplayName,
+      "Ref/1234567890 - 9 To 5 Store"
+    );
+
+    const safPhoneColon = parseGPayTitle(
+      "content://com.android.externalstorage.documents/document/primary%3A1796369482%20-%2010.00%20To%20Phone%3A9876543210%20-%201%20Stop%20Shop%20on%20Google%20Pay.png"
+    );
+    assert.equal(safPhoneColon.ok, true);
+    if (!safPhoneColon.ok) return;
+    assert.equal(safPhoneColon.data.occurredAt, 1796369482000);
+    assert.equal(safPhoneColon.data.amountMinor, 1000);
+    assert.equal(
+      safPhoneColon.data.recipientDisplayName,
+      "Phone:9876543210 - 1 Stop Shop"
+    );
   });
 
   it("rejects adversarial whitespace inputs in linear time without backtracking", () => {
@@ -295,6 +375,47 @@ describe("parseGPayTitle", () => {
     const elapsedMs = Date.now() - start;
     assert.equal(adv.ok, false);
     assert.ok(elapsedMs < 100, `Expected < 100ms, took ${elapsedMs}ms`);
+  });
+
+  it("preserves legitimate merchant names starting with To, From, Paid to, or Received from", () => {
+    const debitFrom = parseGPayTitle(
+      "1796369482 - 10.00 To From Scratch Bakery on Google Pay.png"
+    );
+    assert.equal(debitFrom.ok, true);
+    if (!debitFrom.ok) return;
+    assert.equal(debitFrom.data.direction, "debit");
+    assert.equal(debitFrom.data.recipientDisplayName, "From Scratch Bakery");
+    assert.equal(debitFrom.data.recipientNormalizedName, "from scratch bakery");
+
+    const debitTo = parseGPayTitle(
+      "1796369482 - 10.00 To To Go Coffee on Google Pay.png"
+    );
+    assert.equal(debitTo.ok, true);
+    if (!debitTo.ok) return;
+    assert.equal(debitTo.data.direction, "debit");
+    assert.equal(debitTo.data.recipientDisplayName, "To Go Coffee");
+    assert.equal(debitTo.data.recipientNormalizedName, "to go coffee");
+
+    const creditFrom = parseGPayTitle(
+      "1796369482 - 25.00 From From Farm Co on Google Pay.png"
+    );
+    assert.equal(creditFrom.ok, true);
+    if (!creditFrom.ok) return;
+    assert.equal(creditFrom.data.direction, "credit");
+    assert.equal(creditFrom.data.recipientDisplayName, "From Farm Co");
+    assert.equal(creditFrom.data.recipientNormalizedName, "from farm co");
+
+    const requestedFrom = parseGPayTitle(
+      "1796369482 - 50.00 You requested money from From Scratch Bakery on Google Pay.png"
+    );
+    assert.equal(requestedFrom.ok, true);
+    if (!requestedFrom.ok) return;
+    assert.equal(requestedFrom.data.direction, "credit");
+    assert.equal(requestedFrom.data.recipientDisplayName, "From Scratch Bakery");
+    assert.equal(
+      requestedFrom.data.recipientNormalizedName,
+      "from scratch bakery"
+    );
   });
 });
 

@@ -160,6 +160,7 @@ export const sharedStyles = StyleSheet.create({
   fallbackTitle: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12.5,
+    flexShrink: 1,
   },
   fallbackReason: {
     fontFamily: FONT_FAMILY.regular,

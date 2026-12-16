@@ -12,7 +12,6 @@ import {
   BackHandler,
   Easing,
   Keyboard,
-  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,7 +19,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
@@ -31,13 +30,17 @@ import {
   AccountLogo,
   ChevronIcon,
   CloseIcon,
+  KeyboardAwareView,
   PillButton,
   SectionLabel,
   SurfaceCard,
   TopBar,
   TransferIcon,
 } from "@/components/ui";
-import { TRANSACTION_ACCOUNTS } from "@/data/db/types";
+import {
+  TRANSACTION_ACCOUNTS,
+  type TransactionWithDetails,
+} from "@/data/db/types";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -76,6 +79,7 @@ export default function SelfTransferScreen() {
       : null;
 
   const { colors, radii, spacing, typography } = useTheme();
+  const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
   const initialized = useTransactionStore((s) => s.initialized);
@@ -93,26 +97,39 @@ export default function SelfTransferScreen() {
     return found && found.direction === "transfer" ? found : null;
   }, [editingId, transactions]);
 
-  const isEditMode = existingTx !== null;
-  const currency = existingTx?.currency ?? "INR";
+  const isDeletingRef = useRef(false);
+  const lastExistingTxRef = useRef<TransactionWithDetails | null>(existingTx);
+  if (existingTx !== null) {
+    lastExistingTxRef.current = existingTx;
+  } else if (!hasEditingParam) {
+    lastExistingTxRef.current = null;
+  }
+  const activeExistingTx =
+    existingTx ?? (isDeletingRef.current ? lastExistingTxRef.current : null);
+  const isEditMode = activeExistingTx !== null;
+  const currency = activeExistingTx?.currency ?? "INR";
 
   const availableAccounts = useMemo(() => {
     const base =
       storeAccounts.length > 0 ? [...storeAccounts] : [...TRANSACTION_ACCOUNTS];
     if (
-      existingTx?.account &&
-      !base.some((a) => a.toLowerCase() === existingTx.account.toLowerCase())
+      activeExistingTx?.account &&
+      !base.some(
+        (a) => a.toLowerCase() === activeExistingTx.account.toLowerCase()
+      )
     ) {
-      base.push(existingTx.account);
+      base.push(activeExistingTx.account);
     }
     if (
-      existingTx?.toAccount &&
-      !base.some((a) => a.toLowerCase() === existingTx.toAccount!.toLowerCase())
+      activeExistingTx?.toAccount &&
+      !base.some(
+        (a) => a.toLowerCase() === activeExistingTx.toAccount!.toLowerCase()
+      )
     ) {
-      base.push(existingTx.toAccount);
+      base.push(activeExistingTx.toAccount);
     }
     return base;
-  }, [storeAccounts, existingTx]);
+  }, [storeAccounts, activeExistingTx]);
 
   const defaultFromAccount = availableAccounts.includes("HDFC Bank")
     ? "HDFC Bank"
@@ -151,7 +168,6 @@ export default function SelfTransferScreen() {
   const noteInputRef = useRef<ComponentRef<typeof TextInput>>(null);
   const hydratedEditIdRef = useRef<number | null>(existingTx?.id ?? null);
   const isSubmittingRef = useRef(false);
-  const isDeletingRef = useRef(false);
   const stepOpacity = useRef(new Animated.Value(1)).current;
   const stepTranslateX = useRef(new Animated.Value(0)).current;
   const prevStepRef = useRef<TransferStep>(step);
@@ -199,6 +215,51 @@ export default function SelfTransferScreen() {
     }
   }, [hasEditingParam, existingTx, defaultToAccount, resetCreateForm]);
 
+  useEffect(() => {
+    if (isEditMode || hasEditingParam) {
+      return;
+    }
+    if (availableAccounts.length === 0) {
+      if (fromAccount !== "") {
+        setFromAccount("");
+      }
+      if (toAccount !== "") {
+        setToAccount("");
+      }
+      return;
+    }
+
+    const matchedFrom = availableAccounts.find(
+      (acc) => acc.toLowerCase() === fromAccount.toLowerCase()
+    );
+    const nextFrom = matchedFrom ?? defaultFromAccount;
+    const matchedTo = availableAccounts.find(
+      (acc) =>
+        acc.toLowerCase() === toAccount.toLowerCase() &&
+        acc.toLowerCase() !== nextFrom.toLowerCase()
+    );
+    const nextTo =
+      matchedTo ??
+      availableAccounts.find(
+        (acc) => acc.toLowerCase() !== nextFrom.toLowerCase()
+      ) ??
+      "";
+
+    if (nextFrom !== fromAccount) {
+      setFromAccount(nextFrom);
+    }
+    if (nextTo !== toAccount) {
+      setToAccount(nextTo);
+    }
+  }, [
+    isEditMode,
+    hasEditingParam,
+    availableAccounts,
+    defaultFromAccount,
+    fromAccount,
+    toAccount,
+  ]);
+
   const navigateExit = useCallback(() => {
     Keyboard.dismiss();
     if (router.canGoBack()) {
@@ -227,6 +288,7 @@ export default function SelfTransferScreen() {
   }, [amountBuf, description, navigateExit]);
 
   const handleBack = useCallback(() => {
+    Keyboard.dismiss();
     setValidationError(null);
     if (isEditMode) {
       navigateExit();
@@ -248,6 +310,15 @@ export default function SelfTransferScreen() {
   }, [isEditMode, step, navigateExit, handlePromptCancel]);
 
   useEffect(() => {
+    if (reduceMotion) {
+      prevStepRef.current = step;
+      stepOpacity.stopAnimation();
+      stepTranslateX.stopAnimation();
+      stepOpacity.setValue(1);
+      stepTranslateX.setValue(0);
+      return;
+    }
+
     if (prevStepRef.current === step) {
       return;
     }
@@ -257,12 +328,6 @@ export default function SelfTransferScreen() {
 
     stepOpacity.stopAnimation();
     stepTranslateX.stopAnimation();
-
-    if (reduceMotion) {
-      stepOpacity.setValue(1);
-      stepTranslateX.setValue(0);
-      return;
-    }
 
     stepOpacity.setValue(0.35);
     stepTranslateX.setValue(dir * STEP_SLIDE_DISTANCE_PX);
@@ -294,6 +359,9 @@ export default function SelfTransferScreen() {
   }, [stepOpacity, stepTranslateX]);
 
   useEffect(() => {
+    if (!isFocused) {
+      return;
+    }
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (hasEditingParam) {
         return false;
@@ -309,7 +377,7 @@ export default function SelfTransferScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [hasEditingParam, isEditMode, step, handleBack, handlePromptCancel]);
+  }, [hasEditingParam, isEditMode, isFocused, step, handleBack, handlePromptCancel]);
 
   const handleNumpadKeyPress = useCallback(
     (k: string) => {
@@ -389,7 +457,7 @@ export default function SelfTransferScreen() {
   }, [fromAccount, toAccount]);
 
   const handleSave = useCallback(() => {
-    if (isSubmittingRef.current) {
+    if (isSubmittingRef.current || isDeletingRef.current) {
       return;
     }
     Keyboard.dismiss();
@@ -598,9 +666,8 @@ export default function SelfTransferScreen() {
         </View>
       ) : null}
 
-      <KeyboardAvoidingView
+      <KeyboardAwareView
         style={styles.keyboardAvoid}
-        behavior="padding"
         enabled={step !== "amount"}
       >
         <Animated.View
@@ -634,6 +701,7 @@ export default function SelfTransferScreen() {
               <View style={sharedStyles.stepSummaryRow}>
                 <Pressable
                   onPress={() => {
+                    Keyboard.dismiss();
                     setValidationError(null);
                     setStep("amount");
                   }}
@@ -659,6 +727,7 @@ export default function SelfTransferScreen() {
                 {step === "to" ? (
                   <Pressable
                     onPress={() => {
+                      Keyboard.dismiss();
                       setValidationError(null);
                       setStep("from");
                     }}
@@ -715,68 +784,72 @@ export default function SelfTransferScreen() {
                   <ScrollView
                     style={styles.flex}
                     showsVerticalScrollIndicator={false}
-                    contentContainerStyle={[
-                      sharedStyles.bottomPickerTray,
-                      {
-                        backgroundColor: colors.card,
-                        borderColor: colors.separator,
-                        borderRadius: radii.md,
-                      },
-                    ]}
+                    contentContainerStyle={styles.pickerScrollContent}
                   >
-                    <SectionLabel tight style={sharedStyles.trayLabel}>
-                      {step === "from"
-                        ? "Source Account"
-                        : "Destination Account"}
-                    </SectionLabel>
-                    <View style={sharedStyles.tagGrid}>
-                      {(step === "from"
-                        ? availableAccounts
-                        : toAccountChoices
-                      ).map((acc) => {
-                        const active =
-                          step === "from"
-                            ? acc.toLowerCase() === fromAccount.toLowerCase()
-                            : acc.toLowerCase() === toAccount.toLowerCase();
-                        return (
-                          <Pressable
-                            key={acc}
-                            onPress={() =>
-                              step === "from"
-                                ? handleSelectFrom(acc)
-                                : handleSelectTo(acc)
-                            }
-                            style={[
-                              sharedStyles.tagCard,
-                              {
-                                borderRadius: radii.pill,
-                                backgroundColor: active
-                                  ? colors.text
-                                  : colors.surface,
-                                borderColor: active
-                                  ? colors.text
-                                  : colors.separator,
-                              },
-                            ]}
-                          >
-                            <AccountLogo
-                              name={acc}
-                              size={24}
-                              shape="circle"
-                              selected={active}
-                            />
-                            <Text
+                    <View
+                      style={[
+                        sharedStyles.bottomPickerTray,
+                        {
+                          backgroundColor: colors.card,
+                          borderColor: colors.separator,
+                          borderRadius: radii.md,
+                        },
+                      ]}
+                    >
+                      <SectionLabel tight style={sharedStyles.trayLabel}>
+                        {step === "from"
+                          ? "Source Account"
+                          : "Destination Account"}
+                      </SectionLabel>
+                      <View style={sharedStyles.tagGrid}>
+                        {(step === "from"
+                          ? availableAccounts
+                          : toAccountChoices
+                        ).map((acc) => {
+                          const active =
+                            step === "from"
+                              ? acc.toLowerCase() === fromAccount.toLowerCase()
+                              : acc.toLowerCase() === toAccount.toLowerCase();
+                          return (
+                            <Pressable
+                              key={acc}
+                              onPress={() =>
+                                step === "from"
+                                  ? handleSelectFrom(acc)
+                                  : handleSelectTo(acc)
+                              }
                               style={[
-                                sharedStyles.tagLabel,
-                                { color: active ? colors.bg : colors.text },
+                                sharedStyles.tagCard,
+                                {
+                                  borderRadius: radii.pill,
+                                  backgroundColor: active
+                                    ? colors.text
+                                    : colors.surface,
+                                  borderColor: active
+                                    ? colors.text
+                                    : colors.separator,
+                                },
                               ]}
-                              numberOfLines={1}
                             >
-                              {acc}
-                            </Text>
-                          </Pressable>
-                        );
-                      })}
+                              <AccountLogo
+                                name={acc}
+                                size={24}
+                                shape="circle"
+                                selected={active}
+                              />
+                              <Text
+                                style={[
+                                  sharedStyles.tagLabel,
+                                  { color: active ? colors.bg : colors.text },
+                                ]}
+                                numberOfLines={1}
+                              >
+                                {acc}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
                     </View>
                   </ScrollView>
 
@@ -798,8 +871,14 @@ export default function SelfTransferScreen() {
                       fullWidth
                       disabled={
                         step === "from"
-                          ? !fromAccount.trim()
-                          : !toAccount.trim()
+                          ? !availableAccounts.some(
+                              (acc) =>
+                                acc.toLowerCase() === fromAccount.toLowerCase()
+                            )
+                          : !toAccountChoices.some(
+                              (acc) =>
+                                acc.toLowerCase() === toAccount.toLowerCase()
+                            )
                       }
                       onPress={() => {
                         setValidationError(null);
@@ -822,7 +901,10 @@ export default function SelfTransferScreen() {
             >
               <View style={styles.amountSection}>
                 <Pressable
-                  onPress={() => setNumpadOpen(true)}
+                  onPress={() => {
+                    Keyboard.dismiss();
+                    setNumpadOpen(true);
+                  }}
                   accessibilityLabel="Edit transfer amount"
                   style={({ pressed }) => [
                     styles.amountTrigger,
@@ -1072,7 +1154,10 @@ export default function SelfTransferScreen() {
                     Date &amp; Time
                   </Text>
                   <Pressable
-                    onPress={() => setDtModalOpen(true)}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setDtModalOpen(true);
+                    }}
                     style={({ pressed }) => [
                       styles.detailValBtn,
                       {
@@ -1158,7 +1243,7 @@ export default function SelfTransferScreen() {
             </ScrollView>
           )}
         </Animated.View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
 
       <AmountNumpadModal
         visible={numpadOpen}
@@ -1241,6 +1326,9 @@ const styles = StyleSheet.create({
   needAccountsSub: {
     textAlign: "center",
     marginBottom: 6,
+  },
+  pickerScrollContent: {
+    paddingBottom: 12,
   },
   detailsContent: {
     flexGrow: 1,

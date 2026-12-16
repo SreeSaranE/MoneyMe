@@ -9,12 +9,10 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getFloatingNavBottomPadding } from "@/components/BottomNav";
+import { useTabsHeaderHeight } from "@/components/TabsTopBar";
 
 import {
   AccountLogo,
@@ -22,7 +20,6 @@ import {
   PillButton,
   SegmentedControl,
   SurfaceCard,
-  TopBar,
   TransferIcon,
   type SegmentOption,
 } from "@/components/ui";
@@ -40,6 +37,7 @@ import {
 export default function AccountsScreen() {
   const { colors, radii, spacing, typography } = useTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useTabsHeaderHeight();
   const transactions = useTransactionStore((s) => s.transactions);
   const accounts = useTransactionStore((s) => s.accounts);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
@@ -104,20 +102,12 @@ export default function AccountsScreen() {
   );
 
   return (
-    <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.bg }]}
-      edges={["top"]}
+    <View
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.bg, paddingTop: headerHeight },
+      ]}
     >
-      <TopBar
-        variant="title"
-        title="Accounts"
-        right={
-          <Text style={[styles.countLabel, { color: colors.textTertiary }]}>
-            {accounts.length} active
-          </Text>
-        }
-      />
-
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -383,18 +373,13 @@ export default function AccountsScreen() {
           </SurfaceCard>
         </Pressable>
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-  },
-  countLabel: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12.5,
-    lineHeight: 17,
   },
   content: {
     paddingTop: 4,

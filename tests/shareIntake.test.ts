@@ -18,6 +18,12 @@ import {
   createShareIntentDeduplicator,
   SHARE_BURST_DEDUPE_WINDOW_MS,
 } from "@/features/share-intake/shareDeduplicator";
+import {
+  createDeferredFallbackRouter,
+  createDeferredNotificationRouter,
+  isMainAppReadyForShareRoute,
+  resolveSupportedNotificationRoute,
+} from "@/features/share-intake/shareRouting";
 import { createTestDatabase } from "./sqliteTestHelper";
 
 describe("processIncomingShareIntent", () => {
@@ -274,6 +280,65 @@ describe("processIncomingShareIntent", () => {
       close();
     }
   });
+
+  it("isolates per-file failures in multi-file batches and preserves each file's imageUri", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      let txInsertAttempts = 0;
+      const faultyDb: typeof db = {
+        execSync: (sql) => db.execSync(sql),
+        getAllSync: (sql, params) => db.getAllSync(sql, params),
+        getFirstSync: (sql, params) => db.getFirstSync(sql, params),
+        withTransactionSync: (fn) => db.withTransactionSync(fn),
+        runSync: (sql, params) => {
+          if (sql.includes("INSERT INTO transactions")) {
+            txInsertAttempts += 1;
+            if (txInsertAttempts === 2) {
+              throw new Error("Simulated disk write failure");
+            }
+          }
+          return db.runSync(sql, params);
+        },
+      };
+
+      const outcomes = processIncomingShareIntentBatch(faultyDb, {
+        type: "media",
+        files: [
+          {
+            fileName: "1796369482 - 10.00 To Store A on Google Pay.png",
+            mimeType: "image/png",
+            path: "file:///cache/a.png",
+            size: 1000,
+            width: 1080,
+            height: 2400,
+            duration: null,
+          },
+          {
+            fileName: "1796369582 - 20.00 To Store B on Google Pay.png",
+            mimeType: "image/png",
+            path: "file:///cache/b.png",
+            size: 1000,
+            width: 1080,
+            height: 2400,
+            duration: null,
+          },
+        ],
+        text: null,
+        webUrl: null,
+        meta: null,
+      });
+
+      assert.equal(outcomes.length, 2);
+      assert.equal(outcomes[0].kind, "created");
+      assert.equal(outcomes[1].kind, "unmatched");
+      if (outcomes[1].kind !== "unmatched") return;
+      assert.equal(outcomes[1].imageUri, "file:///cache/b.png");
+      assert.match(outcomes[1].reason, /Simulated disk write failure/);
+      assert.equal(listTransactions(db).length, 1);
+    } finally {
+      close();
+    }
+  });
 });
 
 describe("probeUtils", () => {
@@ -436,5 +501,152 @@ describe("shareDeduplicator", () => {
     );
     assert.equal(deduper.shouldProcess(unnamedA, 2000), true);
     assert.equal(deduper.shouldProcess(unnamedB, 2050), true);
+  });
+});
+
+describe("shareRouting", () => {
+  it("reports main app share route readiness accurately across onboarding and init states", () => {
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: null,
+        initError: null,
+        firstSegment: undefined,
+      }),
+      false
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: false,
+        initError: null,
+        firstSegment: "(onboarding)",
+      }),
+      false
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: "(onboarding)",
+      }),
+      false
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: undefined,
+      }),
+      false
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: "(tabs)",
+      }),
+      true
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: "transactions",
+      }),
+      true
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: true,
+        initError: null,
+        firstSegment: "transaction-form",
+      }),
+      true
+    );
+    assert.equal(
+      isMainAppReadyForShareRoute({
+        onboardingCompleted: null,
+        initError: "SQLite init failed",
+        firstSegment: "(tabs)",
+      }),
+      true
+    );
+  });
+
+  it("defers unmatched share routing during onboarding and flushes once main app is ready", () => {
+    const routerState = createDeferredFallbackRouter();
+
+    // Immediate navigation when main app is already ready.
+    assert.equal(routerState.onUnmatchedShare(true), true);
+    assert.equal(routerState.hasDeferred(), false);
+
+    // Multiple unmatched shares during onboarding defer without premature flush.
+    assert.equal(routerState.onUnmatchedShare(false), false);
+    assert.equal(routerState.hasDeferred(), true);
+    assert.equal(routerState.onUnmatchedShare(false), false);
+    assert.equal(routerState.flush(false, 2), false);
+    assert.equal(routerState.hasDeferred(), true);
+
+    // Flushes exactly once when main app becomes ready with pending items.
+    assert.equal(routerState.flush(true, 2), true);
+    assert.equal(routerState.hasDeferred(), false);
+    assert.equal(routerState.flush(true, 2), false);
+
+    // Clears deferred flag if queue is cleared before readiness.
+    assert.equal(routerState.onUnmatchedShare(false), false);
+    assert.equal(routerState.hasDeferred(), true);
+    assert.equal(routerState.flush(true, 0), false);
+    assert.equal(routerState.hasDeferred(), false);
+  });
+
+  it("resolves supported notification routes and defers/flushes onboarding taps cleanly (M10)", () => {
+    assert.deepEqual(
+      resolveSupportedNotificationRoute("/categories?tab=rules", "id1:100"),
+      {
+        dedupeKey: "id1:100",
+        pathname: "/categories",
+        params: { tab: "rules" },
+      }
+    );
+    assert.deepEqual(
+      resolveSupportedNotificationRoute("/categorize", "id2:200"),
+      {
+        dedupeKey: "id2:200",
+        pathname: "/categories",
+        params: { tab: "rules" },
+      }
+    );
+    assert.equal(resolveSupportedNotificationRoute("/other", "id3:300"), null);
+    assert.equal(resolveSupportedNotificationRoute(undefined, "id4:400"), null);
+
+    const notifRouter = createDeferredNotificationRouter();
+    const r1 = resolveSupportedNotificationRoute(
+      "/categories?tab=rules",
+      "rem:100"
+    );
+    const r2 = resolveSupportedNotificationRoute("/categorize", "rem:200");
+    assert.ok(r1 && r2);
+
+    // Immediate routing when main app is ready, deduplicating same dedupeKey.
+    assert.deepEqual(notifRouter.onNotificationResponse(r1, true), r1);
+    assert.equal(notifRouter.hasPending(), false);
+    assert.equal(notifRouter.onNotificationResponse(r1, true), null);
+
+    // Defers during onboarding/boot; newer tap replaces older deferred tap.
+    assert.equal(notifRouter.onNotificationResponse(r2, false), null);
+    assert.equal(notifRouter.hasPending(), true);
+    const r3 = resolveSupportedNotificationRoute(
+      "/categories?tab=rules",
+      "rem:300"
+    );
+    assert.ok(r3);
+    assert.equal(notifRouter.onNotificationResponse(r3, false), null);
+    assert.equal(notifRouter.flush(false), null);
+    assert.equal(notifRouter.hasPending(), true);
+
+    // Flushes exactly once when main app becomes ready, then ignores duplicate delivery.
+    assert.deepEqual(notifRouter.flush(true), r3);
+    assert.equal(notifRouter.hasPending(), false);
+    assert.equal(notifRouter.flush(true), null);
+    assert.equal(notifRouter.onNotificationResponse(r3, true), null);
   });
 });

@@ -1,7 +1,6 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  KeyboardAvoidingView,
-  Platform,
+  Keyboard,
   ScrollView,
   StyleSheet,
   Text,
@@ -11,7 +10,7 @@ import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AccountSelectorGrid } from "@/components/AccountSelectorGrid";
-import { PillButton, TopBar } from "@/components/ui";
+import { KeyboardAwareView, PillButton, TopBar } from "@/components/ui";
 import {
   addCustomAccount,
   sanitizeAccountList,
@@ -22,6 +21,7 @@ import { FONT_FAMILY, useTheme } from "@/theme";
 
 export default function ManageAccountsScreen() {
   const { colors, spacing, typography } = useTheme();
+  const initialized = useTransactionStore((s) => s.initialized);
   const accounts = useTransactionStore((s) => s.accounts);
   const updateAccounts = useTransactionStore((s) => s.updateAccounts);
 
@@ -35,6 +35,18 @@ export default function ManageAccountsScreen() {
   );
   const draftAccountsRef = useRef(draftAccounts);
   draftAccountsRef.current = draftAccounts;
+  const hasUserEditedRef = useRef(false);
+  const syncedAfterInitRef = useRef(initialized);
+
+  useEffect(() => {
+    if (initialized && !syncedAfterInitRef.current) {
+      syncedAfterInitRef.current = true;
+      if (!hasUserEditedRef.current) {
+        draftAccountsRef.current = initialAccounts;
+        setDraftAccounts(initialAccounts);
+      }
+    }
+  }, [initialized, initialAccounts]);
 
   const hasChanges = useMemo(() => {
     if (draftAccounts.length !== initialAccounts.length) {
@@ -44,6 +56,7 @@ export default function ManageAccountsScreen() {
   }, [draftAccounts, initialAccounts]);
 
   const handleBack = useCallback(() => {
+    Keyboard.dismiss();
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -52,6 +65,7 @@ export default function ManageAccountsScreen() {
   }, []);
 
   const handleToggleAccount = useCallback((label: string) => {
+    hasUserEditedRef.current = true;
     setDraftAccounts((prev) => {
       const next = toggleAccountSelection(prev, label);
       draftAccountsRef.current = next;
@@ -62,6 +76,7 @@ export default function ManageAccountsScreen() {
   const handleAddCustom = useCallback((rawInput: string) => {
     const res = addCustomAccount(draftAccountsRef.current, rawInput);
     if (res.addedLabel !== null) {
+      hasUserEditedRef.current = true;
       draftAccountsRef.current = res.selected;
       setDraftAccounts(res.selected);
     }
@@ -69,6 +84,7 @@ export default function ManageAccountsScreen() {
   }, []);
 
   const handleSave = useCallback(() => {
+    Keyboard.dismiss();
     if (updateAccounts(draftAccountsRef.current)) {
       handleBack();
     }
@@ -89,10 +105,7 @@ export default function ManageAccountsScreen() {
         }
       />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-        style={styles.flex}
-      >
+      <KeyboardAwareView style={styles.flex}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
@@ -157,7 +170,7 @@ export default function ManageAccountsScreen() {
             onPress={handleSave}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
     </SafeAreaView>
   );
 }

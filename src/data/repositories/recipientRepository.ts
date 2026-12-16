@@ -1,9 +1,9 @@
 import type { RecipientRecord, SqliteExecutor } from "@/data/db/types";
 import { getCategoryById } from "@/data/repositories/categoryRepository";
+import { pruneUnreferencedZeroTxRecipients } from "@/data/repositories/recipientCleanup";
 import {
   cleanRecipientDisplayName,
   isValidTimestampMs,
-  normalizeRecipientName,
 } from "@/features/parser/normalizer";
 import type { CashflowDirection } from "@/features/parser/types";
 
@@ -146,7 +146,7 @@ export function upsertRecipient(
   }
 
   const cleanedDisplay = cleanRecipientDisplayName(input.displayName);
-  const normalizedName = normalizeRecipientName(cleanedDisplay);
+  const normalizedName = cleanedDisplay.toLowerCase();
 
   if (!normalizedName) {
     throw new Error("Recipient name cannot be empty");
@@ -466,8 +466,13 @@ export function assignRecipientCategory(
       backfilledCount = updateResult.changes;
     }
 
+    const updated = getRecipientById(db, recipientId);
+    if (categoryId === null) {
+      pruneUnreferencedZeroTxRecipients(db, recipientId);
+    }
+
     return {
-      recipient: getRecipientById(db, recipientId),
+      recipient: updated,
       backfilledCount,
     };
   });

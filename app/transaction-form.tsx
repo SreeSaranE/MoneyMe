@@ -12,7 +12,6 @@ import {
   BackHandler,
   Easing,
   Keyboard,
-  KeyboardAvoidingView,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,7 +19,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
@@ -38,10 +37,11 @@ import {
   type OpenDrawer,
   type ProductDraft,
 } from "@/components/transaction-form";
-import { CloseIcon, PillButton, TopBar } from "@/components/ui";
+import { CloseIcon, KeyboardAwareView, PillButton, TopBar } from "@/components/ui";
 import {
   TRANSACTION_ACCOUNTS,
   type TransactionProduct,
+  type TransactionWithDetails,
 } from "@/data/db/types";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
@@ -98,6 +98,7 @@ export default function TransactionFormScreen() {
   const isFallback = params.mode === "fallback";
 
   const { colors, radii, spacing } = useTheme();
+  const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
   const initialized = useTransactionStore((s) => s.initialized);
@@ -121,24 +122,51 @@ export default function TransactionFormScreen() {
     (s) => s.clearAllPendingFallbacks
   );
 
-  const existingTx = useMemo(() => {
+  const rawFoundTx = useMemo(() => {
     if (editingId === null) {
       return null;
     }
     return transactions.find((tx) => tx.id === editingId) ?? null;
   }, [editingId, transactions]);
 
-  const isEditMode = existingTx !== null;
-  const currency = existingTx?.currency ?? "INR";
+  const isTransferRedirect = rawFoundTx?.direction === "transfer";
+  const existingTx =
+    rawFoundTx && rawFoundTx.direction !== "transfer" ? rawFoundTx : null;
+
+  useEffect(() => {
+    if (rawFoundTx && rawFoundTx.direction === "transfer") {
+      router.replace({
+        pathname: "/self-transfer",
+        params: { id: String(rawFoundTx.id) },
+      });
+    }
+  }, [rawFoundTx]);
+
+  const isDeletingRef = useRef<boolean>(false);
+  const lastExistingTxRef = useRef<TransactionWithDetails | null>(existingTx);
+  if (existingTx !== null) {
+    lastExistingTxRef.current = existingTx;
+  } else if (!hasEditingParam) {
+    lastExistingTxRef.current = null;
+  }
+  const activeExistingTx =
+    existingTx ?? (isDeletingRef.current ? lastExistingTxRef.current : null);
+  const isEditMode = activeExistingTx !== null;
+  const currency = activeExistingTx?.currency ?? "INR";
 
   const availableAccounts = useMemo(() => {
     const base =
       storeAccounts.length > 0 ? storeAccounts : [...TRANSACTION_ACCOUNTS];
-    if (existingTx?.account && !base.includes(existingTx.account)) {
-      return [...base, existingTx.account];
+    if (
+      activeExistingTx?.account &&
+      !base.some(
+        (acc) => acc.toLowerCase() === activeExistingTx.account.toLowerCase()
+      )
+    ) {
+      return [...base, activeExistingTx.account];
     }
     return base;
-  }, [storeAccounts, existingTx]);
+  }, [storeAccounts, activeExistingTx]);
 
   const defaultAccount = availableAccounts.includes("GPay")
     ? "GPay"
@@ -160,9 +188,16 @@ export default function TransactionFormScreen() {
   const [amountBuf, setAmountBuf] = useState<string>(() =>
     minorToNumpadBuffer(existingTx ? existingTx.amountMinor : 0)
   );
-  const [account, setAccount] = useState<string>(
-    existingTx?.account ?? defaultAccount
-  );
+  const [account, setAccount] = useState<string>(() => {
+    if (!existingTx) {
+      return defaultAccount;
+    }
+    return (
+      availableAccounts.find(
+        (acc) => acc.toLowerCase() === existingTx.account.toLowerCase()
+      ) ?? existingTx.account
+    );
+  });
   const [counterparty, setCounterparty] = useState<string>(
     existingTx?.recipientDisplayName ?? ""
   );
@@ -211,13 +246,14 @@ export default function TransactionFormScreen() {
   const stepOpacity = useRef(new Animated.Value(1)).current;
   const stepTranslateX = useRef(new Animated.Value(0)).current;
   const prevStepRef = useRef<FormStep>(step);
-  const isDeletingRef = useRef<boolean>(false);
   const isFallbackRef = useRef<boolean>(isFallback);
+  const prevIsFallbackRef = useRef<boolean>(isFallback);
   const fallbackHandledRef = useRef<boolean>(false);
   const rememberTouchedRef = useRef<boolean>(false);
   isFallbackRef.current = isFallback;
 
   const resetCreateForm = useCallback(() => {
+    prevStepRef.current = "amount";
     setStep("amount");
     setDirection(initialCreateDirection);
     setAmountMinor(0);
@@ -250,6 +286,9 @@ export default function TransactionFormScreen() {
   }, [hasEditingParam, isEditMode, initialCreateDirection]);
 
   useEffect(() => {
+    const fallbackModeChanged = prevIsFallbackRef.current !== isFallback;
+    prevIsFallbackRef.current = isFallback;
+
     if (existingTx !== null && hydratedEditIdRef.current !== existingTx.id) {
       hydratedEditIdRef.current = existingTx.id;
       prevStepRef.current = "details";
@@ -257,7 +296,11 @@ export default function TransactionFormScreen() {
       setDirection(existingTx.direction === "credit" ? "credit" : "debit");
       setAmountMinor(existingTx.amountMinor);
       setAmountBuf(minorToNumpadBuffer(existingTx.amountMinor));
-      setAccount(existingTx.account);
+      setAccount(
+        availableAccounts.find(
+          (acc) => acc.toLowerCase() === existingTx.account.toLowerCase()
+        ) ?? existingTx.account
+      );
       setCounterparty(existingTx.recipientDisplayName);
       setPartyQuery("");
       setSelectedCategoryId(existingTx.categoryId);
@@ -284,11 +327,21 @@ export default function TransactionFormScreen() {
       return;
     }
 
-    if (!hasEditingParam && hydratedEditIdRef.current !== null) {
+    if (
+      !hasEditingParam &&
+      (hydratedEditIdRef.current !== null || fallbackModeChanged)
+    ) {
       hydratedEditIdRef.current = null;
       resetCreateForm();
     }
-  }, [hasEditingParam, editingId, existingTx, resetCreateForm]);
+  }, [
+    hasEditingParam,
+    editingId,
+    existingTx,
+    isFallback,
+    availableAccounts,
+    resetCreateForm,
+  ]);
 
   const directionCategories = useMemo(
     () => categories.filter((c) => c.direction === direction),
@@ -517,18 +570,6 @@ export default function TransactionFormScreen() {
   }, [clearAllPendingFallbacks]);
 
   const handlePromptCancel = useCallback(() => {
-    const hasInput =
-      (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0 ||
-      counterparty.trim().length > 0 ||
-      partyQuery.trim().length > 0 ||
-      description.trim().length > 0 ||
-      products.some(
-        (p) => p.name.trim().length > 0 || p.amount.trim().length > 0
-      );
-    if (!hasInput) {
-      handleCancel();
-      return;
-    }
     if (isFallback && pendingFallbackQueueLength > 1) {
       Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
         { text: "Keep Editing", style: "cancel" },
@@ -539,6 +580,18 @@ export default function TransactionFormScreen() {
           onPress: handleDiscardAllFallbacks,
         },
       ]);
+      return;
+    }
+    const hasInput =
+      (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0 ||
+      counterparty.trim().length > 0 ||
+      partyQuery.trim().length > 0 ||
+      description.trim().length > 0 ||
+      products.some(
+        (p) => p.name.trim().length > 0 || p.amount.trim().length > 0
+      );
+    if (!hasInput) {
+      handleCancel();
       return;
     }
     Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
@@ -562,6 +615,15 @@ export default function TransactionFormScreen() {
   ]);
 
   useEffect(() => {
+    if (reduceMotion) {
+      prevStepRef.current = step;
+      stepOpacity.stopAnimation();
+      stepTranslateX.stopAnimation();
+      stepOpacity.setValue(1);
+      stepTranslateX.setValue(0);
+      return;
+    }
+
     if (prevStepRef.current === step) {
       return;
     }
@@ -571,12 +633,6 @@ export default function TransactionFormScreen() {
 
     stepOpacity.stopAnimation();
     stepTranslateX.stopAnimation();
-
-    if (reduceMotion) {
-      stepOpacity.setValue(1);
-      stepTranslateX.setValue(0);
-      return;
-    }
 
     stepOpacity.setValue(0);
     stepTranslateX.setValue(dir * STEP_SLIDE_DISTANCE_PX);
@@ -609,6 +665,7 @@ export default function TransactionFormScreen() {
   }, [stepOpacity, stepTranslateX]);
 
   const handleBack = useCallback(() => {
+    Keyboard.dismiss();
     setValidationError(null);
     if (isEditMode) {
       handleCancel();
@@ -630,6 +687,9 @@ export default function TransactionFormScreen() {
   }, [isEditMode, step, handleCancel, handlePromptCancel]);
 
   useEffect(() => {
+    if (!isFocused) {
+      return;
+    }
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (hasEditingParam) {
         return false;
@@ -645,7 +705,7 @@ export default function TransactionFormScreen() {
       return false;
     });
     return () => sub.remove();
-  }, [hasEditingParam, isEditMode, step, handleBack, handlePromptCancel]);
+  }, [hasEditingParam, isEditMode, isFocused, step, handleBack, handlePromptCancel]);
 
   const handleChangeDirection = (nextDir: CashflowDirection) => {
     if (nextDir === direction) {
@@ -716,11 +776,13 @@ export default function TransactionFormScreen() {
   }, [amountBuf]);
 
   const handleGoToAmount = useCallback(() => {
+    Keyboard.dismiss();
     setValidationError(null);
     setStep("amount");
   }, []);
 
   const handleGoToFrom = useCallback(() => {
+    Keyboard.dismiss();
     setValidationError(null);
     setStep("from");
   }, []);
@@ -831,14 +893,17 @@ export default function TransactionFormScreen() {
   );
 
   const handleOpenNumpad = useCallback(() => {
+    Keyboard.dismiss();
     setNumpadOpen(true);
   }, []);
 
   const handleOpenRecipientModal = useCallback(() => {
+    Keyboard.dismiss();
     setRecipientModalOpen(true);
   }, []);
 
   const handleOpenDateTimeModal = useCallback(() => {
+    Keyboard.dismiss();
     setDtModalOpen(true);
   }, []);
 
@@ -924,7 +989,7 @@ export default function TransactionFormScreen() {
   }, []);
 
   const handleSave = useCallback(() => {
-    if (isSubmittingRef.current) {
+    if (isSubmittingRef.current || isDeletingRef.current) {
       return;
     }
     Keyboard.dismiss();
@@ -1074,6 +1139,10 @@ export default function TransactionFormScreen() {
             <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
               Loading transaction...
             </Text>
+          ) : isTransferRedirect ? (
+            <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
+              Opening transfer editor...
+            </Text>
           ) : (
             <>
               <Text style={[styles.missingTitle, { color: colors.text }]}>
@@ -1206,9 +1275,8 @@ export default function TransactionFormScreen() {
         </View>
       ) : null}
 
-      <KeyboardAvoidingView
+      <KeyboardAwareView
         style={styles.keyboardAvoid}
-        behavior="padding"
         enabled={step !== "amount"}
       >
         <Animated.View
@@ -1328,7 +1396,7 @@ export default function TransactionFormScreen() {
             />
           )}
         </Animated.View>
-      </KeyboardAvoidingView>
+      </KeyboardAwareView>
 
       <AmountNumpadModal
         visible={numpadOpen}

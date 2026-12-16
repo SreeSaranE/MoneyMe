@@ -35,6 +35,10 @@ import {
   recordTransfer,
   updateTransaction,
 } from "@/data/repositories/transactionRepository";
+import {
+  learnRecipientCategory,
+  resolveLearnedCategoryId,
+} from "@/features/categorization/categorizationService";
 import { parseGPayTitle } from "@/features/parser/gpayParser";
 import { createTestDatabase } from "./sqliteTestHelper";
 
@@ -653,7 +657,7 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
     }
   });
 
-  it("preserves newer recipient display names, strips direction prefixes, and aligns uncategorized queue", () => {
+  it("preserves newer recipient display names, preserves merchant prefixes, and aligns uncategorized queue", () => {
     const { db, close } = createTestDatabase();
     try {
       const food = getCategoryByName(db, "Food & Dining");
@@ -665,21 +669,28 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
       });
       assert.equal(newer.displayName, "K M Stores");
 
-      // Older transaction with direction prefix must not overwrite newer display name.
+      // Older transaction with differing whitespace/casing must not overwrite newer display name.
       const afterOlder = upsertRecipient(db, {
-        displayName: "Paid to k m stores",
+        displayName: "  k m   stores ",
         seenAtMs: 1796300000000,
       });
       assert.equal(afterOlder.displayName, "K M Stores");
       assert.equal(afterOlder.lastSeenAt, 1796400000000);
 
-      // Standalone direction-prefixed new recipient strips prefix from displayName.
+      // Leading direction words in merchant names are preserved intact.
       const prefixed = upsertRecipient(db, {
         displayName: "To Fresh Mart",
         seenAtMs: 1796350000000,
       });
-      assert.equal(prefixed.displayName, "Fresh Mart");
-      assert.equal(prefixed.normalizedName, "fresh mart");
+      assert.equal(prefixed.displayName, "To Fresh Mart");
+      assert.equal(prefixed.normalizedName, "to fresh mart");
+
+      const fromMerchant = upsertRecipient(db, {
+        displayName: "From Scratch Bakery",
+        seenAtMs: 1796350000000,
+      });
+      assert.equal(fromMerchant.displayName, "From Scratch Bakery");
+      assert.equal(fromMerchant.normalizedName, "from scratch bakery");
 
       // Explicit categoryIdOverride: null must NOT inherit learned category, and must appear in queue.
       assignRecipientCategory(db, newer.id, food.id);
@@ -920,6 +931,334 @@ describe("self transfers repository", () => {
       assert.equal(deleteTransaction(db, first.transaction.id), true);
       assert.equal(listTransactions(db).length, 1);
       assert.equal(listRecipientsWithStats(db).length, 0);
+    } finally {
+      close();
+    }
+  });
+
+  it("keeps fingerprint, recipients.normalized_name, dedup, and rule lookup consistent for prefixed merchants", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const food = getCategoryByName(db, "Food & Dining");
+      assert.ok(food);
+
+      const occurredAt = 1796369482000;
+      const first = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "From Scratch Bakery",
+        occurredAt,
+      });
+      assert.equal(first.status, "created");
+      if (first.status !== "created") return;
+
+      assert.equal(first.recipient.displayName, "From Scratch Bakery");
+      assert.equal(first.recipient.normalizedName, "from scratch bakery");
+      assert.equal(
+        first.transaction.fingerprint,
+        "v1:1796369482|1000|debit|from scratch bakery"
+      );
+
+      // Distinct merchant "Scratch Bakery" stays separate and does not collide.
+      const other = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "Scratch Bakery",
+        occurredAt,
+      });
+      assert.equal(other.status, "created");
+      if (other.status !== "created") return;
+      assert.notEqual(other.recipient.id, first.recipient.id);
+      assert.equal(other.recipient.normalizedName, "scratch bakery");
+
+      // Re-recording with stored displayName must deduplicate cleanly.
+      const dup = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: first.recipient.displayName,
+        occurredAt,
+      });
+      assert.equal(dup.status, "duplicate");
+      assert.equal(listTransactions(db).length, 2);
+
+      // Learning a category resolves cleanly without leaking to "Scratch Bakery".
+      learnRecipientCategory(db, {
+        recipientId: first.recipient.id,
+        categoryId: food.id,
+        direction: "debit",
+      });
+      assert.equal(
+        resolveLearnedCategoryId(db, "  from   scratch bakery ", "debit"),
+        food.id
+      );
+      assert.equal(
+        resolveLearnedCategoryId(db, "From Scratch Bakery", "debit"),
+        food.id
+      );
+      assert.equal(
+        resolveLearnedCategoryId(db, "Scratch Bakery", "debit"),
+        null
+      );
+
+      // Updating amount keeps the same normalized recipient in the fingerprint.
+      const updated = updateTransaction(db, first.transaction.id, {
+        amountMinor: 2500,
+      });
+      assert.ok(updated);
+      assert.equal(
+        updated.fingerprint,
+        "v1:1796369482|2500|debit|from scratch bakery"
+      );
+    } finally {
+      close();
+    }
+  });
+
+  it("prunes 0-transaction unlearned recipients on rule forget, category delete, and category direction change", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const food = getCategoryByName(db, "Food & Dining", "debit");
+      const salary = getCategoryByName(db, "Salary", "credit");
+      assert.ok(food && salary);
+
+      // 1) Forgetting the sole rule on a 0-tx recipient prunes it cleanly.
+      const tx1 = recordTransaction(db, {
+        amountMinor: 500,
+        direction: "debit",
+        recipientDisplayName: "Typo Shop",
+        occurredAt: 1796350000000,
+      });
+      assert.equal(tx1.status, "created");
+      if (tx1.status !== "created") return;
+      assignRecipientCategory(db, tx1.recipient.id, food.id, "debit");
+      assert.equal(deleteTransaction(db, tx1.transaction.id), true);
+      assert.ok(getRecipientByNormalizedName(db, "typo shop"));
+
+      const forgotten = assignRecipientCategory(
+        db,
+        tx1.recipient.id,
+        null,
+        "debit"
+      );
+      assert.ok(forgotten.recipient);
+      assert.equal(forgotten.recipient.displayName, "Typo Shop");
+      assert.equal(forgotten.recipient.categoryId, null);
+      assert.equal(getRecipientByNormalizedName(db, "typo shop"), null);
+
+      // 2) Dual-rule 0-tx recipient stays until both debit and credit rules are cleared.
+      const dualTx = recordTransaction(db, {
+        amountMinor: 1200,
+        direction: "debit",
+        recipientDisplayName: "Dual Broker",
+        occurredAt: 1796351000000,
+      });
+      assert.equal(dualTx.status, "created");
+      if (dualTx.status !== "created") return;
+      assignRecipientCategory(db, dualTx.recipient.id, food.id, "debit");
+      assignRecipientCategory(db, dualTx.recipient.id, salary.id, "credit");
+      assert.equal(deleteTransaction(db, dualTx.transaction.id), true);
+
+      const afterDebitForget = assignRecipientCategory(
+        db,
+        dualTx.recipient.id,
+        null,
+        "debit"
+      );
+      assert.equal(afterDebitForget.recipient?.creditCategoryId, salary.id);
+      assert.ok(getRecipientByNormalizedName(db, "dual broker"));
+
+      const afterCreditForget = assignRecipientCategory(
+        db,
+        dualTx.recipient.id,
+        null,
+        "credit"
+      );
+      assert.equal(afterCreditForget.recipient?.displayName, "Dual Broker");
+      assert.equal(getRecipientByNormalizedName(db, "dual broker"), null);
+
+      // 3) Deleting a category prunes 0-tx recipients that lost their only rule,
+      // while preserving recipients with transactions or another direction rule.
+      const tempCat = createCategory(db, {
+        name: "Temp Cat",
+        direction: "debit",
+        color: "#0EA5E9",
+        icon: "tag",
+      });
+      const zeroTxOnly = recordTransaction(db, {
+        amountMinor: 900,
+        direction: "debit",
+        recipientDisplayName: "Ghost Vendor",
+        occurredAt: 1796352000000,
+      });
+      const activeVendor = recordTransaction(db, {
+        amountMinor: 1500,
+        direction: "debit",
+        recipientDisplayName: "Active Vendor",
+        occurredAt: 1796353000000,
+      });
+      const dualVendor = recordTransaction(db, {
+        amountMinor: 2000,
+        direction: "debit",
+        recipientDisplayName: "Dual Vendor",
+        occurredAt: 1796354000000,
+      });
+      assert.equal(zeroTxOnly.status, "created");
+      assert.equal(activeVendor.status, "created");
+      assert.equal(dualVendor.status, "created");
+      if (
+        zeroTxOnly.status !== "created" ||
+        activeVendor.status !== "created" ||
+        dualVendor.status !== "created"
+      ) {
+        return;
+      }
+
+      assignRecipientCategory(db, zeroTxOnly.recipient.id, tempCat.id, "debit");
+      assignRecipientCategory(db, activeVendor.recipient.id, tempCat.id, "debit");
+      assignRecipientCategory(db, dualVendor.recipient.id, tempCat.id, "debit");
+      assignRecipientCategory(db, dualVendor.recipient.id, salary.id, "credit");
+
+      assert.equal(deleteTransaction(db, zeroTxOnly.transaction.id), true);
+      assert.equal(deleteTransaction(db, dualVendor.transaction.id), true);
+
+      assert.equal(deleteCategory(db, tempCat.id), true);
+      assert.equal(getRecipientByNormalizedName(db, "ghost vendor"), null);
+      assert.ok(getRecipientByNormalizedName(db, "active vendor"));
+      assert.equal(
+        getRecipientByNormalizedName(db, "dual vendor")?.creditCategoryId,
+        salary.id
+      );
+
+      // 4) Changing a category's direction prunes 0-tx recipients whose sole rule was cleared.
+      const dirCat = createCategory(db, {
+        name: "Flip Cat",
+        direction: "debit",
+        color: "#22C55E",
+        icon: "tag",
+      });
+      const flipGhost = recordTransaction(db, {
+        amountMinor: 700,
+        direction: "debit",
+        recipientDisplayName: "Flip Ghost",
+        occurredAt: 1796355000000,
+      });
+      assert.equal(flipGhost.status, "created");
+      if (flipGhost.status !== "created") return;
+      assignRecipientCategory(db, flipGhost.recipient.id, dirCat.id, "debit");
+      assert.equal(deleteTransaction(db, flipGhost.transaction.id), true);
+
+      const flippedCat = updateCategory(db, dirCat.id, { direction: "credit" });
+      assert.equal(flippedCat?.direction, "credit");
+      assert.equal(getRecipientByNormalizedName(db, "flip ghost"), null);
+      assert.ok(getRecipientByNormalizedName(db, "active vendor"));
+    } finally {
+      close();
+    }
+  });
+
+  it("enforces category direction invariants in recordTransaction and updateTransaction", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const foodDebit = getCategoryByName(db, "Food & Dining", "debit");
+      const salaryCredit = getCategoryByName(db, "Salary", "credit");
+      assert.ok(foodDebit);
+      assert.ok(salaryCredit);
+
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "credit",
+            recipientDisplayName: "Acme Corp",
+            occurredAt: 1796369482000,
+            categoryIdOverride: foodDebit.id,
+          }),
+        /is for debit transactions, not credit/
+      );
+
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "debit",
+            recipientDisplayName: "Acme Corp",
+            occurredAt: 1796369482000,
+            categoryIdOverride: salaryCredit.id,
+          }),
+        /is for credit transactions, not debit/
+      );
+
+      assert.throws(
+        () =>
+          recordTransaction(db, {
+            amountMinor: 1000,
+            direction: "debit",
+            recipientDisplayName: "Acme Corp",
+            occurredAt: 1796369482000,
+            categoryIdOverride: 999999,
+          }),
+        /Category 999999 not found/
+      );
+
+      const created = recordTransaction(db, {
+        amountMinor: 1000,
+        direction: "debit",
+        recipientDisplayName: "Cafe Mocha",
+        occurredAt: 1796369482000,
+        categoryIdOverride: foodDebit.id,
+      });
+      assert.equal(created.status, "created");
+      if (created.status !== "created") return;
+
+      assert.throws(
+        () =>
+          updateTransaction(db, created.transaction.id, {
+            categoryId: salaryCredit.id,
+          }),
+        /is for credit transactions, not debit/
+      );
+
+      assert.throws(
+        () =>
+          updateTransaction(db, created.transaction.id, {
+            categoryId: 999999,
+          }),
+        /Category 999999 not found/
+      );
+
+      // Flipping direction without patch.categoryId clears incompatible category.
+      const flippedToCredit = updateTransaction(db, created.transaction.id, {
+        direction: "credit",
+      });
+      assert.ok(flippedToCredit);
+      assert.equal(flippedToCredit.direction, "credit");
+      assert.equal(flippedToCredit.categoryId, null);
+
+      // Assigning credit category and flipping back clears credit category too.
+      const withSalary = updateTransaction(db, created.transaction.id, {
+        categoryId: salaryCredit.id,
+      });
+      assert.ok(withSalary);
+      assert.equal(withSalary.categoryId, salaryCredit.id);
+
+      const flippedToDebitWithOverride = updateTransaction(
+        db,
+        created.transaction.id,
+        {
+          direction: "debit",
+          categoryId: foodDebit.id,
+        }
+      );
+      assert.ok(flippedToDebitWithOverride);
+      assert.equal(flippedToDebitWithOverride.direction, "debit");
+      assert.equal(flippedToDebitWithOverride.categoryId, foodDebit.id);
+
+      const flippedBackToCredit = updateTransaction(db, created.transaction.id, {
+        direction: "credit",
+      });
+      assert.ok(flippedBackToCredit);
+      assert.equal(flippedBackToCredit.direction, "credit");
+      assert.equal(flippedBackToCredit.categoryId, null);
     } finally {
       close();
     }

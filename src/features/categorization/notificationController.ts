@@ -43,6 +43,7 @@ export function createNotificationController(
 ) {
   let configurePromise: Promise<void> | null = null;
   let permissionRequestPromise: Promise<boolean> | null = null;
+  let permissionRequestEpoch = 0;
   let hasAskedPermission = false;
   let notificationGeneration = 0;
   let lastClearGeneration = 0;
@@ -52,7 +53,9 @@ export function createNotificationController(
       return configurePromise;
     }
 
-    configurePromise = (async () => {
+    let failedSynchronously = false;
+    let pending: Promise<void> | null = null;
+    pending = (async () => {
       try {
         adapter.setNotificationHandler();
 
@@ -60,15 +63,24 @@ export function createNotificationController(
           await adapter.setNotificationChannelAsync(CHANNEL_ID);
         }
       } catch {
-        configurePromise = null;
+        failedSynchronously = true;
+        if (configurePromise === pending) {
+          configurePromise = null;
+        }
       }
     })();
 
-    return configurePromise;
+    configurePromise = failedSynchronously ? null : pending;
+    return pending;
   }
 
   async function ensureNotificationPermission(): Promise<boolean> {
     try {
+      if (permissionRequestPromise) {
+        return permissionRequestPromise;
+      }
+
+      const epochBeforeCheck = permissionRequestEpoch;
       const current = await adapter.getPermissionsAsync();
       if (current.granted) {
         return true;
@@ -76,22 +88,34 @@ export function createNotificationController(
       if (permissionRequestPromise) {
         return permissionRequestPromise;
       }
+      if (permissionRequestEpoch !== epochBeforeCheck) {
+        const refreshed = await adapter.getPermissionsAsync();
+        return refreshed.granted;
+      }
       if (!current.canAskAgain || hasAskedPermission) {
         return false;
       }
       hasAskedPermission = true;
-      permissionRequestPromise = (async () => {
+      let settledSynchronously = false;
+      let pending: Promise<boolean> | null = null;
+      pending = (async () => {
         try {
           const requested = await adapter.requestPermissionsAsync();
+          permissionRequestEpoch += 1;
           return requested.granted;
         } catch {
           hasAskedPermission = false;
           return false;
         } finally {
-          permissionRequestPromise = null;
+          settledSynchronously = true;
+          if (permissionRequestPromise === pending) {
+            permissionRequestPromise = null;
+          }
         }
       })();
-      return permissionRequestPromise;
+
+      permissionRequestPromise = settledSynchronously ? null : pending;
+      return pending;
     } catch {
       return false;
     }

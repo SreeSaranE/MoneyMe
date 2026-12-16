@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -23,6 +24,7 @@ interface OnboardingContextValue {
   selectedAccounts: string[];
   customAccounts: string[];
   userName: string;
+  savedUserName: string;
   setUserName: (name: string) => void;
   toggleAccount: (label: string) => void;
   addCustom: (rawInput: string) => { addedLabel: string | null; error: string | null };
@@ -42,24 +44,31 @@ export function OnboardingProvider({
   const [selectedAccounts, setSelectedAccounts] = useState<string[]>(() =>
     sanitizeAccountList(initialAccounts)
   );
-  const [userName, setUserName] = useState<string>(() =>
-    sanitizeUserName(initialUserName)
+  const selectedAccountsRef = useRef(selectedAccounts);
+  selectedAccountsRef.current = selectedAccounts;
+
+  const savedUserName = useMemo(
+    () => sanitizeUserName(initialUserName),
+    [initialUserName]
   );
+  const [userName, setUserName] = useState<string>(() => savedUserName);
 
   const toggleAccount = useCallback((label: string) => {
-    setSelectedAccounts((prev) => toggleAccountSelection(prev, label));
+    setSelectedAccounts((prev) => {
+      const next = toggleAccountSelection(prev, label);
+      selectedAccountsRef.current = next;
+      return next;
+    });
   }, []);
 
-  const addCustom = useCallback(
-    (rawInput: string) => {
-      const res = addCustomAccount(selectedAccounts, rawInput);
-      if (res.addedLabel !== null) {
-        setSelectedAccounts(res.selected);
-      }
-      return { addedLabel: res.addedLabel, error: res.error };
-    },
-    [selectedAccounts]
-  );
+  const addCustom = useCallback((rawInput: string) => {
+    const res = addCustomAccount(selectedAccountsRef.current, rawInput);
+    if (res.addedLabel !== null) {
+      selectedAccountsRef.current = res.selected;
+      setSelectedAccounts(res.selected);
+    }
+    return { addedLabel: res.addedLabel, error: res.error };
+  }, []);
 
   const customAccounts = useMemo(
     () =>
@@ -74,11 +83,19 @@ export function OnboardingProvider({
       selectedAccounts,
       customAccounts,
       userName,
+      savedUserName,
       setUserName,
       toggleAccount,
       addCustom,
     }),
-    [selectedAccounts, customAccounts, userName, toggleAccount, addCustom]
+    [
+      selectedAccounts,
+      customAccounts,
+      userName,
+      savedUserName,
+      toggleAccount,
+      addCustom,
+    ]
   );
 
   return (

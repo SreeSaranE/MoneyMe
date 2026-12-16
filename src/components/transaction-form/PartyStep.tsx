@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, useRef, type ComponentRef } from "react";
 import {
   Pressable,
   ScrollView,
@@ -11,6 +11,7 @@ import {
 import { CloseIcon, PillButton, SearchIcon, SectionLabel } from "@/components/ui";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import type { CashflowDirection } from "@/features/parser/types";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -79,6 +80,13 @@ export const PartyStep = memo(function PartyStep({
   onNext,
 }: PartyStepProps) {
   const { colors, radii, spacing } = useTheme();
+  const reduceMotion = useReduceMotion();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const fallbackHeightRef = useRef(0);
+  if (fallback === null) {
+    fallbackHeightRef.current = 0;
+  }
+
   const isCredit = direction === "credit";
   const stepTitle = step === "from" ? "From" : "To";
 
@@ -97,28 +105,43 @@ export const PartyStep = memo(function PartyStep({
         },
       ]}
     >
-      <FallbackPreviewCard
-        fallback={fallback}
-        compact
-        remainingCount={fallbackQueueCount}
-      />
+      <ScrollView
+        ref={scrollRef}
+        style={styles.partyListScrollView}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={styles.partyListScroll}
+      >
+        {fallback !== null ? (
+          <View
+            onLayout={(e) => {
+              fallbackHeightRef.current = e.nativeEvent.layout.height;
+            }}
+          >
+            <FallbackPreviewCard
+              fallback={fallback}
+              compact
+              remainingCount={fallbackQueueCount}
+            />
+          </View>
+        ) : null}
 
-      <StepSummaryChips
-        step={step}
-        direction={direction}
-        amountMinor={amountMinor}
-        currency={currency}
-        account={account}
-        counterparty={counterparty}
-        onGoToAmount={onGoToAmount}
-        onGoToFrom={onGoToFrom}
-      />
+        <StepSummaryChips
+          step={step}
+          direction={direction}
+          amountMinor={amountMinor}
+          currency={currency}
+          account={account}
+          counterparty={counterparty}
+          onGoToAmount={onGoToAmount}
+          onGoToFrom={onGoToFrom}
+        />
 
-      <Text style={[sharedStyles.stepHeading, { color: colors.text }]}>
-        {stepTitle}
-      </Text>
+        <Text style={[sharedStyles.stepHeading, { color: colors.text }]}>
+          {stepTitle}
+        </Text>
 
-      <View style={styles.partyStepBody}>
         <View
           style={[
             styles.partySearchBox,
@@ -141,6 +164,14 @@ export const PartyStep = memo(function PartyStep({
             placeholderTextColor={colors.textTertiary}
             autoCapitalize="words"
             returnKeyType="done"
+            onFocus={() => {
+              if (fallback !== null && fallbackHeightRef.current > 0) {
+                scrollRef.current?.scrollTo({
+                  y: fallbackHeightRef.current,
+                  animated: !reduceMotion,
+                });
+              }
+            }}
             onSubmitEditing={
               trimmedPartyQuery
                 ? () => {
@@ -168,13 +199,7 @@ export const PartyStep = memo(function PartyStep({
           ) : null}
         </View>
 
-        <ScrollView
-          style={styles.partyListScrollView}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          contentContainerStyle={styles.partyListScroll}
-        >
+        <View style={styles.partyResultsWrap}>
           {isCustomCounterparty ? (
             <View style={styles.partySection}>
               <SectionLabel tight>Selected</SectionLabel>
@@ -323,7 +348,7 @@ export const PartyStep = memo(function PartyStep({
               above to add one.
             </Text>
           ) : null}
-        </ScrollView>
+        </View>
 
         {!trimmedPartyQuery && frequentRecipients.length > 0 ? (
           <View
@@ -334,7 +359,6 @@ export const PartyStep = memo(function PartyStep({
                 backgroundColor: colors.surface,
                 borderColor: colors.borderStrong,
                 borderRadius: radii.card,
-                marginBottom: 16,
               },
             ]}
           >
@@ -400,7 +424,7 @@ export const PartyStep = memo(function PartyStep({
             </View>
           </View>
         ) : null}
-      </View>
+      </ScrollView>
 
       <View style={sharedStyles.stepFooter}>
         {validationError ? (
@@ -421,10 +445,6 @@ export const PartyStep = memo(function PartyStep({
 });
 
 const styles = StyleSheet.create({
-  partyStepBody: {
-    flex: 1,
-    minHeight: 0,
-  },
   partySearchBox: {
     flexDirection: "row",
     alignItems: "center",
@@ -446,14 +466,18 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   partyListScroll: {
-    paddingBottom: 16,
+    flexGrow: 1,
+    paddingBottom: 12,
+  },
+  partyResultsWrap: {
     gap: 14,
+    paddingBottom: 14,
   },
   partySection: {
     gap: 8,
   },
   frequentBottomSection: {
-    marginTop: 8,
+    marginTop: "auto",
   },
   createPartyRow: {
     flexDirection: "row",

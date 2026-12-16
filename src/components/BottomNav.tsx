@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentProps,
@@ -17,9 +18,14 @@ import {
   View,
   type LayoutChangeEvent,
 } from "react-native";
-import { router, type Tabs } from "expo-router";
+import { router, useIsFocused, type Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import {
+  TAB_TRANSITION_DURATION_MS,
+  TAB_TRANSITION_EASING,
+  TAB_TRANSITION_FALLBACK_MS,
+} from "@/components/tabTransition";
 import {
   AccountsIcon,
   DashboardIcon,
@@ -32,6 +38,13 @@ import {
 } from "@/components/ui/Icons";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { FONT_FAMILY, useTheme } from "@/theme";
+import {
+  completeTabTransition,
+  createTabSwitchState,
+  requestTabSwitch,
+  syncNavigatorRoute,
+  type TabSwitchState,
+} from "@/utils/tabSwitchQueue";
 
 type BottomNavProps = Parameters<
   NonNullable<ComponentProps<typeof Tabs>["tabBar"]>
@@ -143,11 +156,10 @@ const NavTabItem = memo(function NavTabItem({
       return;
     }
 
-    const anim = Animated.spring(activeProgress, {
+    const anim = Animated.timing(activeProgress, {
       toValue: active ? 1 : 0,
-      damping: 18,
-      stiffness: 260,
-      mass: 0.7,
+      duration: TAB_TRANSITION_DURATION_MS,
+      easing: TAB_TRANSITION_EASING,
       useNativeDriver: true,
     });
     anim.start();
@@ -181,14 +193,19 @@ const NavTabItem = memo(function NavTabItem({
   );
 
   const iconColor = active ? colors.text : colors.textTertiary;
-  const activeScale = activeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.08],
-  });
-  const activeLift = activeProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -1],
-  });
+  const { combinedScale, activeLift } = useMemo(() => {
+    const activeScale = activeProgress.interpolate({
+      inputRange: [0, 1],
+      outputRange: [1, 1.08],
+    });
+    return {
+      combinedScale: Animated.multiply(activeScale, pressScale),
+      activeLift: activeProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, -1],
+      }),
+    };
+  }, [activeProgress, pressScale]);
 
   return (
     <Pressable
@@ -202,10 +219,7 @@ const NavTabItem = memo(function NavTabItem({
     >
       <Animated.View
         style={{
-          transform: [
-            { scale: Animated.multiply(activeScale, pressScale) },
-            { translateY: activeLift },
-          ],
+          transform: [{ scale: combinedScale }, { translateY: activeLift }],
         }}
       >
         {renderTabIcon(routeName, iconColor)}
@@ -214,10 +228,16 @@ const NavTabItem = memo(function NavTabItem({
   );
 });
 
-export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
+export function BottomNav({
+  state,
+  descriptors,
+  emitter,
+  navigateToTab,
+}: BottomNavProps) {
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const { colors, isDark, radii, spacing } = useTheme();
+  const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
   const [trackWidth, setTrackWidth] = useState(0);
@@ -229,6 +249,8 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
   const [menuMounted, setMenuMounted] = useState(false);
   const menuOpenRef = useRef(false);
   menuOpenRef.current = menuOpen;
+  const menuMountedRef = useRef(menuMounted);
+  menuMountedRef.current = menuMounted;
 
   const menuProgress = useRef(new Animated.Value(0)).current;
   const itemProgresses = useRef([
@@ -239,10 +261,37 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
 
   const addPressScale = useRef(new Animated.Value(1)).current;
 
-  const activeRouteName = state.routes[state.index]?.name;
-  const activeSlotIndex = isTabRouteName(activeRouteName)
-    ? TAB_SLOT_INDEX[activeRouteName]
-    : -1;
+  const activeRoute = state.routes[state.index];
+  const activeRouteKey = activeRoute?.key;
+  const activeRouteName = activeRoute?.name;
+  const normalizedActiveRoute: TabRouteName | null = isTabRouteName(
+    activeRouteName
+  )
+    ? activeRouteName
+    : null;
+
+  const queueRef = useRef<TabSwitchState<TabRouteName>>(
+    createTabSwitchState(normalizedActiveRoute)
+  );
+  const [visualRouteName, setVisualRouteName] = useState<TabRouteName | null>(
+    normalizedActiveRoute
+  );
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const navRef = useRef({
+    routes: state.routes,
+    emitter,
+    navigateToTab,
+    reduceMotion,
+  });
+  navRef.current = {
+    routes: state.routes,
+    emitter,
+    navigateToTab,
+    reduceMotion,
+  };
+
+  const activeSlotIndex =
+    visualRouteName !== null ? TAB_SLOT_INDEX[visualRouteName] : -1;
 
   const slotWidth = trackWidth > 0 ? trackWidth / TOTAL_SLOTS : 0;
   const indicatorWidth = slotWidth > 0 ? Math.max(slotWidth - 6, 44) : 0;
@@ -267,11 +316,10 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
       return;
     }
 
-    const anim = Animated.spring(indicatorX, {
+    const anim = Animated.timing(indicatorX, {
       toValue: targetX,
-      damping: 20,
-      stiffness: 250,
-      mass: 0.85,
+      duration: TAB_TRANSITION_DURATION_MS,
+      easing: TAB_TRANSITION_EASING,
       useNativeDriver: true,
     });
     anim.start();
@@ -343,7 +391,7 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
       return;
     }
 
-    if (!menuMounted) {
+    if (!menuMountedRef.current) {
       return;
     }
 
@@ -371,10 +419,10 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
     return () => {
       anim.stop();
     };
-  }, [itemProgresses, menuMounted, menuOpen, menuProgress, reduceMotion]);
+  }, [itemProgresses, menuOpen, menuProgress, reduceMotion]);
 
   useEffect(() => {
-    if (!menuOpen) {
+    if (!menuOpen || !isFocused) {
       return;
     }
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
@@ -382,14 +430,91 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
       return true;
     });
     return () => sub.remove();
-  }, [menuOpen]);
+  }, [isFocused, menuOpen]);
+
+  const clearFallbackTimer = useCallback(() => {
+    if (fallbackTimerRef.current !== null) {
+      clearTimeout(fallbackTimerRef.current);
+      fallbackTimerRef.current = null;
+    }
+  }, []);
+
+  const dispatchRouteByName = useCallback((routeName: TabRouteName) => {
+    const target = navRef.current.routes.find((r) => r.name === routeName);
+    if (target) {
+      navRef.current.navigateToTab(target.key);
+    }
+  }, []);
+
+  const finishInFlightRef = useRef<() => void>(() => {});
+
+  const scheduleFallbackTimer = useCallback(() => {
+    clearFallbackTimer();
+    fallbackTimerRef.current = setTimeout(() => {
+      fallbackTimerRef.current = null;
+      finishInFlightRef.current();
+    }, TAB_TRANSITION_FALLBACK_MS);
+  }, [clearFallbackTimer]);
+
+  const finishInFlightTransition = useCallback(() => {
+    clearFallbackTimer();
+    const next = completeTabTransition(queueRef.current);
+    queueRef.current = next.state;
+    setVisualRouteName(next.state.visualRoute);
+    if (next.navigateNow !== null) {
+      scheduleFallbackTimer();
+      dispatchRouteByName(next.navigateNow);
+    }
+  }, [clearFallbackTimer, dispatchRouteByName, scheduleFallbackTimer]);
+
+  finishInFlightRef.current = finishInFlightTransition;
+
+  useEffect(() => {
+    if (!activeRouteKey) {
+      return;
+    }
+    const unsubscribe = descriptors[activeRouteKey]?.navigation?.addListener?.(
+      "transitionEnd",
+      () => {
+        if (queueRef.current.inFlightTarget === normalizedActiveRoute) {
+          finishInFlightTransition();
+        }
+      }
+    );
+    return () => {
+      unsubscribe?.();
+    };
+  }, [
+    activeRouteKey,
+    descriptors,
+    finishInFlightTransition,
+    normalizedActiveRoute,
+  ]);
+
+  useEffect(() => {
+    const next = syncNavigatorRoute(queueRef.current, normalizedActiveRoute);
+    if (next !== queueRef.current) {
+      queueRef.current = next;
+      if (next.inFlightTarget === null) {
+        clearFallbackTimer();
+      }
+      setVisualRouteName(next.visualRoute);
+    }
+  }, [clearFallbackTimer, normalizedActiveRoute]);
 
   useEffect(() => {
     setMenuOpen(false);
   }, [activeRouteName]);
 
   useEffect(() => {
+    if (!isFocused) {
+      setMenuOpen(false);
+    }
+  }, [isFocused]);
+
+  useEffect(() => {
     return () => {
+      clearFallbackTimer();
       indicatorX.stopAnimation();
       addPressScale.stopAnimation();
       menuProgress.stopAnimation();
@@ -397,7 +522,13 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
         v.stopAnimation();
       }
     };
-  }, [addPressScale, indicatorX, itemProgresses, menuProgress]);
+  }, [
+    addPressScale,
+    clearFallbackTimer,
+    indicatorX,
+    itemProgresses,
+    menuProgress,
+  ]);
 
   const handleTrackLayout = useCallback((e: LayoutChangeEvent) => {
     const nextWidth = e.nativeEvent.layout.width;
@@ -428,25 +559,52 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
       if (menuOpenRef.current) {
         return;
       }
-      const targetRoute = state.routes.find((r) => r.name === routeName);
+      const {
+        routes,
+        emitter: currentEmitter,
+        navigateToTab: navigate,
+        reduceMotion: isReduced,
+      } = navRef.current;
+      const targetRoute = routes.find((r) => r.name === routeName);
       if (!targetRoute) {
         return;
       }
 
-      const event = emitter.emit({
+      const event = currentEmitter.emit({
         type: "tabPress",
         target: targetRoute.key,
         canPreventDefault: true,
       });
 
-      if (activeRouteName !== routeName && !event.defaultPrevented) {
-        navigateToTab(targetRoute.key);
+      if (event.defaultPrevented) {
+        return;
+      }
+
+      const { state: nextState, navigateNow } = requestTabSwitch(
+        queueRef.current,
+        routeName,
+        { reduceMotion: isReduced }
+      );
+      queueRef.current = nextState;
+      setVisualRouteName(nextState.visualRoute);
+
+      if (navigateNow !== null) {
+        if (nextState.inFlightTarget !== null) {
+          scheduleFallbackTimer();
+        } else {
+          clearFallbackTimer();
+        }
+        navigate(targetRoute.key);
       }
     },
-    [state.routes, emitter, activeRouteName, navigateToTab]
+    [clearFallbackTimer, scheduleFallbackTimer]
   );
 
   const handleSelectAction = useCallback((key: QuickActionKey) => {
+    if (!menuOpenRef.current) {
+      return;
+    }
+    menuOpenRef.current = false;
     setMenuOpen(false);
     if (key === "income") {
       router.push({
@@ -471,22 +629,53 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
     (windowWidth - rowWidth) / 2 + FLOATING_NAV_HEIGHT / 2;
   const fabCenterBottom = bottomBarPadding + FLOATING_NAV_HEIGHT / 2;
 
-  const pillOpacity = menuProgress.interpolate({
-    inputRange: [0, 0.7, 1],
-    outputRange: [1, 0, 0],
-  });
-  const pillTranslateY = menuProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, 26],
-  });
-  const pillScale = menuProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 0.95],
-  });
-  const fabRotate = menuProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: ["0deg", "45deg"],
-  });
+  const { pillOpacity, pillTranslateY, pillScale, fabRotate } = useMemo(
+    () => ({
+      pillOpacity: menuProgress.interpolate({
+        inputRange: [0, 0.7, 1],
+        outputRange: [1, 0, 0],
+      }),
+      pillTranslateY: menuProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [0, 26],
+      }),
+      pillScale: menuProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: [1, 0.95],
+      }),
+      fabRotate: menuProgress.interpolate({
+        inputRange: [0, 1],
+        outputRange: ["0deg", "45deg"],
+      }),
+    }),
+    [menuProgress]
+  );
+
+  const radialAnimStyles = useMemo(
+    () =>
+      RADIAL_ACTIONS.map((action, idx) => {
+        const p = itemProgresses[idx];
+        return {
+          translateX: p.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0, action.dx],
+          }),
+          translateY: p.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0, action.dy],
+          }),
+          scale: p.interpolate({
+            inputRange: [0, 1],
+            outputRange: [0.45, 1],
+          }),
+          opacity: p.interpolate({
+            inputRange: [0, 0.35, 1],
+            outputRange: [0, 1, 1],
+          }),
+        };
+      }),
+    [itemProgresses]
+  );
 
   const renderQuickActionIcon = (key: QuickActionKey) => {
     switch (key) {
@@ -499,9 +688,11 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
     }
   };
 
+  const showMenuOverlay = menuOpen || menuMounted;
+
   return (
     <View pointerEvents="box-none" style={styles.fullOverlay}>
-      {menuMounted ? (
+      {showMenuOverlay ? (
         <Animated.View
           pointerEvents={menuOpen ? "auto" : "none"}
           style={[
@@ -521,25 +712,10 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
         </Animated.View>
       ) : null}
 
-      {menuMounted
+      {showMenuOverlay
         ? RADIAL_ACTIONS.map((action, idx) => {
-            const p = itemProgresses[idx];
-            const translateX = p.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, action.dx],
-            });
-            const translateY = p.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0, action.dy],
-            });
-            const scale = p.interpolate({
-              inputRange: [0, 1],
-              outputRange: [0.45, 1],
-            });
-            const opacity = p.interpolate({
-              inputRange: [0, 0.35, 1],
-              outputRange: [0, 1, 1],
-            });
+            const { translateX, translateY, scale, opacity } =
+              radialAnimStyles[idx];
 
             return (
               <Animated.View
@@ -660,28 +836,28 @@ export function BottomNav({ state, emitter, navigateToTab }: BottomNavProps) {
                 <NavTabItem
                   routeName="index"
                   label="Dashboard"
-                  active={activeRouteName === "index"}
+                  active={visualRouteName === "index"}
                   reduceMotion={reduceMotion}
                   onPress={handleTabPress}
                 />
                 <NavTabItem
                   routeName="accounts"
                   label="Accounts"
-                  active={activeRouteName === "accounts"}
+                  active={visualRouteName === "accounts"}
                   reduceMotion={reduceMotion}
                   onPress={handleTabPress}
                 />
                 <NavTabItem
                   routeName="summary"
                   label="Summary"
-                  active={activeRouteName === "summary"}
+                  active={visualRouteName === "summary"}
                   reduceMotion={reduceMotion}
                   onPress={handleTabPress}
                 />
                 <NavTabItem
                   routeName="settings"
                   label="Settings"
-                  active={activeRouteName === "settings"}
+                  active={visualRouteName === "settings"}
                   reduceMotion={reduceMotion}
                   onPress={handleTabPress}
                 />
@@ -757,18 +933,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   pillShadowLight: {
-    shadowColor: "#111113",
-    shadowOpacity: 0.1,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 8,
+    boxShadow: "0px 6px 16px rgba(17, 17, 19, 0.10)",
   },
   pillShadowDark: {
-    shadowColor: "#000000",
-    shadowOpacity: 0.42,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 10,
+    boxShadow: "0px 8px 18px rgba(0, 0, 0, 0.42)",
   },
   track: {
     flex: 1,

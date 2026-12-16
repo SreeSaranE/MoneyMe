@@ -9,32 +9,25 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getFloatingNavBottomPadding } from "@/components/BottomNav";
+import { useTabsHeaderHeight } from "@/components/TabsTopBar";
 
 import { SevenDayChart } from "@/components/SevenDayChart";
 import { TransactionRow } from "@/components/TransactionRow";
 import {
   ChevronIcon,
-  EyeIcon,
-  EyeOffIcon,
   MetricChip,
   PillButton,
   SectionLabel,
-  StatusPill,
   SurfaceCard,
-  TopBar,
 } from "@/components/ui";
 import type { TransactionWithDetails } from "@/data/db/types";
 import {
   computeLast7DaysSpend,
   computeMonthlySummary,
 } from "@/features/analytics/summaryService";
-import { formatHomeGreeting } from "@/features/onboarding/userName";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
 import {
@@ -44,17 +37,13 @@ import {
 } from "@/utils/formatters";
 
 export default function DashboardScreen() {
-  const { colors, radii, spacing, typography } = useTheme();
+  const { colors, spacing, typography } = useTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useTabsHeaderHeight();
   const initialized = useTransactionStore((s) => s.initialized);
   const initError = useTransactionStore((s) => s.initError);
   const transactions = useTransactionStore((s) => s.transactions);
-  const pendingRecipientCount = useTransactionStore(
-    (s) => s.pendingRecipientCount
-  );
-  const userName = useTransactionStore((s) => s.userName);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
-  const toggleHideAmounts = useTransactionStore((s) => s.toggleHideAmounts);
   const bootstrap = useTransactionStore((s) => s.bootstrap);
   const refresh = useTransactionStore((s) => s.refresh);
 
@@ -97,8 +86,6 @@ export default function DashboardScreen() {
     [transactions]
   );
 
-  const greeting = useMemo(() => formatHomeGreeting(userName), [userName]);
-
   const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
     router.push({
       pathname:
@@ -108,50 +95,12 @@ export default function DashboardScreen() {
   }, []);
 
   return (
-    <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.bg }]}
-      edges={["top"]}
+    <View
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.bg, paddingTop: headerHeight },
+      ]}
     >
-      <TopBar
-        variant={greeting ? "title" : "brand"}
-        title={greeting ?? undefined}
-        right={
-          <>
-            {pendingRecipientCount > 0 ? (
-              <StatusPill
-                label={`${pendingRecipientCount} needs category`}
-                tone="warning"
-                onPress={() =>
-                  router.push({
-                    pathname: "/categories",
-                    params: { tab: "rules" },
-                  })
-                }
-              />
-            ) : null}
-            <Pressable
-              onPress={toggleHideAmounts}
-              accessibilityRole="button"
-              accessibilityLabel={hideAmounts ? "Show amounts" : "Hide amounts"}
-              accessibilityState={{ selected: hideAmounts }}
-              style={({ pressed }) => [
-                styles.iconBtn,
-                {
-                  borderRadius: radii.sm,
-                  backgroundColor: pressed ? colors.surface : "transparent",
-                },
-              ]}
-            >
-              {hideAmounts ? (
-                <EyeOffIcon size={20} color={colors.textSecondary} />
-              ) : (
-                <EyeIcon size={20} color={colors.text} />
-              )}
-            </Pressable>
-          </>
-        }
-      />
-
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -335,6 +284,7 @@ export default function DashboardScreen() {
                     key={tx.id}
                     transaction={tx}
                     onPress={handleOpenEdit}
+                    hideAmounts={hideAmounts}
                     debitRed
                     showTopDivider={idx > 0}
                     isFirst={idx === 0}
@@ -346,20 +296,13 @@ export default function DashboardScreen() {
           </>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-  },
-  iconBtn: {
-    width: 44,
-    height: 44,
-    marginRight: -6,
-    alignItems: "center",
-    justifyContent: "center",
   },
   content: {
     paddingTop: 4,

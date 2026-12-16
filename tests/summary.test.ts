@@ -685,6 +685,7 @@ describe("account summaries and filtering", () => {
       assert.equal(accountsSnapshot.totalDebitMinor, 10000);
       assert.equal(accountsSnapshot.totalCreditMinor, 50000);
       assert.equal(accountsSnapshot.totalTransferMinor, 25000);
+      assert.equal(accountsSnapshot.netMinor, 40000);
       assert.equal(accountsSnapshot.transferCount, 1);
       assert.equal(accountsSnapshot.transactionCount, 3);
 
@@ -693,6 +694,7 @@ describe("account summaries and filtering", () => {
       assert.equal(hdfc.totalCreditMinor, 50000);
       assert.equal(hdfc.transferOutMinor, 25000);
       assert.equal(hdfc.transferInMinor, 0);
+      assert.equal(hdfc.netMinor, 25000);
       assert.equal(hdfc.transferCount, 1);
       assert.equal(hdfc.transactionCount, 2);
 
@@ -701,6 +703,7 @@ describe("account summaries and filtering", () => {
       assert.equal(gpay.totalDebitMinor, 10000);
       assert.equal(gpay.transferInMinor, 25000);
       assert.equal(gpay.transferOutMinor, 0);
+      assert.equal(gpay.netMinor, 15000);
       assert.equal(gpay.transferCount, 1);
       assert.equal(gpay.transactionCount, 2);
 

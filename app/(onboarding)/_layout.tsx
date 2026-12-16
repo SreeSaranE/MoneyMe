@@ -9,6 +9,10 @@ import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
 
+export const unstable_settings = {
+  anchor: "welcome",
+};
+
 export default function OnboardingLayout() {
   const { colors } = useTheme();
   const reduceMotion = useReduceMotion();

@@ -1,4 +1,10 @@
-import { useMemo, useRef, useState, type ComponentRef } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { PillButton, PlusIcon, SectionLabel } from "@/components/ui";
@@ -46,17 +52,21 @@ export function AccountSelectorGrid({
   const isSelected = (label: string) =>
     selectedAccounts.some((item) => item.toLowerCase() === label.toLowerCase());
 
+  useEffect(() => {
+    if (!addingCustom) {
+      return;
+    }
+    const timer = setTimeout(() => inputRef.current?.focus(), 60);
+    return () => clearTimeout(timer);
+  }, [addingCustom]);
+
   const handleOpenCustom = () => {
-    setAddingCustom((prev) => {
-      const next = !prev;
-      if (next) {
-        setTimeout(() => inputRef.current?.focus(), 60);
-      } else {
-        setCustomInput("");
-        setCustomError(null);
-      }
-      return next;
-    });
+    const next = !addingCustom;
+    setAddingCustom(next);
+    if (!next) {
+      setCustomInput("");
+      setCustomError(null);
+    }
   };
 
   const handleSubmitCustom = () => {

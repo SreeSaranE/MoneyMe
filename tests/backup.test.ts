@@ -767,7 +767,7 @@ describe("offline JSON backup and restore", () => {
       assert.ok(mergeDup.transactionsImported >= 1);
       assert.equal(mergeSecond.transactionsSkipped, transferBackup.data.transactions.length);
 
-      // Invalid transfer backup missing/matching toAccount must be rejected.
+      // Invalid transfer backup missing/matching toAccount or missing/blank account must be rejected.
       assert.throws(
         () =>
           parseAndValidateBackup(
@@ -792,6 +792,123 @@ describe("offline JSON backup and restore", () => {
           ),
         /must be different/
       );
+
+      for (const badTransfer of [
+        {
+          amountMinor: 5000,
+          direction: "transfer",
+          account: "",
+          toAccount: "HDFC Bank",
+          occurredAt: 1796420000000,
+          fingerprint: "v1:1796420000|5000|transfer|->hdfc bank",
+        },
+        {
+          amountMinor: 5000,
+          direction: "transfer",
+          account: "   ",
+          toAccount: "GPay",
+          occurredAt: 1796420001000,
+          fingerprint: "v1:1796420001|5000|transfer|->gpay",
+        },
+        {
+          amountMinor: 5000,
+          direction: "transfer",
+          toAccount: "HDFC Bank",
+          occurredAt: 1796420002000,
+          fingerprint: "v1:1796420002|5000|transfer|->hdfc bank",
+        },
+      ]) {
+        assert.throws(
+          () =>
+            parseAndValidateBackup(
+              JSON.stringify({
+                app: "MoneyMe",
+                schemaVersion: 1,
+                data: {
+                  categories: [],
+                  recipients: [],
+                  transactions: [badTransfer],
+                },
+              })
+            ),
+          /Invalid transfer account/
+        );
+      }
+    } finally {
+      source.close();
+      replaceTarget.close();
+      mergeTarget.close();
+    }
+  });
+
+  it("round-trips transactions with leading-direction merchant names without truncation or duplication", () => {
+    const source = createTestDatabase();
+    const replaceTarget = createTestDatabase();
+    const mergeTarget = createTestDatabase();
+
+    try {
+      const first = recordTransaction(source.db, {
+        amountMinor: 1500,
+        direction: "debit",
+        recipientDisplayName: "From Scratch Bakery",
+        occurredAt: 1796369482000,
+      });
+      const second = recordTransaction(source.db, {
+        amountMinor: 2500,
+        direction: "debit",
+        recipientDisplayName: "To Go Coffee",
+        occurredAt: 1796369582000,
+      });
+      assert.equal(first.status, "created");
+      assert.equal(second.status, "created");
+      if (first.status !== "created" || second.status !== "created") return;
+
+      const json = serializeBackup(source.db);
+      const parsed = parseAndValidateBackup(json);
+
+      assert.equal(parsed.data.recipients.length, 2);
+      assert.deepEqual(
+        parsed.data.recipients.map((r) => [r.displayName, r.normalizedName]),
+        [
+          ["To Go Coffee", "to go coffee"],
+          ["From Scratch Bakery", "from scratch bakery"],
+        ]
+      );
+      assert.equal(parsed.data.transactions.length, 2);
+      assert.equal(
+        parsed.data.transactions[0].recipientDisplayName,
+        "To Go Coffee"
+      );
+      assert.equal(
+        parsed.data.transactions[1].recipientDisplayName,
+        "From Scratch Bakery"
+      );
+      assert.equal(
+        parsed.data.transactions[1].fingerprint,
+        first.transaction.fingerprint
+      );
+
+      restoreBackupSnapshot(replaceTarget.db, parsed, { mode: "replace" });
+      const replacedTxs = listTransactions(replaceTarget.db);
+      assert.equal(replacedTxs.length, 2);
+      assert.equal(replacedTxs[0].recipientDisplayName, "To Go Coffee");
+      assert.equal(replacedTxs[1].recipientDisplayName, "From Scratch Bakery");
+      assert.equal(
+        replacedTxs[1].recipientNormalizedName,
+        "from scratch bakery"
+      );
+      assert.equal(replacedTxs[1].fingerprint, first.transaction.fingerprint);
+
+      const firstMerge = restoreBackupSnapshot(mergeTarget.db, parsed, {
+        mode: "merge",
+      });
+      assert.equal(firstMerge.transactionsImported, 2);
+
+      const secondMerge = restoreBackupSnapshot(mergeTarget.db, parsed, {
+        mode: "merge",
+      });
+      assert.equal(secondMerge.transactionsImported, 0);
+      assert.equal(secondMerge.transactionsSkipped, 2);
     } finally {
       source.close();
       replaceTarget.close();

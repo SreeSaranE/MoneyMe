@@ -143,6 +143,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+    maxWidth: "100%",
   },
   fullWidth: {
     width: "100%",
@@ -170,5 +171,6 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: FONT_FAMILY.semiBold,
+    flexShrink: 1,
   },
 });

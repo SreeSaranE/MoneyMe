@@ -7,12 +7,10 @@ import {
   Text,
   View,
 } from "react-native";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getFloatingNavBottomPadding } from "@/components/BottomNav";
+import { useTabsHeaderHeight } from "@/components/TabsTopBar";
 
 import {
   CategoryBadge,
@@ -20,7 +18,6 @@ import {
   SectionLabel,
   SegmentedControl,
   SurfaceCard,
-  TopBar,
   type SegmentOption,
 } from "@/components/ui";
 import {
@@ -44,6 +41,7 @@ const BREAKDOWN_OPTIONS: readonly SegmentOption<CashflowDirection>[] = [
 export default function SummaryScreen() {
   const { colors, isDark, radii, spacing, typography } = useTheme();
   const insets = useSafeAreaInsets();
+  const headerHeight = useTabsHeaderHeight();
   const transactions = useTransactionStore((s) => s.transactions);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const refresh = useTransactionStore((s) => s.refresh);
@@ -102,20 +100,12 @@ export default function SummaryScreen() {
     : summary.categoryBreakdown;
 
   return (
-    <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.bg }]}
-      edges={["top"]}
+    <View
+      style={[
+        styles.safeArea,
+        { backgroundColor: colors.bg, paddingTop: headerHeight },
+      ]}
     >
-      <TopBar
-        variant="title"
-        title="Summary"
-        right={
-          <Text style={[styles.currencyLabel, { color: colors.textTertiary }]}>
-            INR
-          </Text>
-        }
-      />
-
       <ScrollView
         contentContainerStyle={[
           styles.content,
@@ -384,18 +374,13 @@ export default function SummaryScreen() {
           </SurfaceCard>
         )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-  },
-  currencyLabel: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12.5,
-    lineHeight: 17,
   },
   content: {
     paddingTop: 4,
@@ -419,11 +404,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   tileShadow: {
-    shadowColor: "#000000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    elevation: 1,
+    boxShadow: "0px 1px 3px rgba(0, 0, 0, 0.04)",
   },
   bentoCaption: {
     marginTop: 2,

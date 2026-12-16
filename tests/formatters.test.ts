@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   MASKED_AMOUNT_TEXT,
   formatCompactInr,
+  formatIndianInteger,
   formatMaskedCurrency,
   formatMaskedHeroAmount,
   formatMinorCurrency,
@@ -23,9 +24,13 @@ describe("formatters", () => {
     assert.equal(formatMinorCurrency(12345675), "₹1,23,456.75");
   });
 
-  it("formats signed debit and credit amounts", () => {
+  it("formats signed debit and credit amounts without double signs (L9)", () => {
     assert.equal(formatSignedAmount(1000, "debit"), "-₹10.00");
     assert.equal(formatSignedAmount(125050, "credit"), "+₹1,250.50");
+    assert.equal(formatSignedAmount(-1000, "debit"), "-₹10.00");
+    assert.equal(formatSignedAmount(-1000, "credit"), "+₹10.00");
+    assert.equal(formatIndianInteger("-100"), "-100");
+    assert.equal(formatIndianInteger("-125000"), "-1,25,000");
   });
 
   it("formats minor units cleanly for editable input fields", () => {

@@ -76,28 +76,28 @@ export function isWithinRange(date: Date, range: DateRange): boolean {
 }
 
 export function buildMonthGrid(month: Date, weekStartsOn: 0 | 1): Date[] {
-  const firstOfMonth = new Date(month.getFullYear(), month.getMonth(), 1);
+  const year = month.getFullYear();
+  const monthIndex = month.getMonth();
+  const firstOfMonth = new Date(year, monthIndex, 1);
   const firstWeekday = firstOfMonth.getDay();
   const leading = weekStartsOn === 1 ? (firstWeekday + 6) % 7 : firstWeekday;
-  const gridStart = new Date(firstOfMonth);
-  gridStart.setDate(gridStart.getDate() - leading);
+  const startDay = 1 - leading;
 
-  return Array.from({ length: 42 }, (_, i) => {
-    const d = new Date(gridStart);
-    d.setDate(gridStart.getDate() + i);
-    return d;
-  });
+  return Array.from(
+    { length: 42 },
+    (_, i) => new Date(year, monthIndex, startDay + i)
+  );
 }
 
 export function getWeekDays(anchorDate: Date): Date[] {
-  const startOfWeek = startOfDay(anchorDate);
-  const day = startOfWeek.getDay();
-  const diff = startOfWeek.getDate() - day + (day === 0 ? -6 : 1);
-  startOfWeek.setDate(diff);
+  const year = anchorDate.getFullYear();
+  const monthIndex = anchorDate.getMonth();
+  const anchorDay = anchorDate.getDate();
+  const day = new Date(year, monthIndex, anchorDay).getDay();
+  const startDay = anchorDay - day + (day === 0 ? -6 : 1);
 
-  return Array.from({ length: 7 }, (_, i) => {
-    const d = new Date(startOfWeek);
-    d.setDate(startOfWeek.getDate() + i);
-    return d;
-  });
+  return Array.from(
+    { length: 7 },
+    (_, i) => new Date(year, monthIndex, startDay + i)
+  );
 }

@@ -75,8 +75,9 @@ export function getAccountMeta(label: string): {
   if (normalized.toLowerCase() === "card") {
     return { badge: "C", isGpayTone: false };
   }
+  const firstSymbol = Array.from(normalized)[0] ?? "A";
   return {
-    badge: (normalized[0] || "A").toUpperCase(),
+    badge: firstSymbol.toUpperCase(),
     isGpayTone: false,
   };
 }
@@ -131,9 +132,13 @@ export function toggleAccountSelection(
     return [...selected];
   }
   const lower = normalized.toLowerCase();
-  const exists = selected.some((item) => item.toLowerCase() === lower);
+  const exists = selected.some(
+    (item) => normalizeAccountLabel(item).toLowerCase() === lower
+  );
   if (exists) {
-    return selected.filter((item) => item.toLowerCase() !== lower);
+    return selected.filter(
+      (item) => normalizeAccountLabel(item).toLowerCase() !== lower
+    );
   }
   const preset = PRESET_BY_LOWER.get(lower);
   return [...selected, preset ? preset.label : normalized];
@@ -163,7 +168,11 @@ export function addCustomAccount(
   const preset = PRESET_BY_LOWER.get(lower);
   const canonical = preset ? preset.label : normalized;
 
-  if (selected.some((item) => item.toLowerCase() === lower)) {
+  if (
+    selected.some(
+      (item) => normalizeAccountLabel(item).toLowerCase() === lower
+    )
+  ) {
     return {
       selected: [...selected],
       addedLabel: null,

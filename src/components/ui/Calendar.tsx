@@ -147,22 +147,18 @@ export function Calendar(props: CalendarProps) {
 
   const slideAnim = useRef(new Animated.Value(0)).current;
   const opacityAnim = useRef(new Animated.Value(1)).current;
-  const prevMonthKeyRef = useRef(
-    `${displayedMonth.getFullYear()}-${displayedMonth.getMonth()}`
-  );
+  const monthKey = `${displayedMonth.getFullYear()}-${displayedMonth.getMonth()}`;
+  const prevMonthKeyRef = useRef(monthKey);
   const prevNavViewRef = useRef<NavView>(navView);
+  const directionRef = useRef(direction);
+  directionRef.current = direction;
 
   useEffect(() => {
-    const monthKey = `${displayedMonth.getFullYear()}-${displayedMonth.getMonth()}`;
     const monthChanged = prevMonthKeyRef.current !== monthKey;
     const viewChanged = prevNavViewRef.current !== navView;
 
     prevMonthKeyRef.current = monthKey;
     prevNavViewRef.current = navView;
-
-    if (!monthChanged && !viewChanged) {
-      return;
-    }
 
     if (reduceMotion) {
       opacityAnim.stopAnimation();
@@ -172,9 +168,13 @@ export function Calendar(props: CalendarProps) {
       return;
     }
 
+    if (!monthChanged && !viewChanged) {
+      return;
+    }
+
     opacityAnim.setValue(0);
     if (monthChanged && navView === "days") {
-      slideAnim.setValue(direction * 12);
+      slideAnim.setValue(directionRef.current * 12);
       const anim = Animated.parallel([
         Animated.timing(opacityAnim, {
           toValue: 1,
@@ -206,7 +206,14 @@ export function Calendar(props: CalendarProps) {
         anim.stop();
       };
     }
-  }, [displayedMonth, navView, direction, reduceMotion, opacityAnim, slideAnim]);
+  }, [monthKey, navView, reduceMotion, opacityAnim, slideAnim]);
+
+  useEffect(() => {
+    return () => {
+      opacityAnim.stopAnimation();
+      slideAnim.stopAnimation();
+    };
+  }, [opacityAnim, slideAnim]);
 
   const setMonth = useCallback(
     (next: Date, dir: number) => {

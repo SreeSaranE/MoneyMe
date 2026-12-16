@@ -314,8 +314,9 @@ export function createTransactionStoreState(
     },
 
     handleIncomingShare(shareIntent) {
+      let db: SqliteExecutor | null = null;
       try {
-        const db = deps.getDatabase();
+        db = deps.getDatabase();
         const outcomes = processIncomingShareIntentBatch(db, shareIntent);
 
         const created = outcomes.filter(
@@ -459,6 +460,15 @@ export function createTransactionStoreState(
         return emptyFallback;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
+        let recoveredSnapshot: Partial<ReturnType<typeof readLedgerSnapshot>> =
+          {};
+        if (db) {
+          try {
+            recoveredSnapshot = readLedgerSnapshot(db);
+          } catch {
+            // Preserve previous snapshot if SQLite cannot be read during error recovery.
+          }
+        }
         const fallback: ShareIntakeOutcome = {
           kind: "unmatched",
           rawTitle: "",
@@ -474,6 +484,7 @@ export function createTransactionStoreState(
           },
         ];
         set({
+          ...recoveredSnapshot,
           lastRawSharePayload: shareIntent,
           pendingFallbackQueue: nextQueue,
           pendingFallback: nextQueue[0] ?? null,
@@ -576,8 +587,9 @@ export function createTransactionStoreState(
           return false;
         }
 
+        let learnedForRecipient = false;
         const updated = db.withTransactionSync(() => {
-          let nextTx = updateTransaction(db, id, {
+          const nextTx = updateTransaction(db, id, {
             amountMinor: patch.amountMinor,
             direction: patch.direction,
             occurredAt: patch.occurredAt,
@@ -590,43 +602,18 @@ export function createTransactionStoreState(
             return null;
           }
 
-          if (patch.categoryId !== undefined && patch.categoryId !== null) {
-            const category = getCategoryById(db, patch.categoryId);
-            if (!category) {
-              throw new Error(`Category ${patch.categoryId} not found`);
-            }
-            if (category.direction !== nextTx.direction) {
-              throw new Error(
-                `Category "${category.name}" is for ${category.direction} transactions, not ${nextTx.direction}`
-              );
-            }
-          } else if (
-            patch.categoryId === undefined &&
-            patch.direction !== undefined &&
-            nextTx.categoryId !== null
-          ) {
-            const existingCategory = getCategoryById(db, nextTx.categoryId);
-            if (
-              existingCategory &&
-              existingCategory.direction !== nextTx.direction
-            ) {
-              nextTx =
-                updateTransaction(db, id, { categoryId: null }) ?? nextTx;
-            }
-          }
-
           if (
             patch.rememberForRecipient &&
-            patch.categoryId !== undefined &&
-            patch.categoryId !== null &&
+            nextTx.categoryId !== null &&
             nextTx.recipientId !== null &&
             nextTx.direction !== "transfer"
           ) {
             learnRecipientCategory(db, {
               recipientId: nextTx.recipientId,
-              categoryId: patch.categoryId,
+              categoryId: nextTx.categoryId,
               direction: nextTx.direction,
             });
+            learnedForRecipient = true;
           }
 
           return nextTx;
@@ -645,7 +632,7 @@ export function createTransactionStoreState(
           ...snapshot,
           toast: nextToast(
             "success",
-            patch.rememberForRecipient && patch.categoryId
+            learnedForRecipient
               ? `Updated & learned category for ${updated.recipientDisplayName}.`
               : "Transaction updated."
           ),

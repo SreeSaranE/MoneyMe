@@ -3,7 +3,7 @@
 
 export const ONBOARDING_ROUTES = [
   "/welcome",
-  "/accounts",
+  "/setup-accounts",
   "/name",
   "/finish",
 ] as const;
