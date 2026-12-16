@@ -670,6 +670,112 @@ describe("notification controller concurrency", () => {
     assert.equal(scheduled.length, 1);
     assert.match(scheduled[0], /Shop A/);
   });
+
+  it("delivers latest notification when overlapping calls race across getPermissionsAsync and mid-flight grant (M2)", async () => {
+    // Interleaving A: Call 2 arrives while Call 1 is awaiting requestPermissionsAsync().
+    {
+      let granted = false;
+      let requestCalls = 0;
+      const promptDeferred = createDeferred<{ granted: boolean }>();
+      const scheduled: string[] = [];
+
+      const controller = createNotificationController({
+        isAndroid: true,
+        setNotificationHandler() {},
+        async setNotificationChannelAsync() {},
+        async getPermissionsAsync() {
+          return { granted, canAskAgain: true };
+        },
+        requestPermissionsAsync() {
+          requestCalls += 1;
+          return promptDeferred.promise;
+        },
+        async dismissNotificationAsync() {},
+        async scheduleNotificationAsync(input) {
+          scheduled.push(input.body);
+        },
+      });
+
+      const p1 = controller.notifyUncategorizedRecipients(1, "First Shop");
+      await new Promise((r) => setTimeout(r, 0));
+      const p2 = controller.notifyUncategorizedRecipients(2, "Second Shop");
+      await new Promise((r) => setTimeout(r, 0));
+
+      assert.equal(requestCalls, 1);
+      granted = true;
+      promptDeferred.resolve({ granted: true });
+      await Promise.all([p1, p2]);
+
+      assert.equal(scheduled.length, 1);
+      assert.match(scheduled[0], /^2 recipients need categorization/);
+    }
+
+    // Interleaving B: Call 1 and Call 2 both enter getPermissionsAsync() before
+    // requestPermissionsAsync() starts; Call 1's grant finishes while Call 2's
+    // pre-grant getPermissionsAsync() is still pending.
+    {
+      let granted = false;
+      let getPermCalls = 0;
+      let requestCalls = 0;
+      const call1GetPermDeferred = createDeferred<{
+        granted: boolean;
+        canAskAgain: boolean;
+      }>();
+      const call2GetPermDeferred = createDeferred<{
+        granted: boolean;
+        canAskAgain: boolean;
+      }>();
+      const scheduled: string[] = [];
+
+      const controller = createNotificationController({
+        isAndroid: true,
+        setNotificationHandler() {},
+        async setNotificationChannelAsync() {},
+        getPermissionsAsync() {
+          getPermCalls += 1;
+          if (getPermCalls === 1) {
+            return call1GetPermDeferred.promise;
+          }
+          if (getPermCalls === 2) {
+            return call2GetPermDeferred.promise;
+          }
+          return Promise.resolve({ granted, canAskAgain: true });
+        },
+        async requestPermissionsAsync() {
+          requestCalls += 1;
+          granted = true;
+          return { granted: true };
+        },
+        async dismissNotificationAsync() {},
+        async scheduleNotificationAsync(input) {
+          scheduled.push(input.body);
+        },
+      });
+
+      const p1 = controller.notifyUncategorizedRecipients(1, "First Shop");
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(getPermCalls, 1);
+
+      const p2 = controller.notifyUncategorizedRecipients(2, "Second Shop");
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(getPermCalls, 2);
+
+      // Call 1 finishes permission check and prompt, then exits as stale generation.
+      call1GetPermDeferred.resolve({ granted: false, canAskAgain: true });
+      await p1;
+      assert.equal(requestCalls, 1);
+      assert.equal(scheduled.length, 0);
+
+      // Call 2's pre-grant getPermissionsAsync resolves stale { granted: false }.
+      call2GetPermDeferred.resolve({ granted: false, canAskAgain: true });
+      await p2;
+
+      assert.equal(requestCalls, 1);
+      assert.equal(getPermCalls, 3);
+      assert.equal(scheduled.length, 1);
+      assert.match(scheduled[0], /^2 recipients need categorization/);
+    }
+  });
 });
 
 describe("categoryIcons catalog", () => {

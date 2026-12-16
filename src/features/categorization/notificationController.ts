@@ -43,6 +43,7 @@ export function createNotificationController(
 ) {
   let configurePromise: Promise<void> | null = null;
   let permissionRequestPromise: Promise<boolean> | null = null;
+  let permissionRequestEpoch = 0;
   let hasAskedPermission = false;
   let notificationGeneration = 0;
   let lastClearGeneration = 0;
@@ -75,12 +76,21 @@ export function createNotificationController(
 
   async function ensureNotificationPermission(): Promise<boolean> {
     try {
+      if (permissionRequestPromise) {
+        return permissionRequestPromise;
+      }
+
+      const epochBeforeCheck = permissionRequestEpoch;
       const current = await adapter.getPermissionsAsync();
       if (current.granted) {
         return true;
       }
       if (permissionRequestPromise) {
         return permissionRequestPromise;
+      }
+      if (permissionRequestEpoch !== epochBeforeCheck) {
+        const refreshed = await adapter.getPermissionsAsync();
+        return refreshed.granted;
       }
       if (!current.canAskAgain || hasAskedPermission) {
         return false;
@@ -91,6 +101,7 @@ export function createNotificationController(
       pending = (async () => {
         try {
           const requested = await adapter.requestPermissionsAsync();
+          permissionRequestEpoch += 1;
           return requested.granted;
         } catch {
           hasAskedPermission = false;

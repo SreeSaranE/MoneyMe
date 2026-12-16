@@ -27,7 +27,11 @@ export function requestTabSwitch<T extends string>(
   options: { reduceMotion: boolean }
 ): TabSwitchAction<T> {
   if (options.reduceMotion) {
-    if (target === state.activeRoute) {
+    if (
+      target === state.activeRoute &&
+      state.visualRoute === target &&
+      state.inFlightTarget === null
+    ) {
       return {
         state: {
           activeRoute: state.activeRoute,
@@ -132,7 +136,10 @@ export function syncNavigatorRoute<T extends string>(
   state: TabSwitchState<T>,
   navigatorRoute: T | null
 ): TabSwitchState<T> {
-  if (navigatorRoute === state.inFlightTarget) {
+  if (
+    state.inFlightTarget !== null &&
+    navigatorRoute === state.inFlightTarget
+  ) {
     return {
       ...state,
       activeRoute: navigatorRoute,

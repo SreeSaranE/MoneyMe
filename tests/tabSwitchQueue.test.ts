@@ -209,4 +209,34 @@ describe("tabSwitchQueue", () => {
     assert.equal(idleComplete.navigateNow, null);
     assert.equal(idleComplete.state, state);
   });
+
+  it("handles null navigatorRoute when idle and allows rapid flip-back under reduceMotion (M12)", () => {
+    const idleState = createTabSwitchState<TabName>("index");
+    const syncedNull = syncNavigatorRoute(idleState, null);
+    assert.deepEqual(syncedNull, {
+      activeRoute: null,
+      inFlightTarget: null,
+      pendingRoute: null,
+      visualRoute: null,
+    });
+    assert.equal(syncNavigatorRoute(syncedNull, null), syncedNull);
+
+    // Rapid flip-back with reduceMotion: index -> accounts -> index before navigator sync.
+    const toAccounts = requestTabSwitch(idleState, "accounts", {
+      reduceMotion: true,
+    });
+    assert.equal(toAccounts.navigateNow, "accounts");
+    assert.equal(toAccounts.state.visualRoute, "accounts");
+    assert.equal(toAccounts.state.activeRoute, "index");
+
+    const flipBack = requestTabSwitch(toAccounts.state, "index", {
+      reduceMotion: true,
+    });
+    assert.equal(flipBack.navigateNow, "index");
+    assert.equal(flipBack.state.visualRoute, "index");
+
+    const settled = syncNavigatorRoute(flipBack.state, "index");
+    const noop = requestTabSwitch(settled, "index", { reduceMotion: true });
+    assert.equal(noop.navigateNow, null);
+  });
 });

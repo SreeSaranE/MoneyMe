@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import * as Notifications from "expo-notifications";
 import { router, useSegments } from "expo-router";
@@ -8,7 +8,10 @@ import { configureLocalNotifications } from "@/features/categorization/notificat
 import { createShareIntentDeduplicator } from "@/features/share-intake/shareDeduplicator";
 import {
   createDeferredFallbackRouter,
+  createDeferredNotificationRouter,
   isMainAppReadyForShareRoute,
+  resolveSupportedNotificationRoute,
+  type PendingNotificationRoute,
 } from "@/features/share-intake/shareRouting";
 import { useTransactionStore } from "@/store/useTransactionStore";
 
@@ -37,13 +40,29 @@ export function ShareIntentListener() {
 
   const [deduplicator] = useState(() => createShareIntentDeduplicator());
   const [fallbackRouter] = useState(() => createDeferredFallbackRouter());
-  const handledNotificationRef = useRef<string | null>(null);
+  const [notificationRouter] = useState(() =>
+    createDeferredNotificationRouter()
+  );
 
   const mainAppReady = isMainAppReadyForShareRoute({
     onboardingCompleted,
     initError,
     firstSegment,
   });
+  const mainAppReadyRef = useRef(mainAppReady);
+  mainAppReadyRef.current = mainAppReady;
+
+  const dispatchNotificationRoute = useCallback(
+    (target: PendingNotificationRoute) => {
+      router.navigate({ pathname: target.pathname, params: target.params });
+      try {
+        Notifications.clearLastNotificationResponse();
+      } catch {
+        // Ignore if unsupported on platform.
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     bootstrap();
@@ -58,22 +77,16 @@ export function ShareIntentListener() {
         return;
       }
       const dedupeKey = `${response.notification.request.identifier}:${response.notification.date}`;
-      if (handledNotificationRef.current === dedupeKey) {
-        return;
-      }
-
-      const route = response.notification.request.content.data?.route;
-      if (route === "/categories?tab=rules" || route === "/categorize") {
-        if (useTransactionStore.getState().onboardingCompleted === false) {
-          return;
-        }
-        router.navigate({ pathname: "/categories", params: { tab: "rules" } });
-        handledNotificationRef.current = dedupeKey;
-        try {
-          Notifications.clearLastNotificationResponse();
-        } catch {
-          // Ignore if unsupported on platform.
-        }
+      const route = resolveSupportedNotificationRoute(
+        response.notification.request.content.data?.route,
+        dedupeKey
+      );
+      const immediate = notificationRouter.onNotificationResponse(
+        route,
+        mainAppReadyRef.current
+      );
+      if (immediate) {
+        dispatchNotificationRoute(immediate);
       }
     };
 
@@ -89,7 +102,14 @@ export function ShareIntentListener() {
     return () => {
       sub.remove();
     };
-  }, []);
+  }, [dispatchNotificationRoute, notificationRouter]);
+
+  useEffect(() => {
+    const flushed = notificationRouter.flush(mainAppReady);
+    if (flushed) {
+      dispatchNotificationRoute(flushed);
+    }
+  }, [dispatchNotificationRoute, mainAppReady, notificationRouter]);
 
   useEffect(() => {
     let prevState = AppState.currentState;
