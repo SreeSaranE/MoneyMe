@@ -164,6 +164,17 @@ describe("onboarding accounts catalog", () => {
     assert.equal(getAccountIconKey(""), null);
     assert.equal(getAccountIconKey("   "), null);
   });
+
+  it("handles emoji badges and unnormalized selection entries cleanly (L9)", () => {
+    assert.deepEqual(getAccountMeta("💳 Travel"), {
+      badge: "💳",
+      isGpayTone: false,
+    });
+    assert.deepEqual(toggleAccountSelection(["  GPay  "], "gpay"), []);
+    const dupUnnormalized = addCustomAccount(["  Amazon   Pay "], "amazon pay");
+    assert.equal(dupUnnormalized.addedLabel, null);
+    assert.match(dupUnnormalized.error ?? "", /already selected/i);
+  });
 });
 
 describe("onboarding persistence and store lifecycle", () => {

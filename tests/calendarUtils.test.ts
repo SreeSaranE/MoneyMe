@@ -138,4 +138,35 @@ describe("calendarUtils", () => {
     assert.equal(decGrid[41].getFullYear(), 2027);
     assert.equal(decGrid[41].getMonth(), 0);
   });
+
+  it("constructs each month and week cell independently at start-of-day across month/year boundaries (L8)", () => {
+    const grid = buildMonthGrid(new Date(2026, 0, 1, 18, 45), 0);
+    assert.equal(grid.length, 42);
+    for (let i = 0; i < grid.length; i += 1) {
+      assert.equal(grid[i].getHours(), 0);
+      assert.equal(grid[i].getMinutes(), 0);
+      assert.equal(grid[i].getSeconds(), 0);
+      if (i > 0) {
+        const prev = new Date(
+          grid[i - 1].getFullYear(),
+          grid[i - 1].getMonth(),
+          grid[i - 1].getDate() + 1
+        );
+        assert.equal(isSameDay(grid[i], prev), true);
+      }
+    }
+
+    const crossYearWeek = getWeekDays(new Date(2026, 0, 1, 23, 59));
+    assert.equal(crossYearWeek.length, 7);
+    assert.equal(crossYearWeek[0].getFullYear(), 2025);
+    assert.equal(crossYearWeek[0].getMonth(), 11);
+    assert.equal(crossYearWeek[0].getDate(), 29);
+    assert.equal(crossYearWeek[6].getFullYear(), 2026);
+    assert.equal(crossYearWeek[6].getMonth(), 0);
+    assert.equal(crossYearWeek[6].getDate(), 4);
+    for (const d of crossYearWeek) {
+      assert.equal(d.getHours(), 0);
+      assert.equal(d.getMinutes(), 0);
+    }
+  });
 });

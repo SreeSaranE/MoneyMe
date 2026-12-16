@@ -38,15 +38,39 @@ export function toggleAmPmMs(epochMs: number, nextPm: boolean): number {
   return next.getTime();
 }
 
+function normalizeDegrees(deg: number): number | null {
+  if (!Number.isFinite(deg)) {
+    return null;
+  }
+  return ((deg % 360) + 360) % 360;
+}
+
 export function applyClockSelection(
   epochMs: number,
   mode: ClockMode,
   deg: number
 ): ClockSelectionResult {
   const current = new Date(epochMs);
+  const normalizedDeg = normalizeDegrees(deg);
+  if (normalizedDeg === null || Number.isNaN(current.getTime())) {
+    const curHours24 = Number.isNaN(current.getTime()) ? 0 : current.getHours();
+    const curMinutes = Number.isNaN(current.getTime())
+      ? 0
+      : current.getMinutes();
+    const curHours12 = curHours24 % 12 || 12;
+    return {
+      changed: false,
+      nextMs: epochMs,
+      hours12: curHours12,
+      minutes: curMinutes,
+      activeDialValue:
+        mode === "hour" ? curHours12 : curMinutes % 5 === 0 ? curMinutes : -1,
+      showMinuteSubDot: mode === "minute" && curMinutes % 5 !== 0,
+    };
+  }
 
   if (mode === "hour") {
-    const snappedHour12 = Math.round(deg / 30) % 12 || 12;
+    const snappedHour12 = Math.round(normalizedDeg / 30) % 12 || 12;
     const curPm = current.getHours() >= 12;
     const nextHour24 = (snappedHour12 % 12) + (curPm ? 12 : 0);
 
@@ -75,7 +99,7 @@ export function applyClockSelection(
     };
   }
 
-  const snappedMinute = Math.round(deg / 6) % 60;
+  const snappedMinute = Math.round(normalizedDeg / 6) % 60;
   if (snappedMinute === current.getMinutes()) {
     const curMin = current.getMinutes();
     return {
