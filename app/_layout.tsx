@@ -1,4 +1,4 @@
-import { useMemo, type ComponentProps } from "react";
+import { useEffect, useMemo, type ComponentProps } from "react";
 import {
   Poppins_300Light,
   Poppins_400Regular,
@@ -9,7 +9,7 @@ import {
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { ShareIntentProvider } from "expo-share-intent";
-import { View } from "react-native";
+import { AppState, View } from "react-native";
 
 import { ToastBanner } from "@/components/ToastBanner";
 import { ShareIntentListener } from "@/features/share-intake/ShareIntentListener";
@@ -31,6 +31,23 @@ function RootNavigator() {
 
   const isBootstrapped = onboardingCompleted !== null || initError !== null;
   const showApp = onboardingCompleted !== false || initError !== null;
+
+  useEffect(() => {
+    let prevState = AppState.currentState;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      const enteringBackground =
+        prevState !== "background" && nextState === "background";
+      const resumingFromBackground =
+        prevState === "background" && nextState === "active";
+      if (enteringBackground || resumingFromBackground) {
+        useTransactionStore.getState().applyStartupBalancePrivacy();
+      }
+      prevState = nextState;
+    });
+    return () => {
+      sub.remove();
+    };
+  }, []);
 
   const screenOptions = useMemo<StackScreenOptions>(
     () => ({

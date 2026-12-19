@@ -131,8 +131,12 @@ export default function SettingsScreen() {
   );
   const accountCount = useTransactionStore((s) => s.accounts.length);
   const userName = useTransactionStore((s) => s.userName);
-  const hideAmounts = useTransactionStore((s) => s.hideAmounts);
-  const setHideAmounts = useTransactionStore((s) => s.setHideAmounts);
+  const hideBalanceOnStartup = useTransactionStore(
+    (s) => s.hideBalanceOnStartup
+  );
+  const setHideBalanceOnStartup = useTransactionStore(
+    (s) => s.setHideBalanceOnStartup
+  );
   const reopenOnboarding = useTransactionStore((s) => s.reopenOnboarding);
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
@@ -280,14 +284,14 @@ export default function SettingsScreen() {
             showTopDivider
           />
           <SettingsRow
-            title="Hide Amounts"
-            subtitle="Mask totals on Home, Accounts & Summary"
+            title="Hide Balance on Startup"
+            subtitle="Mask amounts each time you open the app"
             showTopDivider
             right={
               <Switch
-                value={hideAmounts}
-                onValueChange={setHideAmounts}
-                accessibilityLabel="Hide amounts"
+                value={hideBalanceOnStartup}
+                onValueChange={setHideBalanceOnStartup}
+                accessibilityLabel="Hide balance on startup"
                 trackColor={{
                   false: colors.separator,
                   true: colors.accent,

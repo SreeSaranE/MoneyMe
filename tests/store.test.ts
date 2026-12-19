@@ -4,9 +4,10 @@ import type { ShareIntent } from "expo-share-intent";
 
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
-  getHideAmounts,
+  getHideBalanceOnStartup,
   getOnboardingState,
-  saveHideAmounts,
+  getSetting,
+  saveHideBalanceOnStartup,
 } from "@/data/repositories/settingsRepository";
 import { exportBackupSnapshot } from "@/features/backup/backupService";
 import { createTransactionStore } from "@/store/transactionStoreCore";
@@ -801,25 +802,10 @@ describe("useTransactionStore core", () => {
     }
   });
 
-  it("persists hideAmounts in settingsRepository and across store relaunches", () => {
-    const ctx = createTestStore();
-    try {
-      assert.equal(getHideAmounts(ctx.db), false);
-      assert.equal(saveHideAmounts(ctx.db, true), true);
-      assert.equal(getHideAmounts(ctx.db), true);
-      assert.equal(saveHideAmounts(ctx.db, false), false);
-      assert.equal(getHideAmounts(ctx.db), false);
-
-      ctx.store.getState().bootstrap();
-      assert.equal(ctx.store.getState().hideAmounts, false);
-
-      ctx.store.getState().toggleHideAmounts();
-      assert.equal(ctx.store.getState().hideAmounts, true);
-      assert.equal(getHideAmounts(ctx.db), true);
-
-      // Relaunched store sharing the same SQLite database restores hideAmounts=true.
-      const relaunched = createTransactionStore({
-        getDatabase: () => ctx.db,
+  it("persists hideBalanceOnStartup and re-applies masking only on startup/resume", () => {
+    const createRelaunchedStore = (db: ReturnType<typeof createTestDatabase>["db"]) =>
+      createTransactionStore({
+        getDatabase: () => db,
         exportBackupToFile: async () => ({
           fileName: "moneyme-test.json",
           uri: "file:///tmp/moneyme-test.json",
@@ -827,12 +813,83 @@ describe("useTransactionStore core", () => {
         notifyUncategorizedRecipients: async () => undefined,
         clearUncategorizedNotification: async () => undefined,
       });
-      relaunched.getState().bootstrap();
-      assert.equal(relaunched.getState().hideAmounts, true);
 
-      relaunched.getState().setHideAmounts(false);
-      assert.equal(relaunched.getState().hideAmounts, false);
-      assert.equal(getHideAmounts(ctx.db), false);
+    const ctx = createTestStore();
+    try {
+      // Repository round-trip uses the existing "hide_amounts" key.
+      assert.equal(getHideBalanceOnStartup(ctx.db), false);
+      assert.equal(saveHideBalanceOnStartup(ctx.db, true), true);
+      assert.equal(getHideBalanceOnStartup(ctx.db), true);
+      assert.equal(getSetting(ctx.db, "hide_amounts"), "1");
+      assert.equal(saveHideBalanceOnStartup(ctx.db, false), false);
+      assert.equal(getHideBalanceOnStartup(ctx.db), false);
+      assert.equal(getSetting(ctx.db, "hide_amounts"), "0");
+
+      // Disabled: starts visible; in-session eye toggle does not persist.
+      ctx.store.getState().bootstrap();
+      assert.equal(ctx.store.getState().hideBalanceOnStartup, false);
+      assert.equal(ctx.store.getState().hideAmounts, false);
+
+      ctx.store.getState().toggleHideAmounts();
+      assert.equal(ctx.store.getState().hideAmounts, true);
+      assert.equal(ctx.store.getState().hideBalanceOnStartup, false);
+      assert.equal(getHideBalanceOnStartup(ctx.db), false);
+
+      ctx.store.getState().setHideAmounts(false);
+      assert.equal(ctx.store.getState().hideAmounts, false);
+      ctx.store.getState().applyStartupBalancePrivacy();
+      assert.equal(ctx.store.getState().hideAmounts, false);
+
+      const relaunchedDisabled = createRelaunchedStore(ctx.db);
+      relaunchedDisabled.getState().bootstrap();
+      assert.equal(relaunchedDisabled.getState().hideBalanceOnStartup, false);
+      assert.equal(relaunchedDisabled.getState().hideAmounts, false);
+
+      // Enabling the setting persists true without forcibly hiding the current session.
+      ctx.store.getState().setHideBalanceOnStartup(true);
+      assert.equal(ctx.store.getState().hideBalanceOnStartup, true);
+      assert.equal(getHideBalanceOnStartup(ctx.db), true);
+      assert.equal(ctx.store.getState().hideAmounts, false);
+
+      // Relaunching starts hidden.
+      const relaunchedEnabled = createRelaunchedStore(ctx.db);
+      relaunchedEnabled.getState().bootstrap();
+      assert.equal(relaunchedEnabled.getState().hideBalanceOnStartup, true);
+      assert.equal(relaunchedEnabled.getState().hideAmounts, true);
+
+      // Eye icon reveals amounts for the active session without changing the setting.
+      relaunchedEnabled.getState().toggleHideAmounts();
+      assert.equal(relaunchedEnabled.getState().hideAmounts, false);
+      assert.equal(relaunchedEnabled.getState().hideBalanceOnStartup, true);
+      assert.equal(getHideBalanceOnStartup(ctx.db), true);
+
+      // Refresh preserves in-session visibility.
+      relaunchedEnabled.getState().refresh();
+      assert.equal(relaunchedEnabled.getState().hideAmounts, false);
+      assert.equal(relaunchedEnabled.getState().hideBalanceOnStartup, true);
+
+      // Returning from background / re-entering the app hides balances again.
+      relaunchedEnabled.getState().applyStartupBalancePrivacy();
+      assert.equal(relaunchedEnabled.getState().hideAmounts, true);
+
+      // Revealing again and cold-relaunching starts hidden.
+      relaunchedEnabled.getState().toggleHideAmounts();
+      assert.equal(relaunchedEnabled.getState().hideAmounts, false);
+
+      const coldRelaunch = createRelaunchedStore(ctx.db);
+      coldRelaunch.getState().bootstrap();
+      assert.equal(coldRelaunch.getState().hideBalanceOnStartup, true);
+      assert.equal(coldRelaunch.getState().hideAmounts, true);
+
+      // Disabling persists false; next cold relaunch starts visible.
+      coldRelaunch.getState().setHideBalanceOnStartup(false);
+      assert.equal(coldRelaunch.getState().hideBalanceOnStartup, false);
+      assert.equal(getHideBalanceOnStartup(ctx.db), false);
+
+      const relaunchedAfterDisable = createRelaunchedStore(ctx.db);
+      relaunchedAfterDisable.getState().bootstrap();
+      assert.equal(relaunchedAfterDisable.getState().hideBalanceOnStartup, false);
+      assert.equal(relaunchedAfterDisable.getState().hideAmounts, false);
     } finally {
       ctx.close();
     }

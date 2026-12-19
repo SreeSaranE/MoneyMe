@@ -10,9 +10,9 @@ import {
 } from "@/data/db/types";
 import {
   completeOnboarding as persistCompleteOnboarding,
-  getHideAmounts,
+  getHideBalanceOnStartup,
   getOnboardingState,
-  saveHideAmounts,
+  saveHideBalanceOnStartup,
   saveSelectedAccounts,
 } from "@/data/repositories/settingsRepository";
 import {
@@ -132,6 +132,7 @@ export interface TransactionStoreState {
   accounts: string[];
   userName: string;
   hideAmounts: boolean;
+  hideBalanceOnStartup: boolean;
   transactions: TransactionWithDetails[];
   categories: CategoryRecord[];
   uncategorizedCount: number;
@@ -202,6 +203,8 @@ export interface TransactionStoreState {
   reopenOnboarding: () => void;
   setHideAmounts: (hidden: boolean) => void;
   toggleHideAmounts: () => void;
+  setHideBalanceOnStartup: (enabled: boolean) => void;
+  applyStartupBalancePrivacy: () => void;
 }
 
 export interface TransactionStoreDeps {
@@ -252,7 +255,7 @@ function readFullSnapshot(db: SqliteExecutor) {
         ? onboarding.selectedAccounts
         : [...TRANSACTION_ACCOUNTS],
     userName: onboarding.userName,
-    hideAmounts: getHideAmounts(db),
+    hideBalanceOnStartup: getHideBalanceOnStartup(db),
     categories: listCategories(db),
     transactions: listTransactions(db),
     ...readRecipientSlice(db),
@@ -280,6 +283,7 @@ export function createTransactionStoreState(
     accounts: [...TRANSACTION_ACCOUNTS],
     userName: "",
     hideAmounts: false,
+    hideBalanceOnStartup: false,
     transactions: [],
     categories: [],
     uncategorizedCount: 0,
@@ -303,6 +307,7 @@ export function createTransactionStoreState(
           initialized: true,
           initError: null,
           ...snapshot,
+          hideAmounts: snapshot.hideBalanceOnStartup,
         });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
@@ -1113,20 +1118,33 @@ export function createTransactionStoreState(
     },
 
     setHideAmounts(hidden) {
+      set({ hideAmounts: hidden });
+    },
+
+    toggleHideAmounts() {
+      set({ hideAmounts: !get().hideAmounts });
+    },
+
+    setHideBalanceOnStartup(enabled) {
       try {
         const db = deps.getDatabase();
-        const persisted = saveHideAmounts(db, hidden);
-        set({ hideAmounts: persisted });
+        const persisted = saveHideBalanceOnStartup(db, enabled);
+        set({ hideBalanceOnStartup: persisted });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         set({
-          toast: nextToast("error", `Could not update privacy setting: ${message}`),
+          toast: nextToast(
+            "error",
+            `Could not update privacy setting: ${message}`
+          ),
         });
       }
     },
 
-    toggleHideAmounts() {
-      get().setHideAmounts(!get().hideAmounts);
+    applyStartupBalancePrivacy() {
+      if (get().hideBalanceOnStartup && !get().hideAmounts) {
+        set({ hideAmounts: true });
+      }
     },
   });
 }
