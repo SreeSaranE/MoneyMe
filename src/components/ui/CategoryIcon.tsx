@@ -1,8 +1,9 @@
 import { memo } from "react";
 import { StyleSheet, View } from "react-native";
-import Svg, { Circle, Path, Rect } from "react-native-svg";
+import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
 
 import {
+  getCategoryBadgePalette,
   resolveCategoryIconKey,
   type CategoryIconKey,
 } from "@/features/categorization/categoryIcons";
@@ -21,24 +22,6 @@ export interface CategoryBadgeProps {
   color?: string | null;
   size?: number;
   uncategorized?: boolean;
-}
-
-function hexToRgba(hex: string, alpha: number): string | null {
-  const cleaned = hex.trim().replace(/^#/, "");
-  if (!/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(cleaned)) {
-    return null;
-  }
-  const full =
-    cleaned.length === 3
-      ? cleaned
-          .split("")
-          .map((ch) => ch + ch)
-          .join("")
-      : cleaned;
-  const r = Number.parseInt(full.slice(0, 2), 16);
-  const g = Number.parseInt(full.slice(2, 4), 16);
-  const b = Number.parseInt(full.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 function renderCategoryIconPaths(
@@ -595,14 +578,444 @@ function renderCategoryIconPaths(
           />
         </>
       );
+    case "cup-soda":
+      return (
+        <>
+          <Path
+            d="m6 8 1.75 12.28a2 2 0 0 0 2 1.72h4.54a2 2 0 0 0 2-1.72L18 8"
+            {...strokeProps}
+          />
+          <Path d="M5 8h14" {...strokeProps} />
+          <Path d="M7 15a6.47 6.47 0 0 1 5 0 6.47 6.47 0 0 0 5 0" {...strokeProps} />
+          <Path d="m12 8 1-6h2" {...strokeProps} />
+        </>
+      );
+    case "ice-cream":
+      return (
+        <>
+          <Path d="m7 11 4.08 10.35a1 1 0 0 0 1.84 0L17 11" {...strokeProps} />
+          <Path d="M17 7A5 5 0 0 0 7 7" {...strokeProps} />
+          <Path d="M17 7a2 2 0 0 1 0 4H7a2 2 0 0 1 0-4" {...strokeProps} />
+        </>
+      );
+    case "apple":
+      return (
+        <>
+          <Path
+            d="M12 20.94c1.5 0 2.75 1.06 4 1.06 3 0 6-8 6-12.22A4.91 4.91 0 0 0 17 5c-2.22 0-4 1.44-5 2-1-.56-2.78-2-5-2a4.9 4.9 0 0 0-5 4.78C2 14 5 22 8 22c1.25 0 2.5-1.06 4-1.06Z"
+            {...strokeProps}
+          />
+          <Path d="M10 2c1 .5 2 2 2 5" {...strokeProps} />
+        </>
+      );
+    case "soup":
+      return (
+        <>
+          <Path d="M12 21a9 9 0 0 0 9-9H3a9 9 0 0 0 9 9Z" {...strokeProps} />
+          <Path d="M7 21h10" {...strokeProps} />
+          <Path d="M19.5 12 22 6" {...strokeProps} />
+          <Path
+            d="M16.25 3c.27.1.8.53.75 1.36-.06.83-.93 1.2-1 2.02-.05.78.34 1.24.73 1.62"
+            {...strokeProps}
+          />
+          <Path
+            d="M11.25 3c.27.1.8.53.74 1.36-.05.83-.93 1.2-.98 2.02-.06.78.33 1.24.72 1.62"
+            {...strokeProps}
+          />
+          <Path
+            d="M6.25 3c.27.1.8.53.75 1.36-.06.83-.93 1.2-1 2.02-.05.78.34 1.24.74 1.62"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "beer":
+      return (
+        <>
+          <Path d="M17 11h1a3 3 0 0 1 0 6h-1" {...strokeProps} />
+          <Path d="M9 12v6" {...strokeProps} />
+          <Path d="M13 12v6" {...strokeProps} />
+          <Path
+            d="M14 7.5c-1 0-1.44.5-3 .5s-2-.5-3-.5-1.72.5-2.5.5a2.5 2.5 0 0 1 0-5c.78 0 1.57.5 2.5.5S9.44 2 11 2s2 1.5 3 1.5 1.72-.5 2.5-.5a2.5 2.5 0 0 1 0 5c-.78 0-1.5-.5-2.5-.5Z"
+            {...strokeProps}
+          />
+          <Path d="M5 8v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V8" {...strokeProps} />
+        </>
+      );
+    case "milk":
+      return (
+        <>
+          <Path d="M8 2h8" {...strokeProps} />
+          <Path
+            d="M9 2v2.789a4 4 0 0 1-.672 2.219l-.656.984A4 4 0 0 0 7 10.212V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-9.789a4 4 0 0 0-.672-2.219l-.656-.984A4 4 0 0 1 15 4.788V2"
+            {...strokeProps}
+          />
+          <Path
+            d="M7 15a6.472 6.472 0 0 1 5 0 6.47 6.47 0 0 0 5 0"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "headphones":
+      return (
+        <>
+          <Path
+            d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "camera":
+      return (
+        <>
+          <Path
+            d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"
+            {...strokeProps}
+          />
+          <Circle cx="12" cy="13" r="3" {...strokeProps} />
+        </>
+      );
+    case "palette":
+      return (
+        <>
+          <Circle cx="13.5" cy="6.5" r=".8" fill={color} stroke="none" />
+          <Circle cx="17.5" cy="10.5" r=".8" fill={color} stroke="none" />
+          <Circle cx="8.5" cy="7.5" r=".8" fill={color} stroke="none" />
+          <Circle cx="6.5" cy="12.5" r=".8" fill={color} stroke="none" />
+          <Path
+            d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "guitar":
+      return (
+        <>
+          <Path d="m11.9 12.1 4.514-4.514" {...strokeProps} />
+          <Path
+            d="M20.1 2.3a1 1 0 0 0-1.4 0l-1.114 1.114A2 2 0 0 0 17 4.828v1.344a2 2 0 0 1-.586 1.414A2 2 0 0 1 17.828 7h1.344a2 2 0 0 0 1.414-.586L21.7 5.3a1 1 0 0 0 0-1.4z"
+            {...strokeProps}
+          />
+          <Path d="m6 16 2 2" {...strokeProps} />
+          <Path
+            d="M8.2 9.9C8.7 8.8 9.8 8 11 8c2.8 0 5 2.2 5 5 0 1.2-.8 2.3-1.9 2.8l-.9.4A2 2 0 0 0 12 18a4 4 0 0 1-4 4c-3.3 0-6-2.7-6-6a4 4 0 0 1 4-4 2 2 0 0 0 1.8-1.2z"
+            {...strokeProps}
+          />
+          <Circle cx="11.5" cy="12.5" r=".8" fill={color} stroke="none" />
+        </>
+      );
+    case "clapperboard":
+      return (
+        <>
+          <Path
+            d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"
+            {...strokeProps}
+          />
+          <Path d="m6.2 5.3 3.1 3.9" {...strokeProps} />
+          <Path d="m12.4 3.4 3.1 4" {...strokeProps} />
+          <Path
+            d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "shopping-cart":
+      return (
+        <>
+          <Circle cx="8" cy="21" r="1" {...strokeProps} />
+          <Circle cx="19" cy="21" r="1" {...strokeProps} />
+          <Path
+            d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "watch":
+      return (
+        <>
+          <Circle cx="12" cy="12" r="6" {...strokeProps} />
+          <Path d="M12 10v2l1 1" {...strokeProps} />
+          <Path
+            d="m16.13 7.66-.81-4.05a2 2 0 0 0-2-1.61h-2.68a2 2 0 0 0-2 1.61l-.78 4.05"
+            {...strokeProps}
+          />
+          <Path
+            d="m7.88 16.36.8 4a2 2 0 0 0 2 1.61h2.72a2 2 0 0 0 2-1.61l.81-4.05"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "gem":
+      return (
+        <>
+          <Path d="M6 3h12l4 6-10 13L2 9Z" {...strokeProps} />
+          <Path d="M11 3 8 9l4 13 4-13-3-6" {...strokeProps} />
+          <Path d="M2 9h20" {...strokeProps} />
+        </>
+      );
+    case "footprints":
+      return (
+        <>
+          <Path
+            d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"
+            {...strokeProps}
+          />
+          <Path
+            d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z"
+            {...strokeProps}
+          />
+          <Path d="M16 17h4" {...strokeProps} />
+          <Path d="M4 13h4" {...strokeProps} />
+        </>
+      );
+    case "package":
+      return (
+        <>
+          <Path d="m7.5 4.27 9 5.15" {...strokeProps} />
+          <Path
+            d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"
+            {...strokeProps}
+          />
+          <Path d="m3.3 7 8.7 5 8.7-5" {...strokeProps} />
+          <Path d="M12 22V12" {...strokeProps} />
+        </>
+      );
+    case "glasses":
+      return (
+        <>
+          <Circle cx="6" cy="15" r="4" {...strokeProps} />
+          <Circle cx="18" cy="15" r="4" {...strokeProps} />
+          <Path d="M14 15a2 2 0 0 0-2-2 2 2 0 0 0-2 2" {...strokeProps} />
+          <Path d="M2.5 13 5 7c.7-1.3 1.4-2 3-2" {...strokeProps} />
+          <Path d="M21.5 13 19 7c-.7-1.3-1.5-2-3-2" {...strokeProps} />
+        </>
+      );
+    case "washing-machine":
+      return (
+        <>
+          <Path d="M3 6h3" {...strokeProps} />
+          <Path d="M17 6h.01" {...strokeProps} />
+          <Rect width="18" height="20" x="3" y="2" rx="2" {...strokeProps} />
+          <Circle cx="12" cy="13" r="5" {...strokeProps} />
+          <Path d="M12 18a2.5 2.5 0 0 0 0-5 2.5 2.5 0 0 1 0-5" {...strokeProps} />
+        </>
+      );
+    case "luggage":
+      return (
+        <>
+          <Path d="M6 20h0a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h0" {...strokeProps} />
+          <Path d="M8 18V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v14" {...strokeProps} />
+          <Path d="M10 20h4" {...strokeProps} />
+          <Circle cx="16" cy="20" r="2" {...strokeProps} />
+          <Circle cx="8" cy="20" r="2" {...strokeProps} />
+        </>
+      );
+    case "compass":
+      return (
+        <>
+          <Circle cx="12" cy="12" r="10" {...strokeProps} />
+          <Path
+            d="m16.24 7.76-1.804 5.411a2 2 0 0 1-1.265 1.265L7.76 16.24l1.804-5.411a2 2 0 0 1 1.265-1.265z"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "ship":
+      return (
+        <>
+          <Path
+            d="M2 21c.6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1 .6.5 1.2 1 2.5 1 2.5 0 2.5-2 5-2 1.3 0 1.9.5 2.5 1"
+            {...strokeProps}
+          />
+          <Path d="M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76" {...strokeProps} />
+          <Path d="M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6" {...strokeProps} />
+          <Path d="M12 10v4" {...strokeProps} />
+          <Path d="M12 2v3" {...strokeProps} />
+        </>
+      );
+    case "parking-circle":
+      return (
+        <>
+          <Circle cx="12" cy="12" r="10" {...strokeProps} />
+          <Path d="M9 17V7h4a3 3 0 0 1 0 6H9" {...strokeProps} />
+        </>
+      );
+    case "map-pin":
+      return (
+        <>
+          <Path
+            d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"
+            {...strokeProps}
+          />
+          <Circle cx="12" cy="10" r="3" {...strokeProps} />
+        </>
+      );
+    case "key":
+      return (
+        <>
+          <Path d="m15.5 7.5 2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4" {...strokeProps} />
+          <Path d="m21 2-9.6 9.6" {...strokeProps} />
+          <Circle cx="7.5" cy="15.5" r="5.5" {...strokeProps} />
+        </>
+      );
+    case "lamp":
+      return (
+        <>
+          <Path d="M8 2h8l4 10H4L8 2Z" {...strokeProps} />
+          <Path d="M12 12v6" {...strokeProps} />
+          <Path d="M8 22v-2c0-1.1.9-2 2-2h4a2 2 0 0 1 2 2v2H8Z" {...strokeProps} />
+        </>
+      );
+    case "plug":
+      return (
+        <>
+          <Path d="M12 22v-5" {...strokeProps} />
+          <Path d="M9 8V2" {...strokeProps} />
+          <Path d="M15 8V2" {...strokeProps} />
+          <Path
+            d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "trash-2":
+      return (
+        <>
+          <Path d="M3 6h18" {...strokeProps} />
+          <Path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" {...strokeProps} />
+          <Path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" {...strokeProps} />
+          <Line x1="10" x2="10" y1="11" y2="17" {...strokeProps} />
+          <Line x1="14" x2="14" y1="11" y2="17" {...strokeProps} />
+        </>
+      );
+    case "flower-2":
+      return (
+        <>
+          <Path
+            d="M12 5a3 3 0 1 1 3 3m-3-3a3 3 0 1 0-3 3m3-3v1M9 8a3 3 0 1 0 3 3M9 8h1m5 0a3 3 0 1 1-3 3m3-3h-1m-2 3v-1"
+            {...strokeProps}
+          />
+          <Circle cx="12" cy="8" r="2" {...strokeProps} />
+          <Path d="M12 10v12" {...strokeProps} />
+          <Path d="M12 22c4.2 0 7-1.667 7-5-4.2 0-7 1.667-7 5Z" {...strokeProps} />
+          <Path d="M12 22c-4.2 0-7-1.667-7-5 4.2 0 7 1.667 7 5Z" {...strokeProps} />
+        </>
+      );
+    case "hospital":
+      return (
+        <>
+          <Path d="M12 6v4" {...strokeProps} />
+          <Path d="M14 14h-4" {...strokeProps} />
+          <Path d="M14 18h-4" {...strokeProps} />
+          <Path d="M14 8h-4" {...strokeProps} />
+          <Path
+            d="M18 12h2a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2h2"
+            {...strokeProps}
+          />
+          <Path d="M18 22V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v18" {...strokeProps} />
+        </>
+      );
+    case "activity":
+      return (
+        <Path
+          d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"
+          {...strokeProps}
+        />
+      );
+    case "smile":
+      return (
+        <>
+          <Circle cx="12" cy="12" r="10" {...strokeProps} />
+          <Path d="M8 14s1.5 2 4 2 4-2 4-2" {...strokeProps} />
+          <Line x1="9" x2="9.01" y1="9" y2="9" {...strokeProps} />
+          <Line x1="15" x2="15.01" y1="9" y2="9" {...strokeProps} />
+        </>
+      );
+    case "baby":
+      return (
+        <>
+          <Path d="M9 12h.01" {...strokeProps} />
+          <Path d="M15 12h.01" {...strokeProps} />
+          <Path d="M10 16c.5.3 1.2.5 2 .5s1.5-.2 2-.5" {...strokeProps} />
+          <Path
+            d="M19 6.3a9 9 0 0 1 1.8 3.9 2 2 0 0 1 0 3.6 9 9 0 0 1-17.6 0 2 2 0 0 1 0-3.6A9 9 0 0 1 12 3c2 0 3.5 1.1 3.5 2.5s-.9 2.5-2 2.5c-.8 0-1.5-.4-1.5-1"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "banknote":
+      return (
+        <>
+          <Rect width="20" height="12" x="2" y="6" rx="2" {...strokeProps} />
+          <Circle cx="12" cy="12" r="2" {...strokeProps} />
+          <Path d="M6 12h.01M18 12h.01" {...strokeProps} />
+        </>
+      );
+    case "coins":
+      return (
+        <>
+          <Circle cx="8" cy="8" r="6" {...strokeProps} />
+          <Path d="M18.09 10.37A6 6 0 1 1 10.34 18" {...strokeProps} />
+          <Path d="M7 6h1v4" {...strokeProps} />
+          <Path d="m16.71 13.88.7.71-2.82 2.82" {...strokeProps} />
+        </>
+      );
+    case "receipt":
+      return (
+        <>
+          <Path
+            d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"
+            {...strokeProps}
+          />
+          <Path d="M14 8H8" {...strokeProps} />
+          <Path d="M16 12H8" {...strokeProps} />
+          <Path d="M13 16H8" {...strokeProps} />
+        </>
+      );
+    case "repeat":
+      return (
+        <>
+          <Path d="m17 2 4 4-4 4" {...strokeProps} />
+          <Path d="M3 11v-1a4 4 0 0 1 4-4h14" {...strokeProps} />
+          <Path d="m7 22-4-4 4-4" {...strokeProps} />
+          <Path d="M21 13v1a4 4 0 0 1-4 4H3" {...strokeProps} />
+        </>
+      );
+    case "hand-heart":
+      return (
+        <>
+          <Path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16" {...strokeProps} />
+          <Path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9" {...strokeProps} />
+          <Path d="m2 15 6 6" {...strokeProps} />
+          <Path
+            d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"
+            {...strokeProps}
+          />
+        </>
+      );
+    case "users":
+      return (
+        <>
+          <Path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" {...strokeProps} />
+          <Circle cx="9" cy="7" r="4" {...strokeProps} />
+          <Path d="M22 21v-2a4 4 0 0 0-3-3.87" {...strokeProps} />
+          <Path d="M16 3.13a4 4 0 0 1 0 7.75" {...strokeProps} />
+        </>
+      );
+    case "cloud":
+      return (
+        <Path
+          d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"
+          {...strokeProps}
+        />
+      );
   }
 }
 
 export const CategoryIcon = memo(function CategoryIcon({
   name,
-  size = 16,
+  size = 18,
   color,
-  strokeWidth = 1.9,
+  strokeWidth = 2.2,
   uncategorized = false,
 }: CategoryIconProps) {
   if (uncategorized) {
@@ -639,16 +1052,18 @@ export const CategoryIcon = memo(function CategoryIcon({
 export const CategoryBadge = memo(function CategoryBadge({
   icon,
   color,
-  size = 32,
+  size = 36,
   uncategorized = false,
 }: CategoryBadgeProps) {
   const { colors, isDark } = useTheme();
-  const fg = uncategorized ? colors.warning : (color ?? colors.textSecondary);
-  const bg = uncategorized
-    ? colors.warningSoft
-    : (color ? hexToRgba(color, isDark ? 0.18 : 0.12) : null) ??
-      colors.surface;
-  const iconSize = Math.max(12, Math.round(size * 0.52));
+  const palette = uncategorized
+    ? {
+        fg: isDark ? "#FBBF24" : "#B45309",
+        bg: colors.warningSoft,
+        borderColor: colors.warningBorder,
+      }
+    : getCategoryBadgePalette(color, isDark, colors.text, colors.surface);
+  const iconSize = Math.max(15, Math.round(size * 0.58));
 
   return (
     <View
@@ -658,14 +1073,16 @@ export const CategoryBadge = memo(function CategoryBadge({
           width: size,
           height: size,
           borderRadius: size / 2,
-          backgroundColor: bg,
+          backgroundColor: palette.bg,
+          borderWidth: 1,
+          borderColor: palette.borderColor,
         },
       ]}
     >
       <CategoryIcon
         name={icon}
         size={iconSize}
-        color={fg}
+        color={palette.fg}
         uncategorized={uncategorized}
       />
     </View>

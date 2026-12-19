@@ -65,16 +65,18 @@ export const TransactionRow = memo(function TransactionRow({
               {
                 backgroundColor: colors.accentSoft,
                 borderRadius: radii.pill,
+                borderWidth: 1,
+                borderColor: colors.accent,
               },
             ]}
           >
-            <TransferIcon size={16} color={colors.accent} />
+            <TransferIcon size={19} color={colors.accent} />
           </View>
         ) : (
           <CategoryBadge
             icon={transaction.categoryIcon}
             color={transaction.categoryColor}
-            size={32}
+            size={36}
             uncategorized={isUncategorized}
           />
         )}
@@ -153,8 +155,8 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   transferBadge: {
-    width: 32,
-    height: 32,
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
   },

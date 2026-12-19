@@ -25,9 +25,12 @@ import {
   CATEGORY_ICON_GROUPS,
   CATEGORY_ICON_OPTIONS,
   DEFAULT_CATEGORY_ICON,
+  getCategoryBadgePalette,
+  getContrastingIconColor,
   getGroupedCategoryIcons,
   getSuggestedCategoryIcons,
   isValidCategoryIconKey,
+  parseHexRgb,
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
 import {
@@ -864,10 +867,13 @@ describe("categoryIcons catalog", () => {
       assert.equal(resolveCategoryIconKey(seed.icon), seed.icon);
     }
 
-    assert.equal(CATEGORY_ICON_OPTIONS.length, 51);
+    assert.equal(CATEGORY_ICON_OPTIONS.length, 90);
     assert.equal(CATEGORY_ICON_GROUPS.length, 7);
+    const seenKeys = new Set<string>();
     const groupKeys = new Set(CATEGORY_ICON_GROUPS.map((g) => g.key));
     for (const opt of CATEGORY_ICON_OPTIONS) {
+      assert.equal(seenKeys.has(opt.key), false, `Duplicate icon key: ${opt.key}`);
+      seenKeys.add(opt.key);
       assert.equal(groupKeys.has(opt.group), true);
       assert.ok(opt.keywords.length > 0);
     }
@@ -900,8 +906,62 @@ describe("categoryIcons catalog", () => {
 
     assert.equal(getSuggestedCategoryIcons("flights")[0]?.key, "plane");
     assert.equal(getSuggestedCategoryIcons("invest")[0]?.key, "trending-up");
+    assert.equal(getSuggestedCategoryIcons("stipend")[0]?.key, "banknote");
+    assert.ok(getSuggestedCategoryIcons("salary").some((o) => o.key === "banknote"));
+    assert.equal(getSuggestedCategoryIcons("laundry")[0]?.key, "washing-machine");
+    assert.equal(getSuggestedCategoryIcons("cashback")[0]?.key, "coins");
+    assert.equal(getSuggestedCategoryIcons("charity")[0]?.key, "hand-heart");
+    assert.equal(getSuggestedCategoryIcons("fastag")[0]?.key, "parking-circle");
+    assert.ok(getSuggestedCategoryIcons("parking").some((o) => o.key === "parking-circle"));
+    assert.equal(getSuggestedCategoryIcons("surgery")[0]?.key, "hospital");
+    assert.ok(getSuggestedCategoryIcons("hospital").some((o) => o.key === "hospital"));
     assert.deepEqual(getSuggestedCategoryIcons(""), []);
     assert.deepEqual(getSuggestedCategoryIcons("a"), []);
     assert.deepEqual(getSuggestedCategoryIcons("zzzzunknown"), []);
+  });
+
+  it("computes high-contrast icon colors and badge palettes for light and dark themes", () => {
+    assert.deepEqual(parseHexRgb("#fff"), [255, 255, 255]);
+    assert.deepEqual(parseHexRgb("#2563EB"), [37, 99, 235]);
+    assert.equal(parseHexRgb("not-a-color"), null);
+    assert.equal(parseHexRgb(null), null);
+
+    const lightFg = getContrastingIconColor("#2563EB", false, "#111113");
+    const darkFg = getContrastingIconColor("#2563EB", true, "#F4F4F5");
+    const lightRgb = parseHexRgb(lightFg);
+    const darkRgb = parseHexRgb(darkFg);
+    assert.ok(lightRgb && darkRgb);
+    // Light mode darkens, dark mode lightens relative to base #2563EB (37, 99, 235).
+    assert.ok(lightRgb[0] < 37 && lightRgb[1] < 99 && lightRgb[2] < 235);
+    assert.ok(darkRgb[0] > 37 && darkRgb[1] > 99 && darkRgb[2] > 235);
+
+    assert.equal(getContrastingIconColor(undefined, true, "#F4F4F5"), "#F4F4F5");
+
+    const lightBadge = getCategoryBadgePalette(
+      "#16A34A",
+      false,
+      "#111113",
+      "#F4F4F5"
+    );
+    assert.equal(lightBadge.bg, "rgba(22, 163, 74, 0.16)");
+    assert.equal(lightBadge.borderColor, "rgba(22, 163, 74, 0.3)");
+
+    const darkBadge = getCategoryBadgePalette(
+      "#16A34A",
+      true,
+      "#F4F4F5",
+      "#18181B"
+    );
+    assert.equal(darkBadge.bg, "rgba(22, 163, 74, 0.24)");
+    assert.equal(darkBadge.borderColor, "rgba(22, 163, 74, 0.46)");
+
+    assert.deepEqual(
+      getCategoryBadgePalette("invalid", false, "#111113", "#F4F4F5"),
+      {
+        fg: "#111113",
+        bg: "#F4F4F5",
+        borderColor: "transparent",
+      }
+    );
   });
 });

@@ -14,6 +14,12 @@ export type CategoryIconKey =
   | "cake"
   | "wine"
   | "shopping-basket"
+  | "cup-soda"
+  | "ice-cream"
+  | "apple"
+  | "soup"
+  | "beer"
+  | "milk"
   | "gamepad-2"
   | "dice-5"
   | "trophy"
@@ -22,12 +28,24 @@ export type CategoryIconKey =
   | "tv"
   | "music"
   | "ticket"
+  | "headphones"
+  | "camera"
+  | "palette"
+  | "guitar"
+  | "clapperboard"
   | "shopping-bag"
   | "shirt"
   | "gift"
   | "scissors"
   | "sparkles"
   | "tag"
+  | "shopping-cart"
+  | "watch"
+  | "gem"
+  | "footprints"
+  | "package"
+  | "glasses"
+  | "washing-machine"
   | "car"
   | "fuel"
   | "bus"
@@ -35,6 +53,11 @@ export type CategoryIconKey =
   | "bike"
   | "plane"
   | "hotel"
+  | "luggage"
+  | "compass"
+  | "ship"
+  | "parking-circle"
+  | "map-pin"
   | "home"
   | "zap"
   | "droplet"
@@ -43,11 +66,20 @@ export type CategoryIconKey =
   | "smartphone"
   | "wrench"
   | "sofa"
+  | "key"
+  | "lamp"
+  | "plug"
+  | "trash-2"
+  | "flower-2"
   | "heart-pulse"
   | "pill"
   | "stethoscope"
   | "dumbbell"
   | "paw-print"
+  | "hospital"
+  | "activity"
+  | "smile"
+  | "baby"
   | "briefcase"
   | "laptop"
   | "graduation-cap"
@@ -58,7 +90,14 @@ export type CategoryIconKey =
   | "credit-card"
   | "arrow-left-right"
   | "shield"
-  | "wallet";
+  | "wallet"
+  | "banknote"
+  | "coins"
+  | "receipt"
+  | "repeat"
+  | "hand-heart"
+  | "users"
+  | "cloud";
 
 export interface CategoryIconGroup {
   key: CategoryIconGroupKey;
@@ -174,6 +213,105 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
       "blinkit",
       "zepto",
       "instamart",
+    ],
+  },
+  {
+    key: "cup-soda",
+    label: "Cold Drinks & Juice",
+    group: "food",
+    keywords: [
+      "juice",
+      "soda",
+      "cola",
+      "cold drink",
+      "smoothie",
+      "shake",
+      "milkshake",
+      "beverage",
+      "lassi",
+      "coconut",
+    ],
+  },
+  {
+    key: "ice-cream",
+    label: "Ice Cream & Cold Treats",
+    group: "food",
+    keywords: [
+      "ice cream",
+      "gelato",
+      "dessert",
+      "sundae",
+      "cone",
+      "kulfi",
+      "frozen",
+      "treat",
+      "baskin",
+    ],
+  },
+  {
+    key: "apple",
+    label: "Fruits & Produce",
+    group: "food",
+    keywords: [
+      "fruit",
+      "fruits",
+      "produce",
+      "fresh",
+      "organic",
+      "salad",
+      "healthy",
+      "vegetables",
+      "market",
+    ],
+  },
+  {
+    key: "soup",
+    label: "Street Food & Meals",
+    group: "food",
+    keywords: [
+      "biryani",
+      "chaat",
+      "street food",
+      "soup",
+      "noodles",
+      "ramen",
+      "dosa",
+      "idli",
+      "curry",
+      "thali",
+      "lunch",
+      "dinner",
+    ],
+  },
+  {
+    key: "beer",
+    label: "Beer & Pub",
+    group: "food",
+    keywords: [
+      "beer",
+      "pub",
+      "bar",
+      "brewery",
+      "alcohol",
+      "cocktail",
+      "nightlife",
+      "drinks",
+    ],
+  },
+  {
+    key: "milk",
+    label: "Dairy & Milk",
+    group: "food",
+    keywords: [
+      "milk",
+      "dairy",
+      "curd",
+      "paneer",
+      "butter",
+      "cheese",
+      "ghee",
+      "amul",
+      "nandini",
     ],
   },
 
@@ -293,6 +431,83 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
       "park",
     ],
   },
+  {
+    key: "headphones",
+    label: "Audio & Podcasts",
+    group: "games",
+    keywords: [
+      "headphones",
+      "earphones",
+      "audio",
+      "podcast",
+      "podcasts",
+      "audiobook",
+      "audible",
+      "music",
+      "sound",
+    ],
+  },
+  {
+    key: "camera",
+    label: "Photography & Media",
+    group: "games",
+    keywords: [
+      "camera",
+      "photo",
+      "photography",
+      "video",
+      "editing",
+      "lens",
+      "shoot",
+      "media",
+    ],
+  },
+  {
+    key: "palette",
+    label: "Art & Crafts",
+    group: "games",
+    keywords: [
+      "art",
+      "craft",
+      "crafts",
+      "painting",
+      "drawing",
+      "design",
+      "hobby",
+      "creative",
+      "diy",
+    ],
+  },
+  {
+    key: "guitar",
+    label: "Instruments & Lessons",
+    group: "games",
+    keywords: [
+      "guitar",
+      "instrument",
+      "piano",
+      "violin",
+      "drums",
+      "band",
+      "lesson",
+      "music class",
+    ],
+  },
+  {
+    key: "clapperboard",
+    label: "Shows & Theatre",
+    group: "games",
+    keywords: [
+      "show",
+      "theatre",
+      "theater",
+      "drama",
+      "standup",
+      "comedy",
+      "stage",
+      "cinema",
+    ],
+  },
 
   // Shopping & Lifestyle
   {
@@ -365,6 +580,115 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     group: "shopping",
     keywords: ["other", "misc", "general", "tag", "custom"],
   },
+  {
+    key: "shopping-cart",
+    label: "Supermarket & Bulk",
+    group: "shopping",
+    keywords: [
+      "supermarket",
+      "cart",
+      "bulk",
+      "dmart",
+      "reliance",
+      "hypermarket",
+      "costco",
+      "wholesale",
+      "store",
+    ],
+  },
+  {
+    key: "watch",
+    label: "Watches & Accessories",
+    group: "shopping",
+    keywords: [
+      "watch",
+      "watches",
+      "smartwatch",
+      "accessories",
+      "bag",
+      "belt",
+      "titan",
+      "fossil",
+    ],
+  },
+  {
+    key: "gem",
+    label: "Jewelry & Gold",
+    group: "shopping",
+    keywords: [
+      "jewelry",
+      "jewellery",
+      "gold",
+      "silver",
+      "diamond",
+      "ring",
+      "necklace",
+      "tanishq",
+      "gem",
+    ],
+  },
+  {
+    key: "footprints",
+    label: "Footwear & Shoes",
+    group: "shopping",
+    keywords: [
+      "shoes",
+      "shoe",
+      "footwear",
+      "sneakers",
+      "sandals",
+      "slippers",
+      "nike",
+      "adidas",
+      "bata",
+    ],
+  },
+  {
+    key: "package",
+    label: "Deliveries & Parcels",
+    group: "shopping",
+    keywords: [
+      "delivery",
+      "parcel",
+      "package",
+      "courier",
+      "shipping",
+      "post",
+      "amazon",
+      "dunzo",
+      "porter",
+    ],
+  },
+  {
+    key: "glasses",
+    label: "Eyewear & Optics",
+    group: "shopping",
+    keywords: [
+      "glasses",
+      "spectacles",
+      "eyewear",
+      "optics",
+      "optical",
+      "sunglasses",
+      "lenses",
+      "lenskart",
+    ],
+  },
+  {
+    key: "washing-machine",
+    label: "Laundry & Dry Clean",
+    group: "shopping",
+    keywords: [
+      "laundry",
+      "dry clean",
+      "dryclean",
+      "ironing",
+      "wash",
+      "washing",
+      "dhobi",
+      "clothes care",
+    ],
+  },
 
   // Transport & Travel
   {
@@ -429,6 +753,73 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     label: "Hotel & Stay",
     group: "transport",
     keywords: ["travel", "hotel", "stay", "resort", "airbnb", "oyo", "room"],
+  },
+  {
+    key: "luggage",
+    label: "Trips & Luggage",
+    group: "transport",
+    keywords: [
+      "luggage",
+      "suitcase",
+      "trip",
+      "trips",
+      "tour",
+      "vacation",
+      "baggage",
+      "weekend",
+      "travel",
+    ],
+  },
+  {
+    key: "compass",
+    label: "Adventures & Outings",
+    group: "transport",
+    keywords: [
+      "adventure",
+      "trek",
+      "hiking",
+      "camping",
+      "outing",
+      "explore",
+      "roadtrip",
+      "outdoor",
+    ],
+  },
+  {
+    key: "ship",
+    label: "Ferry & Cruise",
+    group: "transport",
+    keywords: ["ferry", "boat", "cruise", "ship", "port", "water transport"],
+  },
+  {
+    key: "parking-circle",
+    label: "Parking & Tolls",
+    group: "transport",
+    keywords: [
+      "parking",
+      "toll",
+      "tolls",
+      "fastag",
+      "valet",
+      "highway",
+      "pass",
+      "garage",
+    ],
+  },
+  {
+    key: "map-pin",
+    label: "Local Commute & Maps",
+    group: "transport",
+    keywords: [
+      "commute",
+      "local",
+      "route",
+      "drop",
+      "pickup",
+      "location",
+      "city",
+      "rickshaw",
+    ],
   },
 
   // Home & Utilities
@@ -515,6 +906,84 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     group: "home",
     keywords: ["home", "furniture", "decor", "appliance", "ikea", "kitchen"],
   },
+  {
+    key: "key",
+    label: "Rent & Deposit",
+    group: "home",
+    keywords: [
+      "rent",
+      "deposit",
+      "lease",
+      "pg",
+      "hostel",
+      "landlord",
+      "key",
+      "brokerage",
+      "housing",
+    ],
+  },
+  {
+    key: "lamp",
+    label: "Lighting & Decor",
+    group: "home",
+    keywords: [
+      "lamp",
+      "light",
+      "lighting",
+      "decor",
+      "interior",
+      "bulb",
+      "curtain",
+      "room",
+    ],
+  },
+  {
+    key: "plug",
+    label: "Appliances & Power",
+    group: "home",
+    keywords: [
+      "plug",
+      "appliance",
+      "charger",
+      "inverter",
+      "ups",
+      "battery",
+      "adapter",
+      "electronics",
+    ],
+  },
+  {
+    key: "trash-2",
+    label: "Cleaning & Waste",
+    group: "home",
+    keywords: [
+      "cleaning",
+      "clean",
+      "housekeeping",
+      "garbage",
+      "waste",
+      "trash",
+      "maid",
+      "detergent",
+      "pest control",
+    ],
+  },
+  {
+    key: "flower-2",
+    label: "Garden & Plants",
+    group: "home",
+    keywords: [
+      "garden",
+      "plant",
+      "plants",
+      "flower",
+      "flowers",
+      "nursery",
+      "pot",
+      "balcony",
+      "pooja",
+    ],
+  },
 
   // Health & Wellness
   {
@@ -579,6 +1048,69 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     label: "Pets & Vet",
     group: "health",
     keywords: ["pet", "pets", "dog", "cat", "vet", "animal", "pet food"],
+  },
+  {
+    key: "hospital",
+    label: "Hospital & Surgery",
+    group: "health",
+    keywords: [
+      "hospital",
+      "surgery",
+      "admission",
+      "ward",
+      "emergency",
+      "ambulance",
+      "apollo",
+      "manipal",
+      "medical",
+    ],
+  },
+  {
+    key: "activity",
+    label: "Sports & Running",
+    group: "health",
+    keywords: [
+      "running",
+      "run",
+      "marathon",
+      "cardio",
+      "activity",
+      "tracker",
+      "cycling",
+      "swimming",
+      "health",
+    ],
+  },
+  {
+    key: "smile",
+    label: "Dental & Wellness",
+    group: "health",
+    keywords: [
+      "dental",
+      "dentist",
+      "teeth",
+      "therapy",
+      "mental health",
+      "wellness",
+      "checkup",
+      "counseling",
+    ],
+  },
+  {
+    key: "baby",
+    label: "Baby & Kids Care",
+    group: "health",
+    keywords: [
+      "baby",
+      "kids",
+      "child",
+      "diaper",
+      "diapers",
+      "formula",
+      "daycare",
+      "pediatric",
+      "parenting",
+    ],
   },
 
   // Work, Education & Finance
@@ -702,6 +1234,119 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     group: "finance",
     keywords: ["cash", "wallet", "pocket money", "allowance", "atm", "salary"],
   },
+  {
+    key: "banknote",
+    label: "Salary & Cash Income",
+    group: "finance",
+    keywords: [
+      "salary",
+      "stipend",
+      "wages",
+      "payroll",
+      "bonus",
+      "income",
+      "paycheck",
+      "banknote",
+      "cash",
+    ],
+  },
+  {
+    key: "coins",
+    label: "Cashback & Dividends",
+    group: "finance",
+    keywords: [
+      "cashback",
+      "reward",
+      "rewards",
+      "dividend",
+      "dividends",
+      "interest",
+      "coins",
+      "refund",
+      "rebate",
+    ],
+  },
+  {
+    key: "receipt",
+    label: "Bills & Invoices",
+    group: "finance",
+    keywords: [
+      "receipt",
+      "invoice",
+      "bill",
+      "gst",
+      "challan",
+      "fine",
+      "fee",
+      "payment",
+    ],
+  },
+  {
+    key: "repeat",
+    label: "Subscriptions & AutoPay",
+    group: "finance",
+    keywords: [
+      "autopay",
+      "auto pay",
+      "recurring",
+      "subscription",
+      "mandate",
+      "sip",
+      "renewal",
+      "monthly",
+    ],
+  },
+  {
+    key: "hand-heart",
+    label: "Charity & Donations",
+    group: "finance",
+    keywords: [
+      "charity",
+      "donation",
+      "donate",
+      "temple",
+      "church",
+      "mosque",
+      "ngo",
+      "giving",
+      "fundraiser",
+      "help",
+    ],
+  },
+  {
+    key: "users",
+    label: "Family & Friends",
+    group: "finance",
+    keywords: [
+      "family",
+      "friends",
+      "parents",
+      "mom",
+      "dad",
+      "brother",
+      "sister",
+      "shared",
+      "split",
+      "group",
+    ],
+  },
+  {
+    key: "cloud",
+    label: "Cloud & Digital Services",
+    group: "finance",
+    keywords: [
+      "cloud",
+      "icloud",
+      "google one",
+      "drive",
+      "storage",
+      "hosting",
+      "domain",
+      "aws",
+      "vercel",
+      "saas",
+    ],
+  },
 ];
 
 const VALID_ICON_KEYS = new Set<string>(
@@ -733,6 +1378,38 @@ export function getGroupedCategoryIcons(): readonly GroupedCategoryIcons[] {
   return GROUPED_CATEGORY_ICONS;
 }
 
+interface IndexedKeyword {
+  readonly raw: string;
+  readonly words: readonly string[];
+}
+
+interface IndexedCategoryIcon {
+  readonly option: CategoryIconOption;
+  readonly index: number;
+  readonly key: string;
+  readonly keyBase: string;
+  readonly labelWords: readonly string[];
+  readonly keywords: readonly IndexedKeyword[];
+  readonly groupWords: readonly string[];
+}
+
+const INDEXED_CATEGORY_ICONS: readonly IndexedCategoryIcon[] =
+  CATEGORY_ICON_OPTIONS.map((option, index) => ({
+    option,
+    index,
+    key: option.key,
+    keyBase: option.key.replace(/[-0-9]+/g, " ").trim(),
+    labelWords: option.label
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 0),
+    keywords: option.keywords.map((raw) => ({
+      raw,
+      words: raw.split(/[^a-z0-9]+/),
+    })),
+    groupWords: GROUP_WORDS_BY_KEY.get(option.group) ?? [],
+  }));
+
 function tokenizeQuery(raw: string): string[] {
   return raw
     .trim()
@@ -742,62 +1419,71 @@ function tokenizeQuery(raw: string): string[] {
 }
 
 function scoreIconOption(
-  option: CategoryIconOption,
+  indexed: IndexedCategoryIcon,
   tokens: readonly string[]
 ): number {
-  const keyBase = option.key.replace(/[-0-9]+/g, " ").trim();
-  const labelWords = option.label
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((w) => w.length > 0);
-  const groupWords = GROUP_WORDS_BY_KEY.get(option.group) ?? [];
-
   let total = 0;
 
-  for (const token of tokens) {
+  for (let t = 0; t < tokens.length; t += 1) {
+    const token = tokens[t];
+    const allowSubstring = token.length >= 3;
     let tokenBest = 0;
 
-    if (option.key === token || keyBase === token) {
-      tokenBest = Math.max(tokenBest, 90);
-    } else if (option.key.startsWith(token) || keyBase.startsWith(token)) {
-      tokenBest = Math.max(tokenBest, 55);
+    if (indexed.key === token || indexed.keyBase === token) {
+      tokenBest = 90;
+    } else if (
+      indexed.key.startsWith(token) ||
+      indexed.keyBase.startsWith(token)
+    ) {
+      tokenBest = 55;
     }
 
-    for (const word of labelWords) {
+    const labelWords = indexed.labelWords;
+    for (let w = 0; w < labelWords.length; w += 1) {
+      const word = labelWords[w];
       if (word === token) {
-        tokenBest = Math.max(tokenBest, 85);
+        if (85 > tokenBest) tokenBest = 85;
       } else if (word.startsWith(token)) {
-        tokenBest = Math.max(tokenBest, 60);
-      } else if (token.length >= 3 && word.includes(token)) {
-        tokenBest = Math.max(tokenBest, 20);
+        if (60 > tokenBest) tokenBest = 60;
+      } else if (allowSubstring && word.includes(token)) {
+        if (20 > tokenBest) tokenBest = 20;
       }
     }
 
-    for (const kw of option.keywords) {
-      if (kw === token) {
-        tokenBest = Math.max(tokenBest, 100);
-      } else if (kw.startsWith(token)) {
-        tokenBest = Math.max(tokenBest, 70);
+    const keywords = indexed.keywords;
+    for (let k = 0; k < keywords.length; k += 1) {
+      const kw = keywords[k];
+      if (kw.raw === token) {
+        tokenBest = 100;
+        break;
+      }
+      if (kw.raw.startsWith(token)) {
+        if (70 > tokenBest) tokenBest = 70;
       } else {
-        const kwWords = kw.split(/[^a-z0-9]+/);
-        for (const kwWord of kwWords) {
+        const kwWords = kw.words;
+        for (let kwIdx = 0; kwIdx < kwWords.length; kwIdx += 1) {
+          const kwWord = kwWords[kwIdx];
           if (kwWord === token) {
-            tokenBest = Math.max(tokenBest, 80);
+            if (80 > tokenBest) tokenBest = 80;
           } else if (kwWord.startsWith(token)) {
-            tokenBest = Math.max(tokenBest, 55);
+            if (55 > tokenBest) tokenBest = 55;
           }
         }
-        if (token.length >= 3 && kw.includes(token)) {
-          tokenBest = Math.max(tokenBest, 20);
+        if (allowSubstring && kw.raw.includes(token)) {
+          if (20 > tokenBest) tokenBest = 20;
         }
       }
     }
 
-    for (const gw of groupWords) {
-      if (gw === token) {
-        tokenBest = Math.max(tokenBest, 45);
-      } else if (gw.startsWith(token)) {
-        tokenBest = Math.max(tokenBest, 30);
+    if (tokenBest < 45) {
+      const groupWords = indexed.groupWords;
+      for (let g = 0; g < groupWords.length; g += 1) {
+        const gw = groupWords[g];
+        if (gw === token) {
+          if (45 > tokenBest) tokenBest = 45;
+        } else if (gw.startsWith(token)) {
+          if (30 > tokenBest) tokenBest = 30;
+        }
       }
     }
 
@@ -822,11 +1508,11 @@ export function getSuggestedCategoryIcons(
   const scored: { option: CategoryIconOption; score: number; index: number }[] =
     [];
 
-  for (let i = 0; i < CATEGORY_ICON_OPTIONS.length; i += 1) {
-    const option = CATEGORY_ICON_OPTIONS[i];
-    const score = scoreIconOption(option, tokens);
+  for (let i = 0; i < INDEXED_CATEGORY_ICONS.length; i += 1) {
+    const indexed = INDEXED_CATEGORY_ICONS[i];
+    const score = scoreIconOption(indexed, tokens);
     if (score > 0) {
-      scored.push({ option, score, index: i });
+      scored.push({ option: indexed.option, score, index: indexed.index });
     }
   }
 
@@ -853,4 +1539,81 @@ export function resolveCategoryIconKey(
   return VALID_ICON_KEYS.has(normalized)
     ? (normalized as CategoryIconKey)
     : DEFAULT_CATEGORY_ICON;
+}
+
+export function parseHexRgb(
+  hex: string | null | undefined
+): [number, number, number] | null {
+  if (typeof hex !== "string") {
+    return null;
+  }
+  const cleaned = hex.trim().replace(/^#/, "");
+  if (!/^[0-9a-fA-F]{3}$|^[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return null;
+  }
+  const full =
+    cleaned.length === 3
+      ? cleaned
+          .split("")
+          .map((ch) => ch + ch)
+          .join("")
+      : cleaned;
+  return [
+    Number.parseInt(full.slice(0, 2), 16),
+    Number.parseInt(full.slice(2, 4), 16),
+    Number.parseInt(full.slice(4, 6), 16),
+  ];
+}
+
+function toHexByte(value: number): string {
+  return Math.max(0, Math.min(255, Math.round(value)))
+    .toString(16)
+    .padStart(2, "0")
+    .toUpperCase();
+}
+
+/**
+ * Returns a theme-tuned high-contrast foreground color for category icons:
+ * lightened toward white in dark mode and deepened toward black in light mode.
+ */
+export function getContrastingIconColor(
+  hex: string | null | undefined,
+  isDark: boolean,
+  fallback: string
+): string {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) {
+    return fallback;
+  }
+  const [r, g, b] = rgb;
+  if (isDark) {
+    return `#${toHexByte(r + (255 - r) * 0.42)}${toHexByte(g + (255 - g) * 0.42)}${toHexByte(b + (255 - b) * 0.42)}`;
+  }
+  return `#${toHexByte(r * 0.76)}${toHexByte(g * 0.76)}${toHexByte(b * 0.76)}`;
+}
+
+/**
+ * Computes foreground icon color, tinted badge background, and crisp border
+ * ring for CategoryBadge across light and dark themes.
+ */
+export function getCategoryBadgePalette(
+  hex: string | null | undefined,
+  isDark: boolean,
+  fallbackFg: string,
+  fallbackBg: string
+): { fg: string; bg: string; borderColor: string } {
+  const rgb = parseHexRgb(hex);
+  if (!rgb) {
+    return {
+      fg: fallbackFg,
+      bg: fallbackBg,
+      borderColor: "transparent",
+    };
+  }
+  const [r, g, b] = rgb;
+  return {
+    fg: getContrastingIconColor(hex, isDark, fallbackFg),
+    bg: `rgba(${r}, ${g}, ${b}, ${isDark ? 0.24 : 0.16})`,
+    borderColor: `rgba(${r}, ${g}, ${b}, ${isDark ? 0.46 : 0.3})`,
+  };
 }

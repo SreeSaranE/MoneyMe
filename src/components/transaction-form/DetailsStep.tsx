@@ -21,6 +21,7 @@ import {
 import type { CategoryRecord } from "@/data/db/types";
 import type { CashflowDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
+import { getContrastingIconColor } from "@/features/categorization/categoryIcons";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatTransactionDate } from "@/utils/formatters";
 import {
@@ -216,7 +217,7 @@ export const DetailsStep = memo(function DetailsStep({
   onSave,
   onDelete,
 }: DetailsStepProps) {
-  const { colors, radii, spacing } = useTheme();
+  const { colors, isDark, radii, spacing } = useTheme();
   const isCredit = direction === "credit";
 
   const renderAccountRow = (label: string) => (
@@ -485,7 +486,7 @@ export const DetailsStep = memo(function DetailsStep({
             <CategoryBadge
               icon={selectedCategory?.icon}
               color={selectedCategory?.color}
-              size={22}
+              size={26}
               uncategorized={validCategoryId === null}
             />
             <Text
@@ -544,7 +545,7 @@ export const DetailsStep = memo(function DetailsStep({
                 leading={
                   <CategoryIcon
                     name={null}
-                    size={14}
+                    size={16}
                     color={
                       validCategoryId === null ? colors.bg : colors.warning
                     }
@@ -573,11 +574,15 @@ export const DetailsStep = memo(function DetailsStep({
                     leading={
                       <CategoryIcon
                         name={cat.icon}
-                        size={14}
+                        size={16}
                         color={
                           active
                             ? colors.bg
-                            : (cat.color ?? colors.textSecondary)
+                            : getContrastingIconColor(
+                                cat.color,
+                                isDark,
+                                colors.text
+                              )
                         }
                       />
                     }

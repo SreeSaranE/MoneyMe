@@ -308,7 +308,7 @@ export default function SummaryScreen() {
                       <CategoryBadge
                         icon={item.categoryIcon}
                         color={item.categoryColor}
-                        size={22}
+                        size={28}
                         uncategorized={isUncat}
                       />
                       <Text
