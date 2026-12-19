@@ -1044,4 +1044,62 @@ describe("useTransactionStore core", () => {
       ctx.close();
     }
   });
+
+  it("updates userName via updateUserName, persists across relaunches, and leaves onboarding/accounts unchanged", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+      assert.equal(
+        ctx.store.getState().completeOnboarding(["GPay", "Cash"], "Saran"),
+        true
+      );
+      assert.equal(ctx.store.getState().onboardingCompleted, true);
+      assert.deepEqual(ctx.store.getState().accounts, ["GPay", "Cash"]);
+
+      // Trims/collapses whitespace and persists.
+      assert.equal(
+        ctx.store.getState().updateUserName("   Sree   Saran  "),
+        true
+      );
+      assert.equal(ctx.store.getState().userName, "Sree Saran");
+      assert.equal(ctx.store.getState().onboardingCompleted, true);
+      assert.deepEqual(ctx.store.getState().accounts, ["GPay", "Cash"]);
+      assert.equal(ctx.store.getState().toast?.tone, "success");
+      assert.equal(
+        ctx.store.getState().toast?.message,
+        "Display name updated."
+      );
+
+      // Persists across relaunched store sharing the same SQLite DB.
+      const relaunched = createTransactionStore({
+        getDatabase: () => ctx.db,
+        exportBackupToFile: async () => ({
+          fileName: "moneyme-test.json",
+          uri: "file:///tmp/moneyme-test.json",
+        }),
+        notifyUncategorizedRecipients: async () => undefined,
+        clearUncategorizedNotification: async () => undefined,
+      });
+      relaunched.getState().bootstrap();
+      assert.equal(relaunched.getState().userName, "Sree Saran");
+      assert.equal(relaunched.getState().onboardingCompleted, true);
+      assert.deepEqual(relaunched.getState().accounts, ["GPay", "Cash"]);
+
+      // Clearing resets to empty string without altering onboarding/accounts.
+      assert.equal(relaunched.getState().updateUserName("   "), true);
+      assert.equal(relaunched.getState().userName, "");
+      assert.equal(getOnboardingState(ctx.db).userName, "");
+      assert.equal(getOnboardingState(ctx.db).onboardingCompleted, true);
+      assert.deepEqual(getOnboardingState(ctx.db).selectedAccounts, [
+        "GPay",
+        "Cash",
+      ]);
+      assert.equal(
+        relaunched.getState().toast?.message,
+        "Display name cleared."
+      );
+    } finally {
+      ctx.close();
+    }
+  });
 });

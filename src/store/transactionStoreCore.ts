@@ -14,6 +14,7 @@ import {
   getOnboardingState,
   saveHideBalanceOnStartup,
   saveSelectedAccounts,
+  saveUserName,
 } from "@/data/repositories/settingsRepository";
 import {
   createCategory,
@@ -200,6 +201,7 @@ export interface TransactionStoreState {
     userName?: string
   ) => boolean;
   updateAccounts: (accounts: readonly string[]) => boolean;
+  updateUserName: (userName: string) => boolean;
   reopenOnboarding: () => void;
   setHideAmounts: (hidden: boolean) => void;
   toggleHideAmounts: () => void;
@@ -1112,6 +1114,27 @@ export function createTransactionStoreState(
         const message = err instanceof Error ? err.message : String(err);
         set({
           toast: nextToast("error", `Could not update accounts: ${message}`),
+        });
+        return false;
+      }
+    },
+
+    updateUserName(userName) {
+      try {
+        const db = deps.getDatabase();
+        const persisted = saveUserName(db, userName);
+        set({
+          userName: persisted,
+          toast: nextToast(
+            "success",
+            persisted ? "Display name updated." : "Display name cleared."
+          ),
+        });
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({
+          toast: nextToast("error", `Could not update name: ${message}`),
         });
         return false;
       }
