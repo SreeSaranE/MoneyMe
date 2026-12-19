@@ -4,9 +4,10 @@ import type { ShareIntent } from "expo-share-intent";
 
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
-  getHideAmounts,
+  getHideBalanceOnStartup,
   getOnboardingState,
-  saveHideAmounts,
+  getSetting,
+  saveHideBalanceOnStartup,
 } from "@/data/repositories/settingsRepository";
 import { exportBackupSnapshot } from "@/features/backup/backupService";
 import { createTransactionStore } from "@/store/transactionStoreCore";
@@ -432,6 +433,31 @@ describe("useTransactionStore core", () => {
         "file:///cache/bakery2.png"
       );
 
+      // suppressUncategorizedReminder skips reminder notification while returning detailed batch result.
+      ctx.store.getState().clearAllPendingFallbacks();
+      const notifyCountBefore = ctx.notifyCalls.length;
+      const detailed = ctx.store.getState().handleIncomingShareDetailed(
+        makeShareIntent([
+          makeShareFile("1796369999 - 99.00 To New Cafe on Google Pay.png"),
+        ]),
+        { suppressUncategorizedReminder: true }
+      );
+      assert.equal(detailed.outcomes.length, 1);
+      assert.equal(detailed.primaryOutcome.kind, "created");
+      assert.equal(detailed.errorMessage, null);
+      assert.equal(ctx.notifyCalls.length, notifyCountBefore);
+
+      // enqueuePendingFallback appends and deduplicates identical head item.
+      const fb = {
+        rawTitle: "IMG_DUP.png",
+        reason: "Unrecognized format",
+        imageUri: "file:///cache/dup.png",
+      };
+      ctx.store.getState().enqueuePendingFallback(fb);
+      ctx.store.getState().enqueuePendingFallback(fb);
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 1);
+      assert.deepEqual(ctx.store.getState().pendingFallback, fb);
+
       unsubscribe();
     } finally {
       ctx.close();
@@ -776,25 +802,10 @@ describe("useTransactionStore core", () => {
     }
   });
 
-  it("persists hideAmounts in settingsRepository and across store relaunches", () => {
-    const ctx = createTestStore();
-    try {
-      assert.equal(getHideAmounts(ctx.db), false);
-      assert.equal(saveHideAmounts(ctx.db, true), true);
-      assert.equal(getHideAmounts(ctx.db), true);
-      assert.equal(saveHideAmounts(ctx.db, false), false);
-      assert.equal(getHideAmounts(ctx.db), false);
-
-      ctx.store.getState().bootstrap();
-      assert.equal(ctx.store.getState().hideAmounts, false);
-
-      ctx.store.getState().toggleHideAmounts();
-      assert.equal(ctx.store.getState().hideAmounts, true);
-      assert.equal(getHideAmounts(ctx.db), true);
-
-      // Relaunched store sharing the same SQLite database restores hideAmounts=true.
-      const relaunched = createTransactionStore({
-        getDatabase: () => ctx.db,
+  it("persists hideBalanceOnStartup and re-applies masking only on startup/resume", () => {
+    const createRelaunchedStore = (db: ReturnType<typeof createTestDatabase>["db"]) =>
+      createTransactionStore({
+        getDatabase: () => db,
         exportBackupToFile: async () => ({
           fileName: "moneyme-test.json",
           uri: "file:///tmp/moneyme-test.json",
@@ -802,12 +813,83 @@ describe("useTransactionStore core", () => {
         notifyUncategorizedRecipients: async () => undefined,
         clearUncategorizedNotification: async () => undefined,
       });
-      relaunched.getState().bootstrap();
-      assert.equal(relaunched.getState().hideAmounts, true);
 
-      relaunched.getState().setHideAmounts(false);
-      assert.equal(relaunched.getState().hideAmounts, false);
-      assert.equal(getHideAmounts(ctx.db), false);
+    const ctx = createTestStore();
+    try {
+      // Repository round-trip uses the existing "hide_amounts" key.
+      assert.equal(getHideBalanceOnStartup(ctx.db), false);
+      assert.equal(saveHideBalanceOnStartup(ctx.db, true), true);
+      assert.equal(getHideBalanceOnStartup(ctx.db), true);
+      assert.equal(getSetting(ctx.db, "hide_amounts"), "1");
+      assert.equal(saveHideBalanceOnStartup(ctx.db, false), false);
+      assert.equal(getHideBalanceOnStartup(ctx.db), false);
+      assert.equal(getSetting(ctx.db, "hide_amounts"), "0");
+
+      // Disabled: starts visible; in-session eye toggle does not persist.
+      ctx.store.getState().bootstrap();
+      assert.equal(ctx.store.getState().hideBalanceOnStartup, false);
+      assert.equal(ctx.store.getState().hideAmounts, false);
+
+      ctx.store.getState().toggleHideAmounts();
+      assert.equal(ctx.store.getState().hideAmounts, true);
+      assert.equal(ctx.store.getState().hideBalanceOnStartup, false);
+      assert.equal(getHideBalanceOnStartup(ctx.db), false);
+
+      ctx.store.getState().setHideAmounts(false);
+      assert.equal(ctx.store.getState().hideAmounts, false);
+      ctx.store.getState().applyStartupBalancePrivacy();
+      assert.equal(ctx.store.getState().hideAmounts, false);
+
+      const relaunchedDisabled = createRelaunchedStore(ctx.db);
+      relaunchedDisabled.getState().bootstrap();
+      assert.equal(relaunchedDisabled.getState().hideBalanceOnStartup, false);
+      assert.equal(relaunchedDisabled.getState().hideAmounts, false);
+
+      // Enabling the setting persists true without forcibly hiding the current session.
+      ctx.store.getState().setHideBalanceOnStartup(true);
+      assert.equal(ctx.store.getState().hideBalanceOnStartup, true);
+      assert.equal(getHideBalanceOnStartup(ctx.db), true);
+      assert.equal(ctx.store.getState().hideAmounts, false);
+
+      // Relaunching starts hidden.
+      const relaunchedEnabled = createRelaunchedStore(ctx.db);
+      relaunchedEnabled.getState().bootstrap();
+      assert.equal(relaunchedEnabled.getState().hideBalanceOnStartup, true);
+      assert.equal(relaunchedEnabled.getState().hideAmounts, true);
+
+      // Eye icon reveals amounts for the active session without changing the setting.
+      relaunchedEnabled.getState().toggleHideAmounts();
+      assert.equal(relaunchedEnabled.getState().hideAmounts, false);
+      assert.equal(relaunchedEnabled.getState().hideBalanceOnStartup, true);
+      assert.equal(getHideBalanceOnStartup(ctx.db), true);
+
+      // Refresh preserves in-session visibility.
+      relaunchedEnabled.getState().refresh();
+      assert.equal(relaunchedEnabled.getState().hideAmounts, false);
+      assert.equal(relaunchedEnabled.getState().hideBalanceOnStartup, true);
+
+      // Returning from background / re-entering the app hides balances again.
+      relaunchedEnabled.getState().applyStartupBalancePrivacy();
+      assert.equal(relaunchedEnabled.getState().hideAmounts, true);
+
+      // Revealing again and cold-relaunching starts hidden.
+      relaunchedEnabled.getState().toggleHideAmounts();
+      assert.equal(relaunchedEnabled.getState().hideAmounts, false);
+
+      const coldRelaunch = createRelaunchedStore(ctx.db);
+      coldRelaunch.getState().bootstrap();
+      assert.equal(coldRelaunch.getState().hideBalanceOnStartup, true);
+      assert.equal(coldRelaunch.getState().hideAmounts, true);
+
+      // Disabling persists false; next cold relaunch starts visible.
+      coldRelaunch.getState().setHideBalanceOnStartup(false);
+      assert.equal(coldRelaunch.getState().hideBalanceOnStartup, false);
+      assert.equal(getHideBalanceOnStartup(ctx.db), false);
+
+      const relaunchedAfterDisable = createRelaunchedStore(ctx.db);
+      relaunchedAfterDisable.getState().bootstrap();
+      assert.equal(relaunchedAfterDisable.getState().hideBalanceOnStartup, false);
+      assert.equal(relaunchedAfterDisable.getState().hideAmounts, false);
     } finally {
       ctx.close();
     }
@@ -958,6 +1040,64 @@ describe("useTransactionStore core", () => {
       // removeTransaction deletes transfer cleanly.
       assert.equal(ctx.store.getState().removeTransaction(created.id), true);
       assert.equal(ctx.store.getState().transactions.length, 0);
+    } finally {
+      ctx.close();
+    }
+  });
+
+  it("updates userName via updateUserName, persists across relaunches, and leaves onboarding/accounts unchanged", () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+      assert.equal(
+        ctx.store.getState().completeOnboarding(["GPay", "Cash"], "Saran"),
+        true
+      );
+      assert.equal(ctx.store.getState().onboardingCompleted, true);
+      assert.deepEqual(ctx.store.getState().accounts, ["GPay", "Cash"]);
+
+      // Trims/collapses whitespace and persists.
+      assert.equal(
+        ctx.store.getState().updateUserName("   Sree   Saran  "),
+        true
+      );
+      assert.equal(ctx.store.getState().userName, "Sree Saran");
+      assert.equal(ctx.store.getState().onboardingCompleted, true);
+      assert.deepEqual(ctx.store.getState().accounts, ["GPay", "Cash"]);
+      assert.equal(ctx.store.getState().toast?.tone, "success");
+      assert.equal(
+        ctx.store.getState().toast?.message,
+        "Display name updated."
+      );
+
+      // Persists across relaunched store sharing the same SQLite DB.
+      const relaunched = createTransactionStore({
+        getDatabase: () => ctx.db,
+        exportBackupToFile: async () => ({
+          fileName: "moneyme-test.json",
+          uri: "file:///tmp/moneyme-test.json",
+        }),
+        notifyUncategorizedRecipients: async () => undefined,
+        clearUncategorizedNotification: async () => undefined,
+      });
+      relaunched.getState().bootstrap();
+      assert.equal(relaunched.getState().userName, "Sree Saran");
+      assert.equal(relaunched.getState().onboardingCompleted, true);
+      assert.deepEqual(relaunched.getState().accounts, ["GPay", "Cash"]);
+
+      // Clearing resets to empty string without altering onboarding/accounts.
+      assert.equal(relaunched.getState().updateUserName("   "), true);
+      assert.equal(relaunched.getState().userName, "");
+      assert.equal(getOnboardingState(ctx.db).userName, "");
+      assert.equal(getOnboardingState(ctx.db).onboardingCompleted, true);
+      assert.deepEqual(getOnboardingState(ctx.db).selectedAccounts, [
+        "GPay",
+        "Cash",
+      ]);
+      assert.equal(
+        relaunched.getState().toast?.message,
+        "Display name cleared."
+      );
     } finally {
       ctx.close();
     }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
   RefreshControl,
@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { useIsFocused } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getFloatingNavBottomPadding } from "@/components/BottomNav";
@@ -70,8 +71,23 @@ export default function SummaryScreen() {
   const [selectedKey, setSelectedKey] = useState<string>(
     () => months[0]?.key ?? ""
   );
+  const [scrollResetKey, setScrollResetKey] = useState(0);
   const [breakdownDirection, setBreakdownDirection] =
     useState<CashflowDirection>("debit");
+
+  const isFocused = useIsFocused();
+  const latestMonthKeyRef = useRef(months[0]?.key ?? "");
+  latestMonthKeyRef.current = months[0]?.key ?? "";
+
+  useEffect(() => {
+    if (!isFocused) {
+      return;
+    }
+    if (latestMonthKeyRef.current) {
+      setSelectedKey(latestMonthKeyRef.current);
+    }
+    setScrollResetKey((k) => k + 1);
+  }, [isFocused]);
 
   useEffect(() => {
     if (months.length > 0 && !months.some((m) => m.key === selectedKey)) {
@@ -133,6 +149,7 @@ export default function SummaryScreen() {
           onChange={setSelectedKey}
           scrollable={months.length > 3}
           initialScrollPosition="end"
+          scrollResetKey={scrollResetKey}
           style={styles.monthSegment}
         />
 
@@ -154,7 +171,12 @@ export default function SummaryScreen() {
               Spent
             </Text>
             <View>
-              <Text style={[typography.bentoValue, { color: colors.text }]}>
+              <Text
+                style={[typography.bentoValue, { color: colors.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+              >
                 {formatMaskedCurrency(
                   formatCompactInr(summary.totalDebitMinor, {
                     compactThresholdRupees: 100000,
@@ -192,7 +214,12 @@ export default function SummaryScreen() {
               Received
             </Text>
             <View>
-              <Text style={[typography.bentoValue, { color: colors.success }]}>
+              <Text
+                style={[typography.bentoValue, { color: colors.success }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.85}
+              >
                 {formatMaskedCurrency(
                   formatCompactInr(summary.totalCreditMinor, {
                     compactThresholdRupees: 1000,
@@ -298,7 +325,7 @@ export default function SummaryScreen() {
                       <CategoryBadge
                         icon={item.categoryIcon}
                         color={item.categoryColor}
-                        size={22}
+                        size={28}
                         uncategorized={isUncat}
                       />
                       <Text

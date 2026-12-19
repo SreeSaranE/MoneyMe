@@ -1,5 +1,6 @@
-import { memo, useRef, type ComponentRef } from "react";
+import { memo, useEffect, useRef, type ComponentRef } from "react";
 import {
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -83,9 +84,53 @@ export const PartyStep = memo(function PartyStep({
   const reduceMotion = useReduceMotion();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const fallbackHeightRef = useRef(0);
+  const pendingFallbackScrollRef = useRef(false);
+  const fallbackScrollRafRef = useRef<number | null>(null);
   if (fallback === null) {
     fallbackHeightRef.current = 0;
   }
+
+  useEffect(() => {
+    if (fallback === null) {
+      pendingFallbackScrollRef.current = false;
+      if (fallbackScrollRafRef.current !== null) {
+        cancelAnimationFrame(fallbackScrollRafRef.current);
+        fallbackScrollRafRef.current = null;
+      }
+      return;
+    }
+
+    const showSub = Keyboard.addListener("keyboardDidShow", () => {
+      if (!pendingFallbackScrollRef.current || fallbackHeightRef.current <= 0) {
+        return;
+      }
+      pendingFallbackScrollRef.current = false;
+      if (fallbackScrollRafRef.current !== null) {
+        cancelAnimationFrame(fallbackScrollRafRef.current);
+      }
+      fallbackScrollRafRef.current = requestAnimationFrame(() => {
+        fallbackScrollRafRef.current = null;
+        scrollRef.current?.scrollTo({
+          y: fallbackHeightRef.current,
+          animated: !reduceMotion,
+        });
+      });
+    });
+
+    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
+      pendingFallbackScrollRef.current = false;
+    });
+
+    return () => {
+      pendingFallbackScrollRef.current = false;
+      if (fallbackScrollRafRef.current !== null) {
+        cancelAnimationFrame(fallbackScrollRafRef.current);
+        fallbackScrollRafRef.current = null;
+      }
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [fallback, reduceMotion]);
 
   const isCredit = direction === "credit";
   const stepTitle = step === "from" ? "From" : "To";
@@ -166,10 +211,14 @@ export const PartyStep = memo(function PartyStep({
             returnKeyType="done"
             onFocus={() => {
               if (fallback !== null && fallbackHeightRef.current > 0) {
-                scrollRef.current?.scrollTo({
-                  y: fallbackHeightRef.current,
-                  animated: !reduceMotion,
-                });
+                if (Keyboard.isVisible()) {
+                  scrollRef.current?.scrollTo({
+                    y: fallbackHeightRef.current,
+                    animated: !reduceMotion,
+                  });
+                } else {
+                  pendingFallbackScrollRef.current = true;
+                }
               }
             }}
             onSubmitEditing={

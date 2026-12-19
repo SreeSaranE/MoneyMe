@@ -615,6 +615,36 @@ describe("shareRouting", () => {
         params: { tab: "rules" },
       }
     );
+    assert.deepEqual(
+      resolveSupportedNotificationRoute("/transactions", "id_tx:250"),
+      {
+        dedupeKey: "id_tx:250",
+        pathname: "/transactions",
+      }
+    );
+    assert.deepEqual(
+      resolveSupportedNotificationRoute(
+        "/transaction-form?mode=fallback",
+        "id_fb:260",
+        {
+          fallback: {
+            rawTitle: "IMG_42.png",
+            reason: "Could not read",
+            imageUri: "file:///cache/42.png",
+          },
+        }
+      ),
+      {
+        dedupeKey: "id_fb:260",
+        pathname: "/transaction-form",
+        params: { mode: "fallback" },
+        fallback: {
+          rawTitle: "IMG_42.png",
+          reason: "Could not read",
+          imageUri: "file:///cache/42.png",
+        },
+      }
+    );
     assert.equal(resolveSupportedNotificationRoute("/other", "id3:300"), null);
     assert.equal(resolveSupportedNotificationRoute(undefined, "id4:400"), null);
 

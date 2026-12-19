@@ -14,6 +14,7 @@ import {
 } from "@/components/ui";
 import { getDatabase } from "@/data/db/client";
 import { buildCapturedShareEvent } from "@/features/share-intake/probeUtils";
+import { runBackgroundShareTask } from "@/features/share-intake/registerBackgroundShareTask";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
@@ -113,6 +114,39 @@ export default function ShareProbeScreen() {
     }
   };
 
+  const handleSimulateBackgroundShare = () => {
+    const epochSec = Math.floor(Date.now() / 1000);
+    void runBackgroundShareTask({
+      payloadJson: JSON.stringify({
+        files: [
+          {
+            fileName: `${epochSec} - 10.00 To K M STORES on Google Pay.png`,
+            mimeType: "image/png",
+            path: "",
+            size: 197046,
+          },
+        ],
+        receivedAtMs: Date.now(),
+      }),
+    });
+  };
+
+  const handleSimulateBackgroundUnmatchedShare = () => {
+    void runBackgroundShareTask({
+      payloadJson: JSON.stringify({
+        files: [
+          {
+            fileName: `Screenshot_${Date.now()}.png`,
+            mimeType: "image/png",
+            path: "",
+            size: 120000,
+          },
+        ],
+        receivedAtMs: Date.now(),
+      }),
+    });
+  };
+
   return (
     <SafeAreaView
       style={[styles.safeArea, { backgroundColor: colors.bg }]}
@@ -190,6 +224,20 @@ export default function ShareProbeScreen() {
             size="md"
             fullWidth
             onPress={handleSimulateUnmatchedShare}
+          />
+          <PillButton
+            label="Simulate Background Share (Notification)"
+            variant="outline"
+            size="md"
+            fullWidth
+            onPress={handleSimulateBackgroundShare}
+          />
+          <PillButton
+            label="Simulate Background Error Notification"
+            variant="outline"
+            size="md"
+            fullWidth
+            onPress={handleSimulateBackgroundUnmatchedShare}
           />
           <PillButton
             label="Reset Native Intent State"

@@ -4,6 +4,7 @@ import * as Notifications from "expo-notifications";
 import {
   buildUncategorizedNotificationBody,
   createNotificationController,
+  SHARE_RESULT_CHANNEL_ID,
 } from "./notificationController";
 
 const controller = createNotificationController({
@@ -19,6 +20,15 @@ const controller = createNotificationController({
     });
   },
   async setNotificationChannelAsync(channelId) {
+    if (channelId === SHARE_RESULT_CHANNEL_ID) {
+      await Notifications.setNotificationChannelAsync(channelId, {
+        name: "Share Intake Updates",
+        importance: Notifications.AndroidImportance.HIGH,
+        enableVibrate: true,
+        showBadge: true,
+      });
+      return;
+    }
     await Notifications.setNotificationChannelAsync(channelId, {
       name: "Uncategorized Recipients",
       importance: Notifications.AndroidImportance.DEFAULT,
@@ -46,7 +56,7 @@ const controller = createNotificationController({
       content: {
         title: input.title,
         body: input.body,
-        data: { route: input.route },
+        data: { ...(input.data ?? {}), route: input.route },
       },
       trigger:
         Platform.OS === "android" ? { channelId: input.channelId } : null,
@@ -58,6 +68,19 @@ export { buildUncategorizedNotificationBody };
 
 export function configureLocalNotifications(): Promise<void> {
   return controller.configureLocalNotifications();
+}
+
+export function requestNotificationPermission(): Promise<boolean> {
+  return controller.requestNotificationPermission();
+}
+
+export function notifyShareIntakeResult(input: {
+  title: string;
+  body: string;
+  route: string;
+  data?: Record<string, unknown>;
+}): Promise<boolean> {
+  return controller.notifyShareIntakeResult(input);
 }
 
 /**

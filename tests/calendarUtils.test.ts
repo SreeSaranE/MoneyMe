@@ -9,6 +9,8 @@ import {
   isSameDay,
   isSameMonth,
   isWithinRange,
+  toDateKey,
+  toMonthKey,
 } from "@/components/ui/calendarUtils";
 
 describe("calendarUtils", () => {
@@ -168,5 +170,29 @@ describe("calendarUtils", () => {
       assert.equal(d.getHours(), 0);
       assert.equal(d.getMinutes(), 0);
     }
+  });
+
+  it("toDateKey ignores time-of-day and distinguishes days, months, and years", () => {
+    const morning = new Date(2026, 11, 16, 8, 5);
+    const lateNight = new Date(2026, 11, 16, 23, 59);
+    const nextDay = new Date(2026, 11, 17, 8, 5);
+    const prevMonth = new Date(2026, 10, 16, 8, 5);
+    const prevYear = new Date(2025, 11, 16, 8, 5);
+
+    assert.equal(toDateKey(morning), toDateKey(lateNight));
+    assert.notEqual(toDateKey(morning), toDateKey(nextDay));
+    assert.notEqual(toDateKey(morning), toDateKey(prevMonth));
+    assert.notEqual(toDateKey(morning), toDateKey(prevYear));
+  });
+
+  it("toMonthKey ignores day-of-month and time-of-day and distinguishes months and years", () => {
+    const monthStart = new Date(2026, 11, 1, 0, 0);
+    const monthEnd = new Date(2026, 11, 31, 23, 59);
+    const prevMonth = new Date(2026, 10, 1, 0, 0);
+    const prevYear = new Date(2025, 11, 1, 0, 0);
+
+    assert.equal(toMonthKey(monthStart), toMonthKey(monthEnd));
+    assert.notEqual(toMonthKey(monthStart), toMonthKey(prevMonth));
+    assert.notEqual(toMonthKey(monthStart), toMonthKey(prevYear));
   });
 });

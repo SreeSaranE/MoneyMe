@@ -4,7 +4,10 @@ import * as Notifications from "expo-notifications";
 import { router, useSegments } from "expo-router";
 import { useShareIntentContext } from "expo-share-intent";
 
-import { configureLocalNotifications } from "@/features/categorization/notifications";
+import {
+  configureLocalNotifications,
+  requestNotificationPermission,
+} from "@/features/categorization/notifications";
 import { createShareIntentDeduplicator } from "@/features/share-intake/shareDeduplicator";
 import {
   createDeferredFallbackRouter,
@@ -54,7 +57,19 @@ export function ShareIntentListener() {
 
   const dispatchNotificationRoute = useCallback(
     (target: PendingNotificationRoute) => {
-      router.navigate({ pathname: target.pathname, params: target.params });
+      if (target.pathname === "/transaction-form" && target.fallback) {
+        const state = useTransactionStore.getState();
+        if (state.pendingFallbackQueue.length === 0) {
+          state.enqueuePendingFallback(target.fallback);
+        }
+      }
+
+      if (target.params) {
+        router.navigate({ pathname: target.pathname, params: target.params });
+      } else {
+        router.navigate(target.pathname);
+      }
+
       try {
         Notifications.clearLastNotificationResponse();
       } catch {
@@ -69,6 +84,15 @@ export function ShareIntentListener() {
     void configureLocalNotifications();
   }, [bootstrap]);
 
+  const hasRequestedNotifPermissionRef = useRef(false);
+  useEffect(() => {
+    if (!mainAppReady || hasRequestedNotifPermissionRef.current) {
+      return;
+    }
+    hasRequestedNotifPermissionRef.current = true;
+    void requestNotificationPermission();
+  }, [mainAppReady]);
+
   useEffect(() => {
     const routeFromResponse = (
       response: Notifications.NotificationResponse | null
@@ -77,9 +101,13 @@ export function ShareIntentListener() {
         return;
       }
       const dedupeKey = `${response.notification.request.identifier}:${response.notification.date}`;
+      const rawData = response.notification.request.content.data as
+        | Record<string, unknown>
+        | undefined;
       const route = resolveSupportedNotificationRoute(
-        response.notification.request.content.data?.route,
-        dedupeKey
+        rawData?.route,
+        dedupeKey,
+        rawData
       );
       const immediate = notificationRouter.onNotificationResponse(
         route,

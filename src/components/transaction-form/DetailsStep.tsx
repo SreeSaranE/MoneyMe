@@ -21,6 +21,7 @@ import {
 import type { CategoryRecord } from "@/data/db/types";
 import type { CashflowDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
+import { getContrastingIconColor } from "@/features/categorization/categoryIcons";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatTransactionDate } from "@/utils/formatters";
 import {
@@ -43,7 +44,7 @@ const ProductRowItem = memo(function ProductRowItem({
   item: ProductDraft;
   onUpdate: (id: number, field: "name" | "amount", value: string) => void;
   onRemove: (id: number) => void;
-  onFocusField: () => void;
+  onFocusField?: () => void;
   registerNameRef: (
     id: number,
     node: ComponentRef<typeof TextInput> | null
@@ -75,6 +76,7 @@ const ProductRowItem = memo(function ProductRowItem({
         placeholder="Product"
         placeholderTextColor={colors.textTertiary}
         returnKeyType="next"
+        submitBehavior="submit"
         onSubmitEditing={() => onFocusAmount(item.id)}
         onFocus={onFocusField}
         style={[
@@ -215,7 +217,7 @@ export const DetailsStep = memo(function DetailsStep({
   onSave,
   onDelete,
 }: DetailsStepProps) {
-  const { colors, radii, spacing } = useTheme();
+  const { colors, isDark, radii, spacing } = useTheme();
   const isCredit = direction === "credit";
 
   const renderAccountRow = (label: string) => (
@@ -484,7 +486,7 @@ export const DetailsStep = memo(function DetailsStep({
             <CategoryBadge
               icon={selectedCategory?.icon}
               color={selectedCategory?.color}
-              size={22}
+              size={26}
               uncategorized={validCategoryId === null}
             />
             <Text
@@ -543,7 +545,7 @@ export const DetailsStep = memo(function DetailsStep({
                 leading={
                   <CategoryIcon
                     name={null}
-                    size={14}
+                    size={16}
                     color={
                       validCategoryId === null ? colors.bg : colors.warning
                     }
@@ -572,11 +574,15 @@ export const DetailsStep = memo(function DetailsStep({
                     leading={
                       <CategoryIcon
                         name={cat.icon}
-                        size={14}
+                        size={16}
                         color={
                           active
                             ? colors.bg
-                            : (cat.color ?? colors.textSecondary)
+                            : getContrastingIconColor(
+                                cat.color,
+                                isDark,
+                                colors.text
+                              )
                         }
                       />
                     }
@@ -675,7 +681,7 @@ export const DetailsStep = memo(function DetailsStep({
             placeholder="Add a note..."
             placeholderTextColor={colors.textTertiary}
             returnKeyType="done"
-            onFocus={onScrollToBottom}
+            onFocus={products.length === 0 ? onScrollToBottom : undefined}
             style={[
               styles.noteInput,
               !description.trim() && styles.notePlaceholder,
@@ -716,13 +722,15 @@ export const DetailsStep = memo(function DetailsStep({
 
         {products.length > 0 ? (
           <View style={styles.productsList}>
-            {products.map((item) => (
+            {products.map((item, idx) => (
               <ProductRowItem
                 key={item.id}
                 item={item}
                 onUpdate={onUpdateProduct}
                 onRemove={onRemoveProduct}
-                onFocusField={onScrollToBottom}
+                onFocusField={
+                  idx === products.length - 1 ? onScrollToBottom : undefined
+                }
                 registerNameRef={registerProductNameRef}
                 registerAmountRef={registerProductAmountRef}
                 onFocusAmount={onFocusProductAmount}

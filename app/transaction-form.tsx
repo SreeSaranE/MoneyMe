@@ -489,6 +489,7 @@ export default function TransactionFormScreen() {
 
   const handleSelectRecipient = useCallback(
     (selection: RecipientSelection) => {
+      Keyboard.dismiss();
       setCounterparty(selection.displayName);
       if (selection.isExisting && selection.categoryId !== null) {
         setSelectedCategoryId(selection.categoryId);
@@ -529,6 +530,7 @@ export default function TransactionFormScreen() {
   );
 
   const navigateExit = useCallback(() => {
+    Keyboard.dismiss();
     if (router.canGoBack()) {
       router.back();
     } else {
@@ -683,6 +685,7 @@ export default function TransactionFormScreen() {
       setStep("from");
       return;
     }
+    setOpenDrawer(null);
     setStep("to");
   }, [isEditMode, step, handleCancel, handlePromptCancel]);
 
@@ -868,6 +871,7 @@ export default function TransactionFormScreen() {
   ]);
 
   const handleToggleDrawer = useCallback((drawer: "account" | "category") => {
+    Keyboard.dismiss();
     setOpenDrawer((prev) => (prev === drawer ? null : drawer));
   }, []);
 
@@ -926,11 +930,12 @@ export default function TransactionFormScreen() {
     if (scrollTimerRef.current !== null) {
       clearTimeout(scrollTimerRef.current);
     }
+    const delayMs = Keyboard.isVisible() ? 80 : 280;
     scrollTimerRef.current = setTimeout(() => {
       scrollTimerRef.current = null;
-      scrollViewRef.current?.scrollToEnd({ animated: true });
-    }, 120);
-  }, []);
+      scrollViewRef.current?.scrollToEnd({ animated: !reduceMotion });
+    }, delayMs);
+  }, [reduceMotion]);
 
   useEffect(() => {
     if (autoFocusProductId === null) {
@@ -938,11 +943,11 @@ export default function TransactionFormScreen() {
     }
     const timer = setTimeout(() => {
       productNameRefs.current.get(autoFocusProductId)?.focus();
-      scrollViewRef.current?.scrollToEnd({ animated: true });
+      scrollToBottom();
       setAutoFocusProductId(null);
     }, 50);
     return () => clearTimeout(timer);
-  }, [autoFocusProductId]);
+  }, [autoFocusProductId, scrollToBottom]);
 
   const registerProductNameRef = useCallback(
     (id: number, node: ComponentRef<typeof TextInput> | null) => {

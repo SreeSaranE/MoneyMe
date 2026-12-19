@@ -14,3 +14,24 @@ export function computeKeyboardOverlap(
   const raw = Math.round(containerBottom - keyboardScreenY);
   return raw > 2 ? raw : 0;
 }
+
+/**
+ * Computes the ToastBanner's `bottom` offset. When the keyboard is visible,
+ * positions the toast 16 DIPs above the keyboard using only the measured
+ * container overlap (so `adjustResize` screens don't double-count IME height).
+ */
+export function computeToastBottomOffset(params: {
+  insetBottom: number;
+  bottomOffset: number;
+  keyboardVisible: boolean;
+  keyboardOverlap: number;
+}): number {
+  if (!params.keyboardVisible) {
+    return Math.max(params.insetBottom, 16) + params.bottomOffset;
+  }
+  const safeOverlap =
+    Number.isFinite(params.keyboardOverlap) && params.keyboardOverlap > 0
+      ? params.keyboardOverlap
+      : 0;
+  return safeOverlap + 16;
+}

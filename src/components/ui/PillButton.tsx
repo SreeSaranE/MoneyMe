@@ -74,9 +74,7 @@ export const PillButton = memo(function PillButton({
         ? styles.sizeLg
         : variant === "dangerText"
           ? styles.sizeDangerText
-          : variant === "outline"
-            ? styles.sizeOutlineMd
-            : styles.sizeMd;
+          : styles.sizeMd;
 
   const textSize =
     size === "sm"
@@ -156,10 +154,6 @@ const styles = StyleSheet.create({
   sizeMd: {
     height: 40,
     paddingHorizontal: 16,
-  },
-  sizeOutlineMd: {
-    height: 46,
-    paddingHorizontal: 18,
   },
   sizeDangerText: {
     height: 42,

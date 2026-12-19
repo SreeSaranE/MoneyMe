@@ -1,4 +1,12 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import {
   FlatList,
   Keyboard,
@@ -22,6 +30,7 @@ import {
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
 import type { CashflowDirection } from "@/features/parser/types";
+import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
 export interface RecipientSelection {
@@ -122,40 +131,29 @@ export function RecipientPickerModal({
 }: RecipientPickerModalProps) {
   const { colors, radii } = useTheme();
   const insets = useSafeAreaInsets();
+  const backdropRef = useRef<ComponentRef<typeof View>>(null);
   const [query, setQuery] = useState("");
-  const [keyboardInset, setKeyboardInset] = useState(0);
   const [keepActive, setKeepActive] = useState(visible);
   const isActive = visible || keepActive;
+  const { overlap: keyboardOverlap, onLayout: handleBackdropLayout } =
+    useAndroidKeyboardOverlap(backdropRef, isActive);
 
   useEffect(() => {
     if (visible) {
       setKeepActive(true);
       setQuery("");
-      setKeyboardInset(0);
     }
   }, [visible]);
 
   const handleDismissed = useCallback(() => {
     setKeepActive(false);
     setQuery("");
-    setKeyboardInset(0);
   }, []);
 
-  useEffect(() => {
-    if (!isActive) {
-      return;
-    }
-    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
-      setKeyboardInset(e.endCoordinates.height);
-    });
-    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
-      setKeyboardInset(0);
-    });
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [isActive]);
+  const handleClose = useCallback(() => {
+    Keyboard.dismiss();
+    onClose();
+  }, [onClose]);
 
   const trimmed = query.trim();
   const lowerQuery = trimmed.toLowerCase();
@@ -216,6 +214,7 @@ export function RecipientPickerModal({
 
   const handlePickExisting = useCallback(
     (r: RecipientSummary) => {
+      Keyboard.dismiss();
       onSelect({
         displayName: r.displayName,
         categoryId: direction === "credit" ? r.creditCategoryId : r.categoryId,
@@ -242,6 +241,7 @@ export function RecipientPickerModal({
     if (!trimmed) {
       return;
     }
+    Keyboard.dismiss();
     onSelect({
       displayName: trimmed,
       categoryId: null,
@@ -252,9 +252,11 @@ export function RecipientPickerModal({
   return (
     <BottomSheetModal
       visible={visible}
-      onClose={onClose}
+      onClose={handleClose}
       onDismissed={handleDismissed}
       backdropAccessibilityLabel="Close recipient picker"
+      backdropRef={backdropRef}
+      onBackdropLayout={handleBackdropLayout}
       sheetStyle={[
         styles.panel,
         {
@@ -279,7 +281,7 @@ export function RecipientPickerModal({
               {direction === "credit" ? "Select Sender" : "Select Recipient"}
             </Text>
             <Pressable
-              onPress={onClose}
+              onPress={handleClose}
               accessibilityLabel="Close recipient picker"
               style={({ pressed }) => [
                 styles.closeBtn,
@@ -432,7 +434,7 @@ export function RecipientPickerModal({
             windowSize={7}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={{
-              paddingBottom: keyboardInset > 0 ? keyboardInset + 16 : 16,
+              paddingBottom: keyboardOverlap > 0 ? keyboardOverlap + 16 : 16,
             }}
             ListEmptyComponent={
               <View style={styles.emptyBox}>

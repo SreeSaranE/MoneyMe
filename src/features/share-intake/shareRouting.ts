@@ -67,21 +67,99 @@ export function createDeferredFallbackRouter(): DeferredFallbackRouter {
   };
 }
 
-export interface PendingNotificationRoute {
-  dedupeKey: string;
-  pathname: "/categories";
-  params: { tab: "rules" };
+import type { PendingShareFallback } from "@/store/transactionStoreCore";
+
+export type PendingNotificationRoute =
+  | {
+      dedupeKey: string;
+      pathname: "/categories";
+      params: { tab: "rules" };
+    }
+  | {
+      dedupeKey: string;
+      pathname: "/transactions";
+      params?: undefined;
+    }
+  | {
+      dedupeKey: string;
+      pathname: "/transaction-form";
+      params: { mode: "fallback" };
+      fallback?: PendingShareFallback;
+    };
+
+function extractFallbackFromData(
+  rawData?: Record<string, unknown> | null
+): PendingShareFallback | undefined {
+  if (!rawData || typeof rawData !== "object" || Array.isArray(rawData)) {
+    return undefined;
+  }
+
+  const nested = rawData.fallback;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    const rec = nested as Record<string, unknown>;
+    const rawTitle = typeof rec.rawTitle === "string" ? rec.rawTitle : "";
+    const reason =
+      typeof rec.reason === "string" && rec.reason.trim().length > 0
+        ? rec.reason
+        : "Could not read shared receipt.";
+    const imageUri =
+      typeof rec.imageUri === "string" && rec.imageUri.trim().length > 0
+        ? rec.imageUri
+        : null;
+    return { rawTitle, reason, imageUri };
+  }
+
+  if (
+    typeof rawData.fallbackRawTitle === "string" ||
+    typeof rawData.fallbackReason === "string" ||
+    typeof rawData.fallbackImageUri === "string"
+  ) {
+    return {
+      rawTitle:
+        typeof rawData.fallbackRawTitle === "string"
+          ? rawData.fallbackRawTitle
+          : "",
+      reason:
+        typeof rawData.fallbackReason === "string" &&
+        rawData.fallbackReason.trim().length > 0
+          ? rawData.fallbackReason
+          : "Could not read shared receipt.",
+      imageUri:
+        typeof rawData.fallbackImageUri === "string" &&
+        rawData.fallbackImageUri.trim().length > 0
+          ? rawData.fallbackImageUri
+          : null,
+    };
+  }
+
+  return undefined;
 }
 
 export function resolveSupportedNotificationRoute(
   rawRoute: unknown,
-  dedupeKey: string
+  dedupeKey: string,
+  rawData?: Record<string, unknown> | null
 ): PendingNotificationRoute | null {
   if (rawRoute === "/categories?tab=rules" || rawRoute === "/categorize") {
     return {
       dedupeKey,
       pathname: "/categories",
       params: { tab: "rules" },
+    };
+  }
+  if (rawRoute === "/transactions") {
+    return {
+      dedupeKey,
+      pathname: "/transactions",
+    };
+  }
+  if (rawRoute === "/transaction-form?mode=fallback") {
+    const fallback = extractFallbackFromData(rawData);
+    return {
+      dedupeKey,
+      pathname: "/transaction-form",
+      params: { mode: "fallback" },
+      ...(fallback ? { fallback } : {}),
     };
   }
   return null;

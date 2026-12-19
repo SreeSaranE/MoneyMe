@@ -25,6 +25,7 @@ import {
   MONTH_NAMES,
   SHORT_WEEKDAYS,
   startOfDay,
+  toDateKey,
 } from "@/components/ui/calendarUtils";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -33,6 +34,8 @@ export interface DateTimeSchedulerProps {
   value: Date;
   onChange: (next: Date) => void;
   onNow?: () => void;
+  resetKey?: number;
+  onCalendarToggle?: (open: boolean) => void;
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
 }
@@ -120,6 +123,8 @@ export function DateTimeScheduler({
   value,
   onChange,
   onNow,
+  resetKey,
+  onCalendarToggle,
   children,
   style,
 }: DateTimeSchedulerProps) {
@@ -144,22 +149,51 @@ export function DateTimeScheduler({
     []
   );
 
-  // Sync week strip when value jumps outside current week (e.g. Now).
-  const valueMs = value.getTime();
-  const prevValueMsRef = useRef(valueMs);
+  // Sync week strip when the calendar day jumps outside current week (e.g. Now).
+  const valueYear = value.getFullYear();
+  const valueMonth = value.getMonth();
+  const valueDay = value.getDate();
+  const valueDateKey = toDateKey(value);
+  const prevDateKeyRef = useRef(valueDateKey);
   useEffect(() => {
-    if (prevValueMsRef.current === valueMs) {
+    if (prevDateKeyRef.current === valueDateKey) {
       return;
     }
-    prevValueMsRef.current = valueMs;
-    const d = new Date(valueMs);
-    setCalendarMonthIfChanged(d.getFullYear(), d.getMonth());
+    prevDateKeyRef.current = valueDateKey;
+    const d = new Date(valueYear, valueMonth, valueDay);
+    setCalendarMonthIfChanged(valueYear, valueMonth);
     const week = getWeekDays(weekAnchor);
     const inCurrentWeek = week.some((wd) => isSameDay(wd, d));
     if (!inCurrentWeek) {
-      setWeekAnchor(startOfDay(d));
+      setWeekAnchor(d);
     }
-  }, [valueMs, weekAnchor, setCalendarMonthIfChanged]);
+  }, [
+    valueDateKey,
+    valueYear,
+    valueMonth,
+    valueDay,
+    weekAnchor,
+    setCalendarMonthIfChanged,
+  ]);
+
+  const prevResetKeyRef = useRef(resetKey);
+  useEffect(() => {
+    if (resetKey === undefined || prevResetKeyRef.current === resetKey) {
+      return;
+    }
+    prevResetKeyRef.current = resetKey;
+    prevDateKeyRef.current = valueDateKey;
+    setShowFullCalendar(false);
+    setWeekAnchor(new Date(valueYear, valueMonth, valueDay));
+    setCalendarMonthIfChanged(valueYear, valueMonth);
+  }, [
+    resetKey,
+    valueDateKey,
+    valueYear,
+    valueMonth,
+    valueDay,
+    setCalendarMonthIfChanged,
+  ]);
 
   const weekDays = useMemo(() => getWeekDays(weekAnchor), [weekAnchor]);
 
@@ -194,6 +228,7 @@ export function DateTimeScheduler({
             size="sm"
             onPress={() => {
               const now = new Date();
+              setShowFullCalendar(false);
               setWeekAnchor(startOfDay(now));
               setCalendarMonthIfChanged(now.getFullYear(), now.getMonth());
               onNow();
@@ -206,13 +241,15 @@ export function DateTimeScheduler({
       <View style={styles.monthHeaderRow}>
         <Pressable
           onPress={() => {
-            if (!showFullCalendar) {
+            const nextOpen = !showFullCalendar;
+            if (nextOpen) {
               setCalendarMonthIfChanged(
                 weekAnchor.getFullYear(),
                 weekAnchor.getMonth()
               );
             }
-            setShowFullCalendar((prev) => !prev);
+            setShowFullCalendar(nextOpen);
+            onCalendarToggle?.(nextOpen);
           }}
           accessibilityRole="button"
           accessibilityLabel={
@@ -242,6 +279,7 @@ export function DateTimeScheduler({
           <View style={styles.arrowGroup}>
             <Pressable
               onPress={() => shiftWeek(-7)}
+              hitSlop={{ top: 10, bottom: 10, left: 10, right: 2 }}
               accessibilityRole="button"
               accessibilityLabel="Previous week"
               style={({ pressed }) => [
@@ -260,6 +298,7 @@ export function DateTimeScheduler({
             </Pressable>
             <Pressable
               onPress={() => shiftWeek(7)}
+              hitSlop={{ top: 10, bottom: 10, left: 2, right: 10 }}
               accessibilityRole="button"
               accessibilityLabel="Next week"
               style={({ pressed }) => [

@@ -341,6 +341,7 @@ function DateTimePickerContent({
 
   const [draftMs, setDraftMs] = useState(initialEpochMs);
   const [clockMode, setClockMode] = useState<ClockMode>("hour");
+  const [schedulerResetKey, setSchedulerResetKey] = useState(0);
   const reduceMotion = useReduceMotion();
 
   const initialHourDeg = getInitialClockDeg(initialEpochMs, "hour");
@@ -523,6 +524,7 @@ function DateTimePickerContent({
       setDraftMs(initialEpochMs);
       draftMsRef.current = initialEpochMs;
       setClockMode("hour");
+      setSchedulerResetKey((k) => k + 1);
       knobScaleAnim.stopAnimation();
       dialOpacityAnim.stopAnimation();
       dialScaleAnim.stopAnimation();
@@ -869,6 +871,8 @@ function DateTimePickerContent({
 
           <DateTimeScheduler
             value={draftDate}
+            resetKey={schedulerResetKey}
+            onCalendarToggle={clearAutoAdvanceTimer}
             onChange={(next) => {
               clearAutoAdvanceTimer();
               const nextMs = next.getTime();

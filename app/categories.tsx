@@ -1,10 +1,12 @@
 import {
   memo,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentRef,
 } from "react";
 import {
   Alert,
@@ -49,13 +51,17 @@ import type {
 } from "@/data/repositories/recipientRepository";
 import {
   DEFAULT_CATEGORY_ICON,
+  getCategoryBadgePalette,
+  getContrastingIconColor,
   getGroupedCategoryIcons,
   getSuggestedCategoryIcons,
   resolveCategoryIconKey,
   type CategoryIconKey,
   type CategoryIconOption,
+  type GroupedCategoryIcons,
 } from "@/features/categorization/categoryIcons";
 import type { CashflowDirection } from "@/features/parser/types";
+import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -188,7 +194,7 @@ const CategoryAssignChip = memo(function CategoryAssignChip({
     direction: CashflowDirection
   ) => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const handlePress = useCallback(() => {
     onAssign(recipientId, category.id, direction);
   }, [onAssign, recipientId, category.id, direction]);
@@ -201,8 +207,12 @@ const CategoryAssignChip = memo(function CategoryAssignChip({
       leading={
         <CategoryIcon
           name={category.icon}
-          size={14}
-          color={selected ? colors.bg : (category.color ?? colors.textSecondary)}
+          size={16}
+          color={
+            selected
+              ? colors.bg
+              : getContrastingIconColor(category.color, isDark, colors.text)
+          }
         />
       }
       onPress={handlePress}
@@ -221,31 +231,43 @@ const IconOptionCell = memo(function IconOptionCell({
   accentColor?: string;
   onSelect: (key: CategoryIconKey) => void;
 }) {
-  const { colors, radii } = useTheme();
-  const activeBg = selected && accentColor ? accentColor : colors.surface;
-  const activeBorder =
-    selected && accentColor ? accentColor : colors.separator;
+  const { colors, isDark } = useTheme();
+  const handlePress = useCallback(() => {
+    onSelect(option.key);
+  }, [onSelect, option.key]);
+  const isTinted = selected && Boolean(accentColor);
+  const palette = isTinted
+    ? getCategoryBadgePalette(accentColor, isDark, colors.text, colors.surface)
+    : null;
+  const activeBg = palette ? palette.bg : colors.surface;
+  const activeBorder = palette ? palette.fg : colors.separator;
+  const iconColor = palette
+    ? palette.fg
+    : isDark
+      ? "#D4D4D8"
+      : "#3F3F46";
 
   return (
     <Pressable
-      onPress={() => onSelect(option.key)}
+      onPress={handlePress}
       accessibilityRole="button"
       accessibilityLabel={option.label}
       accessibilityState={{ selected }}
       style={({ pressed }) => [
         styles.iconCell,
         {
-          borderRadius: radii.sm,
           backgroundColor: activeBg,
           borderColor: activeBorder,
+          borderWidth: isTinted ? 1.5 : StyleSheet.hairlineWidth,
           opacity: pressed ? 0.72 : 1,
         },
       ]}
     >
       <CategoryIcon
         name={option.key}
-        size={22}
-        color={selected ? "#FFFFFF" : colors.textSecondary}
+        size={20}
+        strokeWidth={1.9}
+        color={iconColor}
       />
     </Pressable>
   );
@@ -375,7 +397,7 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
             <CategoryBadge
               icon={rule.categoryIcon}
               color={rule.categoryColor ?? colors.success}
-              size={32}
+              size={36}
             />
             <View style={styles.listRowLeft}>
               <View style={styles.ruleTitleRow}>
@@ -485,7 +507,7 @@ const ManageCategoryRow = memo(function ManageCategoryRow({
           <CategoryBadge
             icon={category.icon}
             color={category.color}
-            size={32}
+            size={36}
           />
           <View style={styles.listRowLeft}>
             <Text
@@ -516,11 +538,442 @@ const ManageCategoryRow = memo(function ManageCategoryRow({
   );
 });
 
-export default function CategoriesScreen() {
-  const params = useLocalSearchParams<{ tab?: string }>();
-  const { colors, radii, spacing, typography } = useTheme();
+const ColorSwatchesSection = memo(function ColorSwatchesSection({
+  selectedColor,
+  onSelectColor,
+}: {
+  selectedColor: string;
+  onSelectColor: (hex: string) => void;
+}) {
+  const { colors, radii } = useTheme();
+
+  return (
+    <>
+      <SectionLabel tight>Color</SectionLabel>
+      <View style={styles.swatchRow}>
+        {COLOR_SWATCHES.map((hex) => {
+          const selected = hex === selectedColor;
+          return (
+            <Pressable
+              key={hex}
+              onPress={() => onSelectColor(hex)}
+              accessibilityLabel={`Color ${hex}`}
+              style={[
+                styles.swatch,
+                {
+                  backgroundColor: hex,
+                  borderRadius: radii.pill,
+                },
+                selected && {
+                  borderWidth: 2.5,
+                  borderColor: colors.text,
+                },
+              ]}
+            />
+          );
+        })}
+      </View>
+    </>
+  );
+});
+
+const SuggestedIconsSection = memo(function SuggestedIconsSection({
+  suggestedIcons,
+  selectedIcon,
+  selectedColor,
+  onSelect,
+}: {
+  suggestedIcons: readonly CategoryIconOption[];
+  selectedIcon: CategoryIconKey;
+  selectedColor: string;
+  onSelect: (key: CategoryIconKey) => void;
+}) {
+  const { colors } = useTheme();
+
+  if (suggestedIcons.length === 0) {
+    return null;
+  }
+
+  return (
+    <View style={styles.iconGroupBlock}>
+      <Text style={[styles.iconGroupTitle, { color: colors.accent }]}>
+        Suggested
+      </Text>
+      <View style={styles.iconGrid}>
+        {suggestedIcons.map((opt) => {
+          const isSelected = opt.key === selectedIcon;
+          return (
+            <IconOptionCell
+              key={`suggested-${opt.key}`}
+              option={opt}
+              selected={isSelected}
+              accentColor={isSelected ? selectedColor : undefined}
+              onSelect={onSelect}
+            />
+          );
+        })}
+      </View>
+    </View>
+  );
+});
+
+const AllCategoryIconsGrid = memo(function AllCategoryIconsGrid({
+  groupedIcons,
+  selectedIcon,
+  selectedColor,
+  onSelect,
+}: {
+  groupedIcons: readonly GroupedCategoryIcons[];
+  selectedIcon: CategoryIconKey;
+  selectedColor: string;
+  onSelect: (key: CategoryIconKey) => void;
+}) {
+  const { colors } = useTheme();
+
+  return (
+    <>
+      {groupedIcons.map(({ group, icons }) => (
+        <View key={group.key} style={styles.iconGroupBlock}>
+          <Text
+            style={[styles.iconGroupTitle, { color: colors.textSecondary }]}
+          >
+            {group.label}
+          </Text>
+          <View style={styles.iconGrid}>
+            {icons.map((opt) => {
+              const isSelected = opt.key === selectedIcon;
+              return (
+                <IconOptionCell
+                  key={opt.key}
+                  option={opt}
+                  selected={isSelected}
+                  accentColor={isSelected ? selectedColor : undefined}
+                  onSelect={onSelect}
+                />
+              );
+            })}
+          </View>
+        </View>
+      ))}
+    </>
+  );
+});
+
+interface CategoryEditorSheetSubmitPayload {
+  editingCategoryId: number | null;
+  name: string;
+  direction: CashflowDirection;
+  color: string;
+  icon: CategoryIconKey;
+}
+
+const CategoryEditorSheet = memo(function CategoryEditorSheet({
+  visible,
+  editingCategory,
+  initialDirection,
+  onClose,
+  onDismissed,
+  onSubmit,
+}: {
+  visible: boolean;
+  editingCategory: CategoryRecord | null;
+  initialDirection: CashflowDirection;
+  onClose: () => void;
+  onDismissed: () => void;
+  onSubmit: (payload: CategoryEditorSheetSubmitPayload) => string | null;
+}) {
+  const { colors, radii } = useTheme();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
+
+  const [selectedDirection, setSelectedDirection] =
+    useState<CashflowDirection>(initialDirection);
+  const [nameInput, setNameInput] = useState("");
+  const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0]);
+  const [manualSelectedIcon, setManualSelectedIcon] =
+    useState<CategoryIconKey | null>(null);
+  const [sheetError, setSheetError] = useState<string | null>(null);
+  const [backdropHeight, setBackdropHeight] = useState(0);
+
+  const sheetBackdropRef = useRef<ComponentRef<typeof View>>(null);
+  const sheetScrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const prevVisibleRef = useRef(false);
+  const prevKeyboardVisibleRef = useRef(false);
+  const prevSuggestedCountRef = useRef(0);
+
+  const {
+    overlap: sheetKeyboardOverlap,
+    keyboardVisible: sheetKeyboardVisible,
+    onLayout: handleSheetKeyboardLayout,
+  } = useAndroidKeyboardOverlap(sheetBackdropRef, visible);
+
+  useEffect(() => {
+    const opening = visible && !prevVisibleRef.current;
+    prevVisibleRef.current = visible;
+    if (!opening) {
+      return;
+    }
+    if (editingCategory) {
+      setSelectedDirection(editingCategory.direction);
+      setNameInput(editingCategory.name);
+      setSelectedColor(editingCategory.color ?? COLOR_SWATCHES[9]);
+      setManualSelectedIcon(resolveCategoryIconKey(editingCategory.icon));
+    } else {
+      setSelectedDirection(initialDirection);
+      setNameInput("");
+      setSelectedColor(COLOR_SWATCHES[0]);
+      setManualSelectedIcon(null);
+    }
+    setSheetError(null);
+    prevKeyboardVisibleRef.current = false;
+    prevSuggestedCountRef.current = 0;
+  }, [visible, editingCategory, initialDirection]);
+
+  const groupedIcons = useMemo(() => getGroupedCategoryIcons(), []);
+  const deferredNameInput = useDeferredValue(nameInput);
+  const suggestedIcons = useMemo(
+    () => getSuggestedCategoryIcons(deferredNameInput, 8),
+    [deferredNameInput]
+  );
+  const effectiveSelectedIcon: CategoryIconKey =
+    manualSelectedIcon ?? suggestedIcons[0]?.key ?? DEFAULT_CATEGORY_ICON;
+
+  useEffect(() => {
+    const kbJustOpened =
+      visible && sheetKeyboardVisible && !prevKeyboardVisibleRef.current;
+    const suggestionsJustAppeared =
+      visible &&
+      sheetKeyboardVisible &&
+      prevSuggestedCountRef.current === 0 &&
+      suggestedIcons.length > 0;
+
+    prevKeyboardVisibleRef.current = visible && sheetKeyboardVisible;
+    prevSuggestedCountRef.current = suggestedIcons.length;
+
+    if (kbJustOpened || suggestionsJustAppeared) {
+      sheetScrollRef.current?.scrollTo({ y: 0, animated: false });
+    }
+  }, [visible, sheetKeyboardVisible, suggestedIcons.length]);
+
+  const effectiveAndroidKeyboardInset =
+    Platform.OS === "android" ? sheetKeyboardOverlap : 0;
+
+  const availableSheetViewport =
+    backdropHeight > 0 ? backdropHeight : windowHeight;
+  const usableSheetViewport = Math.max(
+    240,
+    availableSheetViewport - effectiveAndroidKeyboardInset
+  );
+  const topSheetGuard =
+    Platform.OS === "ios"
+      ? Math.max(insets.top, 20)
+      : Math.max(insets.top, 16);
+  const sheetMaxHeight = Math.max(
+    280,
+    availableSheetViewport - topSheetGuard
+  );
+  const sheetBottomPadding = sheetKeyboardVisible
+    ? effectiveAndroidKeyboardInset + 14
+    : Math.max(insets.bottom, 22);
+  const scrollMaxHeight = sheetKeyboardVisible
+    ? Math.max(156, Math.round(usableSheetViewport * 0.44))
+    : Math.min(360, Math.round(availableSheetViewport * 0.44));
+
+  const handleSelectIcon = useCallback((key: CategoryIconKey) => {
+    setManualSelectedIcon(key);
+  }, []);
+
+  const handleSelectColor = useCallback((hex: string) => {
+    setSelectedColor(hex);
+  }, []);
+
+  const handleDismissed = useCallback(() => {
+    setBackdropHeight(0);
+    setSelectedDirection("debit");
+    setNameInput("");
+    setSelectedColor(COLOR_SWATCHES[0]);
+    setManualSelectedIcon(null);
+    setSheetError(null);
+    prevKeyboardVisibleRef.current = false;
+    prevSuggestedCountRef.current = 0;
+    onDismissed();
+  }, [onDismissed]);
+
+  const handleSave = useCallback(() => {
+    const error = onSubmit({
+      editingCategoryId: editingCategory?.id ?? null,
+      name: nameInput,
+      direction: selectedDirection,
+      color: selectedColor,
+      icon: effectiveSelectedIcon,
+    });
+    if (error) {
+      setSheetError(error);
+    } else {
+      onClose();
+    }
+  }, [
+    onSubmit,
+    editingCategory,
+    nameInput,
+    selectedDirection,
+    selectedColor,
+    effectiveSelectedIcon,
+    onClose,
+  ]);
+
+  return (
+    <BottomSheetModal
+      visible={visible}
+      onClose={onClose}
+      onDismissed={handleDismissed}
+      backdropAccessibilityLabel="Close category sheet"
+      backdropRef={sheetBackdropRef}
+      onBackdropLayout={(e) => {
+        setBackdropHeight(e.nativeEvent.layout.height);
+        handleSheetKeyboardLayout();
+      }}
+      avoidKeyboardOnIos
+      sheetStyle={[
+        styles.sheetPanel,
+        {
+          backgroundColor: colors.card,
+          borderTopLeftRadius: radii.sheet,
+          borderTopRightRadius: radii.sheet,
+          maxHeight: sheetMaxHeight,
+          paddingBottom: sheetBottomPadding,
+        },
+      ]}
+    >
+      <View style={styles.sheetTop}>
+        <View
+          style={[
+            styles.sheetHandle,
+            {
+              backgroundColor: colors.borderStrong,
+              borderRadius: radii.pill,
+            },
+          ]}
+        />
+        <Pressable
+          onPress={onClose}
+          accessibilityLabel="Close"
+          style={({ pressed }) => [
+            styles.sheetClose,
+            {
+              backgroundColor: pressed ? colors.borderStrong : colors.surface,
+              borderColor: colors.separator,
+              borderRadius: radii.pill,
+            },
+          ]}
+        >
+          <CloseIcon size={12} color={colors.textSecondary} />
+        </Pressable>
+        <Text style={[styles.sheetTitle, { color: colors.text }]}>
+          {editingCategory ? "Edit Category" : "New Category"}
+        </Text>
+      </View>
+
+      <SectionLabel tight>Type</SectionLabel>
+      <SegmentedControl
+        options={SHEET_DIRECTION_OPTIONS}
+        value={selectedDirection}
+        onChange={(dir) => {
+          setSelectedDirection(dir);
+          if (sheetError) {
+            setSheetError(null);
+          }
+        }}
+        style={styles.sheetDirectionSegment}
+      />
+
+      <SectionLabel tight>Name</SectionLabel>
+      <TextInput
+        value={nameInput}
+        onChangeText={(text) => {
+          setNameInput(text);
+          if (sheetError) {
+            setSheetError(null);
+          }
+        }}
+        placeholder={
+          selectedDirection === "credit"
+            ? "e.g. Salary, Dividend"
+            : "e.g. Subscriptions, Fuel"
+        }
+        placeholderTextColor={colors.textTertiary}
+        returnKeyType="done"
+        onSubmitEditing={handleSave}
+        style={[
+          styles.textInput,
+          styles.nameInputSpacing,
+          {
+            backgroundColor: colors.surface,
+            borderColor: sheetError ? colors.danger : colors.separator,
+            borderRadius: radii.sm,
+            color: colors.text,
+          },
+        ]}
+      />
+
+      <ScrollView
+        ref={sheetScrollRef}
+        style={[
+          styles.sheetScroll,
+          {
+            maxHeight: scrollMaxHeight,
+            minHeight: sheetKeyboardVisible ? 120 : undefined,
+          },
+        ]}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={sheetKeyboardVisible ? styles.hiddenSection : undefined}>
+          <ColorSwatchesSection
+            selectedColor={selectedColor}
+            onSelectColor={handleSelectColor}
+          />
+        </View>
+
+        <View>
+          <SectionLabel tight>Icon</SectionLabel>
+          <SuggestedIconsSection
+            suggestedIcons={suggestedIcons}
+            selectedIcon={effectiveSelectedIcon}
+            selectedColor={selectedColor}
+            onSelect={handleSelectIcon}
+          />
+          <AllCategoryIconsGrid
+            groupedIcons={groupedIcons}
+            selectedIcon={effectiveSelectedIcon}
+            selectedColor={selectedColor}
+            onSelect={handleSelectIcon}
+          />
+        </View>
+      </ScrollView>
+
+      {sheetError ? (
+        <Text style={[styles.sheetError, { color: colors.danger }]}>
+          {sheetError}
+        </Text>
+      ) : null}
+
+      <PillButton
+        label={editingCategory ? "Save Changes" : "Create Category"}
+        variant="primary"
+        size="lg"
+        fullWidth
+        disabled={!nameInput.trim()}
+        onPress={handleSave}
+      />
+    </BottomSheetModal>
+  );
+});
+
+export default function CategoriesScreen() {
+  const params = useLocalSearchParams<{ tab?: string }>();
+  const { colors, spacing, typography } = useTheme();
 
   const categories = useTransactionStore((s) => s.categories);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
@@ -550,57 +1003,10 @@ export default function CategoriesScreen() {
   const [sheetVisible, setSheetVisible] = useState(false);
   const [editingCategory, setEditingCategory] =
     useState<CategoryRecord | null>(null);
-  const [selectedDirection, setSelectedDirection] =
+  const [sheetInitialDirection, setSheetInitialDirection] =
     useState<CashflowDirection>("debit");
-  const [nameInput, setNameInput] = useState("");
-  const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0]);
-  const [selectedIcon, setSelectedIcon] = useState<CategoryIconKey>(
-    DEFAULT_CATEGORY_ICON
-  );
-  const [sheetError, setSheetError] = useState<string | null>(null);
-  const [sheetKeyboardInset, setSheetKeyboardInset] = useState(0);
-  const [backdropHeight, setBackdropHeight] = useState(0);
-  const idleBackdropHeightRef = useRef(0);
   const editingCategoryIdRef = useRef<number | null>(null);
   editingCategoryIdRef.current = editingCategory?.id ?? null;
-  const hasManualIconPickRef = useRef(false);
-
-  if (sheetVisible && sheetKeyboardInset === 0 && backdropHeight > 0) {
-    idleBackdropHeightRef.current = Math.max(
-      idleBackdropHeightRef.current,
-      backdropHeight
-    );
-  }
-
-  const windowShrankForKeyboard =
-    sheetKeyboardInset > 0 &&
-    idleBackdropHeightRef.current > 0 &&
-    backdropHeight > 0 &&
-    backdropHeight < idleBackdropHeightRef.current - 50;
-
-  const effectiveAndroidKeyboardInset =
-    Platform.OS === "android" && !windowShrankForKeyboard
-      ? sheetKeyboardInset
-      : 0;
-
-  const availableSheetViewport =
-    backdropHeight > 0 ? backdropHeight : windowHeight;
-  const usableSheetViewport = Math.max(
-    240,
-    availableSheetViewport - effectiveAndroidKeyboardInset
-  );
-  const topSheetGuard =
-    Platform.OS === "ios"
-      ? Math.max(insets.top, 20)
-      : Math.max(insets.top, 16);
-  const sheetMaxHeight = Math.max(
-    280,
-    availableSheetViewport - topSheetGuard
-  );
-  const scrollMaxHeight =
-    sheetKeyboardInset > 0
-      ? Math.max(96, Math.round(usableSheetViewport * 0.28))
-      : Math.min(340, Math.round(availableSheetViewport * 0.42));
 
   const debitCategories = useMemo(
     () => categories.filter((c) => c.direction === "debit"),
@@ -609,12 +1015,6 @@ export default function CategoriesScreen() {
   const creditCategories = useMemo(
     () => categories.filter((c) => c.direction === "credit"),
     [categories]
-  );
-
-  const groupedIcons = useMemo(() => getGroupedCategoryIcons(), []);
-  const suggestedIcons = useMemo(
-    () => getSuggestedCategoryIcons(nameInput),
-    [nameInput]
   );
 
   useEffect(() => {
@@ -637,134 +1037,81 @@ export default function CategoriesScreen() {
     }
   }, [activeTab, learnedRecipients, editingRuleKey]);
 
-  useEffect(() => {
-    if (!sheetVisible) {
-      setSheetKeyboardInset(0);
-      return;
-    }
-    const showSub = Keyboard.addListener("keyboardDidShow", (e) => {
-      setSheetKeyboardInset(e.endCoordinates.height);
-    });
-    const hideSub = Keyboard.addListener("keyboardDidHide", () => {
-      setSheetKeyboardInset(0);
-    });
-    return () => {
-      showSub.remove();
-      hideSub.remove();
-    };
-  }, [sheetVisible]);
-
   const closeSheet = useCallback(() => {
     Keyboard.dismiss();
-    setSheetKeyboardInset(0);
     setSheetVisible(false);
   }, []);
 
-  useEffect(() => {
-    if (
-      !sheetVisible ||
-      editingCategory !== null ||
-      hasManualIconPickRef.current
-    ) {
-      return;
-    }
-    const top = suggestedIcons[0]?.key ?? DEFAULT_CATEGORY_ICON;
-    setSelectedIcon((prev) => (prev === top ? prev : top));
-  }, [sheetVisible, editingCategory, suggestedIcons]);
-
   const handleSheetDismissed = useCallback(() => {
-    hasManualIconPickRef.current = false;
-    idleBackdropHeightRef.current = 0;
-    setSheetKeyboardInset(0);
-    setBackdropHeight(0);
     setEditingCategory(null);
-    setSelectedDirection("debit");
-    setNameInput("");
-    setSelectedColor(COLOR_SWATCHES[0]);
-    setSelectedIcon(DEFAULT_CATEGORY_ICON);
-    setSheetError(null);
-  }, []);
-
-  const handleSelectIcon = useCallback((key: CategoryIconKey) => {
-    hasManualIconPickRef.current = true;
-    setSelectedIcon(key);
   }, []);
 
   const handleOpenCreate = useCallback(
     (initialDirection?: CashflowDirection) => {
-      hasManualIconPickRef.current = false;
-      setSheetKeyboardInset(0);
       setEditingCategory(null);
-      setSelectedDirection(
+      setSheetInitialDirection(
         initialDirection ?? (activeTab === "manage" ? manageDirection : "debit")
       );
-      setNameInput("");
-      setSelectedColor(COLOR_SWATCHES[0]);
-      setSelectedIcon(DEFAULT_CATEGORY_ICON);
-      setSheetError(null);
       setSheetVisible(true);
     },
     [activeTab, manageDirection]
   );
 
   const handleOpenEdit = useCallback((cat: CategoryRecord) => {
-    hasManualIconPickRef.current = true;
-    setSheetKeyboardInset(0);
     setEditingCategory(cat);
-    setSelectedDirection(cat.direction);
-    setNameInput(cat.name);
-    setSelectedColor(cat.color ?? COLOR_SWATCHES[9]);
-    setSelectedIcon(resolveCategoryIconKey(cat.icon));
-    setSheetError(null);
+    setSheetInitialDirection(cat.direction);
     setSheetVisible(true);
   }, []);
 
-  const handleSaveCategory = () => {
-    const trimmed = nameInput.trim();
-    if (!trimmed) {
-      setSheetError("Category name cannot be empty.");
-      return;
-    }
-
-    const lower = trimmed.toLocaleLowerCase();
-    const isDuplicate = categories.some(
-      (c) =>
-        c.direction === selectedDirection &&
-        c.name.trim().toLocaleLowerCase() === lower &&
-        c.id !== editingCategory?.id
-    );
-    if (isDuplicate) {
-      setSheetError(`Category "${trimmed}" already exists.`);
-      return;
-    }
-
-    const ok = editingCategory
-      ? editCategory(editingCategory.id, {
-          name: trimmed,
-          direction: selectedDirection,
-          color: selectedColor,
-          icon: selectedIcon,
-        })
-      : addCategory({
-          name: trimmed,
-          direction: selectedDirection,
-          color: selectedColor,
-          icon: selectedIcon,
-        });
-
-    if (ok) {
-      if (activeTab === "manage") {
-        setManageDirection(selectedDirection);
+  const handleSubmitCategory = useCallback(
+    (payload: CategoryEditorSheetSubmitPayload): string | null => {
+      const trimmed = payload.name.trim();
+      if (!trimmed) {
+        return "Category name cannot be empty.";
       }
-      closeSheet();
-    } else {
+
+      const currentCategories = useTransactionStore.getState().categories;
+      const lower = trimmed.toLocaleLowerCase();
+      const isDuplicate = currentCategories.some(
+        (c) =>
+          c.direction === payload.direction &&
+          c.name.trim().toLocaleLowerCase() === lower &&
+          c.id !== payload.editingCategoryId
+      );
+      if (isDuplicate) {
+        return `Category "${trimmed}" already exists.`;
+      }
+
+      const ok =
+        payload.editingCategoryId !== null
+          ? editCategory(payload.editingCategoryId, {
+              name: trimmed,
+              direction: payload.direction,
+              color: payload.color,
+              icon: payload.icon,
+            })
+          : addCategory({
+              name: trimmed,
+              direction: payload.direction,
+              color: payload.color,
+              icon: payload.icon,
+            });
+
+      if (ok) {
+        if (activeTab === "manage") {
+          setManageDirection(payload.direction);
+        }
+        return null;
+      }
+
       const message =
         useTransactionStore.getState().toast?.message ??
         "Could not save category.";
       dismissToast();
-      setSheetError(message);
-    }
-  };
+      return message;
+    },
+    [activeTab, addCategory, editCategory, dismissToast]
+  );
 
   const handleConfirmDelete = useCallback(
     (category: CategoryRecord) => {
@@ -1122,199 +1469,14 @@ export default function CategoriesScreen() {
         }
       />
 
-      <BottomSheetModal
+      <CategoryEditorSheet
         visible={sheetVisible}
+        editingCategory={editingCategory}
+        initialDirection={sheetInitialDirection}
         onClose={closeSheet}
         onDismissed={handleSheetDismissed}
-        backdropAccessibilityLabel="Close category sheet"
-        onBackdropLayout={(e) => setBackdropHeight(e.nativeEvent.layout.height)}
-        avoidKeyboardOnIos
-        sheetStyle={[
-          styles.sheetPanel,
-          {
-            backgroundColor: colors.card,
-            borderTopLeftRadius: radii.sheet,
-            borderTopRightRadius: radii.sheet,
-            maxHeight: sheetMaxHeight,
-            paddingBottom:
-              Math.max(insets.bottom, 22) + effectiveAndroidKeyboardInset,
-          },
-        ]}
-      >
-        <View style={styles.sheetTop}>
-                <View
-                  style={[
-                    styles.sheetHandle,
-                    {
-                      backgroundColor: colors.borderStrong,
-                      borderRadius: radii.pill,
-                    },
-                  ]}
-                />
-                <Pressable
-                  onPress={closeSheet}
-                  accessibilityLabel="Close"
-                  style={({ pressed }) => [
-                    styles.sheetClose,
-                    {
-                      backgroundColor: pressed
-                        ? colors.borderStrong
-                        : colors.surface,
-                      borderColor: colors.separator,
-                      borderRadius: radii.pill,
-                    },
-                  ]}
-                >
-                  <CloseIcon size={12} color={colors.textSecondary} />
-                </Pressable>
-                <Text style={[styles.sheetTitle, { color: colors.text }]}>
-                  {editingCategory ? "Edit Category" : "New Category"}
-                </Text>
-              </View>
-
-              <SectionLabel tight>Type</SectionLabel>
-              <SegmentedControl
-                options={SHEET_DIRECTION_OPTIONS}
-                value={selectedDirection}
-                onChange={(dir) => {
-                  setSelectedDirection(dir);
-                  if (sheetError) {
-                    setSheetError(null);
-                  }
-                }}
-                style={styles.sheetDirectionSegment}
-              />
-
-              <SectionLabel tight>Name</SectionLabel>
-              <TextInput
-                value={nameInput}
-                onChangeText={(text) => {
-                  setNameInput(text);
-                  if (sheetError) {
-                    setSheetError(null);
-                  }
-                }}
-                placeholder={
-                  selectedDirection === "credit"
-                    ? "e.g. Salary, Dividend"
-                    : "e.g. Subscriptions, Fuel"
-                }
-                placeholderTextColor={colors.textTertiary}
-                returnKeyType="done"
-                onSubmitEditing={handleSaveCategory}
-                style={[
-                  styles.textInput,
-                  styles.nameInputSpacing,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: sheetError ? colors.danger : colors.separator,
-                    borderRadius: radii.sm,
-                    color: colors.text,
-                  },
-                ]}
-              />
-
-              <ScrollView
-                style={[styles.sheetScroll, { maxHeight: scrollMaxHeight }]}
-                keyboardShouldPersistTaps="handled"
-                showsVerticalScrollIndicator={false}
-              >
-                <SectionLabel tight>Color</SectionLabel>
-                <View style={styles.swatchRow}>
-                  {COLOR_SWATCHES.map((hex) => {
-                    const selected = hex === selectedColor;
-                    return (
-                      <Pressable
-                        key={hex}
-                        onPress={() => setSelectedColor(hex)}
-                        accessibilityLabel={`Color ${hex}`}
-                        style={[
-                          styles.swatch,
-                          {
-                            backgroundColor: hex,
-                            borderRadius: radii.pill,
-                          },
-                          selected && {
-                            borderWidth: 2.5,
-                            borderColor: colors.text,
-                          },
-                        ]}
-                      />
-                    );
-                  })}
-                </View>
-
-                <SectionLabel tight>Icon</SectionLabel>
-                {suggestedIcons.length > 0 ? (
-                  <View style={styles.iconGroupBlock}>
-                    <Text
-                      style={[
-                        styles.iconGroupTitle,
-                        { color: colors.accent },
-                      ]}
-                    >
-                      Suggested
-                    </Text>
-                    <View style={styles.iconGrid}>
-                      {suggestedIcons.map((opt) => {
-                        const isSelected = opt.key === selectedIcon;
-                        return (
-                          <IconOptionCell
-                            key={`suggested-${opt.key}`}
-                            option={opt}
-                            selected={isSelected}
-                            accentColor={isSelected ? selectedColor : undefined}
-                            onSelect={handleSelectIcon}
-                          />
-                        );
-                      })}
-                    </View>
-                  </View>
-                ) : null}
-
-                {groupedIcons.map(({ group, icons }) => (
-                  <View key={group.key} style={styles.iconGroupBlock}>
-                    <Text
-                      style={[
-                        styles.iconGroupTitle,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      {group.label}
-                    </Text>
-                    <View style={styles.iconGrid}>
-                      {icons.map((opt) => {
-                        const isSelected = opt.key === selectedIcon;
-                        return (
-                          <IconOptionCell
-                            key={opt.key}
-                            option={opt}
-                            selected={isSelected}
-                            accentColor={isSelected ? selectedColor : undefined}
-                            onSelect={handleSelectIcon}
-                          />
-                        );
-                      })}
-                    </View>
-                  </View>
-                ))}
-              </ScrollView>
-
-              {sheetError ? (
-                <Text style={[styles.sheetError, { color: colors.danger }]}>
-                  {sheetError}
-                </Text>
-              ) : null}
-
-              <PillButton
-                label={editingCategory ? "Save Changes" : "Create Category"}
-                variant="primary"
-                size="lg"
-                fullWidth
-                disabled={!nameInput.trim()}
-                onPress={handleSaveCategory}
-              />
-      </BottomSheetModal>
+        onSubmit={handleSubmitCategory}
+      />
     </SafeAreaView>
   );
 }
@@ -1480,13 +1642,16 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     marginBottom: 8,
   },
+  hiddenSection: {
+    display: "none",
+  },
   iconGroupBlock: {
-    marginBottom: 12,
+    marginBottom: 20,
   },
   iconGroupTitle: {
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 20,
     marginBottom: 6,
   },
   iconGrid: {
@@ -1495,9 +1660,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   iconCell: {
-    width: 44,
-    height: 44,
-    borderWidth: StyleSheet.hairlineWidth,
+    width: 45,
+    height: 45,
+    borderRadius: 22,
     borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",

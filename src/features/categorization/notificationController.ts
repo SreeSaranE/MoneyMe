@@ -1,4 +1,5 @@
 export const CHANNEL_ID = "moneyme-uncategorized";
+export const SHARE_RESULT_CHANNEL_ID = "moneyme-share-intake";
 export const REMINDER_NOTIFICATION_ID = "moneyme-uncategorized-reminder";
 
 export interface NotificationPlatformAdapter {
@@ -17,6 +18,7 @@ export interface NotificationPlatformAdapter {
     body: string;
     route: string;
     channelId: string;
+    data?: Record<string, unknown>;
   }) => Promise<void>;
 }
 
@@ -47,6 +49,7 @@ export function createNotificationController(
   let hasAskedPermission = false;
   let notificationGeneration = 0;
   let lastClearGeneration = 0;
+  let shareResultSeq = 0;
 
   function configureLocalNotifications(): Promise<void> {
     if (configurePromise) {
@@ -61,6 +64,7 @@ export function createNotificationController(
 
         if (adapter.isAndroid) {
           await adapter.setNotificationChannelAsync(CHANNEL_ID);
+          await adapter.setNotificationChannelAsync(SHARE_RESULT_CHANNEL_ID);
         }
       } catch {
         failedSynchronously = true;
@@ -183,9 +187,57 @@ export function createNotificationController(
     }
   }
 
+  async function requestNotificationPermission(): Promise<boolean> {
+    await configureLocalNotifications();
+    return ensureNotificationPermission();
+  }
+
+  /**
+   * Headless-safe notification dispatch for background share intake results.
+   * Only checks existing notification permission — never prompts in headless mode.
+   */
+  async function notifyShareIntakeResult(input: {
+    title: string;
+    body: string;
+    route: string;
+    data?: Record<string, unknown>;
+  }): Promise<boolean> {
+    await configureLocalNotifications();
+
+    let granted = false;
+    try {
+      const current = await adapter.getPermissionsAsync();
+      granted = current.granted;
+    } catch {
+      return false;
+    }
+
+    if (!granted) {
+      return false;
+    }
+
+    shareResultSeq += 1;
+    const identifier = `moneyme-share-result-${Date.now()}-${shareResultSeq}`;
+    try {
+      await adapter.scheduleNotificationAsync({
+        identifier,
+        title: input.title,
+        body: input.body,
+        route: input.route,
+        data: input.data,
+        channelId: SHARE_RESULT_CHANNEL_ID,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   return {
     configureLocalNotifications,
+    requestNotificationPermission,
     notifyUncategorizedRecipients,
+    notifyShareIntakeResult,
     clearUncategorizedNotification,
   };
 }

@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   FlatList,
+  Keyboard,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -168,6 +169,7 @@ export default function TransactionsScreen() {
   }, [filteredTransactions]);
 
   const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
+    Keyboard.dismiss();
     router.push({
       pathname:
         tx.direction === "transfer" ? "/self-transfer" : "/transaction-form",
@@ -242,6 +244,7 @@ export default function TransactionsScreen() {
       <TopBar
         variant="back"
         onBack={() => {
+          Keyboard.dismiss();
           if (router.canGoBack()) {
             router.back();
           } else {
@@ -254,21 +257,23 @@ export default function TransactionsScreen() {
               <StatusPill
                 label={`${uncategorizedCount} uncategorized`}
                 tone="warning"
-                onPress={() =>
+                onPress={() => {
+                  Keyboard.dismiss();
                   router.push({
                     pathname: "/categories",
                     params: { tab: "rules" },
-                  })
-                }
+                  });
+                }}
               />
             ) : null}
             <Pressable
-              onPress={() =>
+              onPress={() => {
+                Keyboard.dismiss();
                 router.push({
                   pathname: "/categories",
                   params: { tab: "rules" },
-                })
-              }
+                });
+              }}
               accessibilityLabel="Manage Categories"
               style={({ pressed }) => [
                 styles.iconBtn,
@@ -406,13 +411,19 @@ export default function TransactionsScreen() {
                 label="Add Transaction"
                 variant="primary"
                 size="md"
-                onPress={() => router.push("/transaction-form")}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  router.push("/transaction-form");
+                }}
               />
               <PillButton
                 label="Open Share Probe"
                 variant="secondary"
                 size="md"
-                onPress={() => router.push("/probe")}
+                onPress={() => {
+                  Keyboard.dismiss();
+                  router.push("/probe");
+                }}
               />
             </SurfaceCard>
           ) : (

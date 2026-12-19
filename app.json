@@ -13,7 +13,7 @@
     "android": {
       "package": "com.moneyme.app",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -28,10 +28,16 @@
       [
         "expo-share-intent",
         {
-          "androidIntentFilters": [
-            "image/*"
-          ],
+          "disableAndroid": true,
           "disableIOS": true
+        }
+      ],
+      [
+        "./plugins/withBackgroundShareIntake",
+        {
+          "mimeTypes": [
+            "image/*"
+          ]
         }
       ],
       "expo-sqlite",
