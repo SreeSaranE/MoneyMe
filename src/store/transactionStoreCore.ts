@@ -73,6 +73,17 @@ export interface PendingShareFallback {
   imageUri: string | null;
 }
 
+export interface HandleIncomingShareOptions {
+  suppressUncategorizedReminder?: boolean;
+}
+
+export interface IncomingShareBatchResult {
+  outcomes: ShareIntakeOutcome[];
+  primaryOutcome: ShareIntakeOutcome;
+  pendingRecipientCount: number;
+  errorMessage: string | null;
+}
+
 export interface ManualTransactionInput {
   recipientDisplayName: string;
   amountMinor: number;
@@ -135,7 +146,14 @@ export interface TransactionStoreState {
 
   bootstrap: () => void;
   refresh: () => void;
-  handleIncomingShare: (shareIntent: ShareIntent) => ShareIntakeOutcome;
+  handleIncomingShare: (
+    shareIntent: ShareIntent,
+    options?: HandleIncomingShareOptions
+  ) => ShareIntakeOutcome;
+  handleIncomingShareDetailed: (
+    shareIntent: ShareIntent,
+    options?: HandleIncomingShareOptions
+  ) => IncomingShareBatchResult;
   addManualTransaction: (input: ManualTransactionInput) => boolean;
   editTransaction: (id: number, patch: UpdateTransactionInput) => boolean;
   addSelfTransfer: (input: SelfTransferInput) => boolean;
@@ -173,6 +191,7 @@ export interface TransactionStoreState {
   ) => RestoreBackupResult | null;
   showToast: (tone: ToastTone, message: string) => void;
   dismissToast: () => void;
+  enqueuePendingFallback: (fallback: PendingShareFallback) => void;
   clearPendingFallback: () => void;
   clearAllPendingFallbacks: () => void;
   completeOnboarding: (
@@ -313,7 +332,12 @@ export function createTransactionStoreState(
       }
     },
 
-    handleIncomingShare(shareIntent) {
+    handleIncomingShare(shareIntent, options) {
+      return get().handleIncomingShareDetailed(shareIntent, options)
+        .primaryOutcome;
+    },
+
+    handleIncomingShareDetailed(shareIntent, options) {
       let db: SqliteExecutor | null = null;
       try {
         db = deps.getDatabase();
@@ -381,14 +405,19 @@ export function createTransactionStoreState(
           });
 
           const latestUncat = created.find((o) => o.needsCategorization);
-          if (latestUncat) {
+          if (latestUncat && !options?.suppressUncategorizedReminder) {
             void deps.notifyUncategorizedRecipients(
               snapshot.pendingRecipientCount,
               latestUncat.recipient.displayName
             );
           }
 
-          return unmatched[0] ?? created[0];
+          return {
+            outcomes,
+            primaryOutcome: unmatched[0] ?? created[0],
+            pendingRecipientCount: snapshot.pendingRecipientCount,
+            errorMessage: null,
+          };
         }
 
         if (unmatched.length > 0) {
@@ -403,7 +432,12 @@ export function createTransactionStoreState(
                 : `Could not auto-read ${unmatched.length} shared items. Enter details manually.`
             ),
           });
-          return unmatched[0];
+          return {
+            outcomes,
+            primaryOutcome: unmatched[0],
+            pendingRecipientCount: get().pendingRecipientCount,
+            errorMessage: null,
+          };
         }
 
         if (duplicates.length === 1) {
@@ -419,7 +453,12 @@ export function createTransactionStoreState(
               `Already recorded: ${amountLabel} (${dup.transaction.recipientDisplayName})`
             ),
           });
-          return dup;
+          return {
+            outcomes,
+            primaryOutcome: dup,
+            pendingRecipientCount: get().pendingRecipientCount,
+            errorMessage: null,
+          };
         }
 
         const firstDup = duplicates[0];
@@ -431,7 +470,12 @@ export function createTransactionStoreState(
               `Already recorded ${duplicates.length} transactions.`
             ),
           });
-          return firstDup;
+          return {
+            outcomes,
+            primaryOutcome: firstDup,
+            pendingRecipientCount: get().pendingRecipientCount,
+            errorMessage: null,
+          };
         }
 
         const emptyFallback: ShareIntakeOutcome = {
@@ -457,7 +501,12 @@ export function createTransactionStoreState(
             "Could not auto-read shared screenshot. Enter details manually."
           ),
         });
-        return emptyFallback;
+        return {
+          outcomes: [emptyFallback],
+          primaryOutcome: emptyFallback,
+          pendingRecipientCount: get().pendingRecipientCount,
+          errorMessage: null,
+        };
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         let recoveredSnapshot: Partial<ReturnType<typeof readLedgerSnapshot>> =
@@ -490,7 +539,14 @@ export function createTransactionStoreState(
           pendingFallback: nextQueue[0] ?? null,
           toast: nextToast("error", `Share intake error: ${message}`),
         });
-        return fallback;
+        return {
+          outcomes: [fallback],
+          primaryOutcome: fallback,
+          pendingRecipientCount:
+            recoveredSnapshot.pendingRecipientCount ??
+            get().pendingRecipientCount,
+          errorMessage: message,
+        };
       }
     },
 
@@ -970,6 +1026,24 @@ export function createTransactionStoreState(
 
     dismissToast() {
       set({ toast: null });
+    },
+
+    enqueuePendingFallback(fallback) {
+      const current = get().pendingFallbackQueue;
+      const head = current[0];
+      if (
+        head &&
+        head.rawTitle === fallback.rawTitle &&
+        head.reason === fallback.reason &&
+        head.imageUri === fallback.imageUri
+      ) {
+        return;
+      }
+      const nextQueue = [...current, fallback];
+      set({
+        pendingFallbackQueue: nextQueue,
+        pendingFallback: nextQueue[0] ?? null,
+      });
     },
 
     clearPendingFallback() {

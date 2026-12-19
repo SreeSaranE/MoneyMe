@@ -31,7 +31,9 @@ import {
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
 import {
+  CHANNEL_ID,
   createNotificationController,
+  SHARE_RESULT_CHANNEL_ID,
   type NotificationPlatformAdapter,
 } from "@/features/categorization/notificationController";
 import { processIncomingShareIntent } from "@/features/share-intake/processShareIntent";
@@ -491,7 +493,7 @@ describe("notification controller concurrency", () => {
     await Promise.all([p1, p2]);
 
     await controller.configureLocalNotifications();
-    assert.equal(channelCalls, 2);
+    assert.equal(channelCalls, 3);
   });
 
   it("delivers latest notification when overlapping calls arrive during first permission prompt", async () => {
@@ -657,7 +659,7 @@ describe("notification controller concurrency", () => {
     // Call 3: configureLocalNotifications succeeds and caches cleanly.
     await controller.configureLocalNotifications();
     assert.equal(handlerCalls, 3);
-    assert.equal(channelCalls, 2);
+    assert.equal(channelCalls, 3);
 
     // Notify 1: requestPermissionsAsync throws synchronously; must not poison permissionRequestPromise.
     await controller.notifyUncategorizedRecipients(1, "Shop A");
@@ -775,6 +777,79 @@ describe("notification controller concurrency", () => {
       assert.equal(scheduled.length, 1);
       assert.match(scheduled[0], /^2 recipients need categorization/);
     }
+  });
+
+  it("registers both notification channels and dispatches headless-safe share result notifications", async () => {
+    const channels: string[] = [];
+    let requestCalls = 0;
+    let granted = false;
+    const scheduled: Array<{
+      identifier: string;
+      title: string;
+      body: string;
+      route: string;
+      channelId: string;
+      data?: Record<string, unknown>;
+    }> = [];
+
+    const controller = createNotificationController({
+      isAndroid: true,
+      setNotificationHandler() {},
+      async setNotificationChannelAsync(channelId) {
+        channels.push(channelId);
+      },
+      async getPermissionsAsync() {
+        return { granted, canAskAgain: true };
+      },
+      async requestPermissionsAsync() {
+        requestCalls += 1;
+        granted = true;
+        return { granted: true };
+      },
+      async dismissNotificationAsync() {},
+      async scheduleNotificationAsync(input) {
+        scheduled.push(input);
+      },
+    });
+
+    await controller.configureLocalNotifications();
+    assert.deepEqual(channels, [CHANNEL_ID, SHARE_RESULT_CHANNEL_ID]);
+
+    // Headless share notification must never prompt when permission is not granted.
+    const deniedResult = await controller.notifyShareIntakeResult({
+      title: "MoneyMe · Transaction saved",
+      body: "Paid ₹10.00 to Store",
+      route: "/transactions",
+    });
+    assert.equal(deniedResult, false);
+    assert.equal(requestCalls, 0);
+    assert.equal(scheduled.length, 0);
+
+    // Foreground permission helper prompts once when allowed.
+    assert.equal(await controller.requestNotificationPermission(), true);
+    assert.equal(requestCalls, 1);
+
+    const okResult = await controller.notifyShareIntakeResult({
+      title: "MoneyMe · Couldn't read receipt",
+      body: "Tap to enter manually.",
+      route: "/transaction-form?mode=fallback",
+      data: {
+        fallback: {
+          rawTitle: "IMG_1.png",
+          reason: "No match",
+          imageUri: "file:///cache/1.png",
+        },
+      },
+    });
+    assert.equal(okResult, true);
+    assert.equal(scheduled.length, 1);
+    assert.equal(scheduled[0].channelId, SHARE_RESULT_CHANNEL_ID);
+    assert.equal(scheduled[0].route, "/transaction-form?mode=fallback");
+    assert.deepEqual(scheduled[0].data?.fallback, {
+      rawTitle: "IMG_1.png",
+      reason: "No match",
+      imageUri: "file:///cache/1.png",
+    });
   });
 });
 

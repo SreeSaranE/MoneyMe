@@ -28,10 +28,16 @@
       [
         "expo-share-intent",
         {
-          "androidIntentFilters": [
-            "image/*"
-          ],
+          "disableAndroid": true,
           "disableIOS": true
+        }
+      ],
+      [
+        "./plugins/withBackgroundShareIntake",
+        {
+          "mimeTypes": [
+            "image/*"
+          ]
         }
       ],
       "expo-sqlite",

@@ -1,7 +1,7 @@
 {
   "name": "moneyme",
   "version": "1.0.0",
-  "main": "expo-router/entry",
+  "main": "index.js",
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.3",
     "@expo-google-fonts/poppins": "^0.4.1",

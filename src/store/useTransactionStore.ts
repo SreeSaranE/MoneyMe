@@ -9,6 +9,8 @@ import {
 import {
   createTransactionStore,
   createTransactionStoreState,
+  type HandleIncomingShareOptions,
+  type IncomingShareBatchResult,
   type ManualTransactionInput,
   type PendingShareFallback,
   type ToastMessage,
@@ -20,6 +22,8 @@ import {
 
 export {
   createTransactionStore,
+  type HandleIncomingShareOptions,
+  type IncomingShareBatchResult,
   type ManualTransactionInput,
   type PendingShareFallback,
   type ToastMessage,

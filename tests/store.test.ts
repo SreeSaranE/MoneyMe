@@ -432,6 +432,31 @@ describe("useTransactionStore core", () => {
         "file:///cache/bakery2.png"
       );
 
+      // suppressUncategorizedReminder skips reminder notification while returning detailed batch result.
+      ctx.store.getState().clearAllPendingFallbacks();
+      const notifyCountBefore = ctx.notifyCalls.length;
+      const detailed = ctx.store.getState().handleIncomingShareDetailed(
+        makeShareIntent([
+          makeShareFile("1796369999 - 99.00 To New Cafe on Google Pay.png"),
+        ]),
+        { suppressUncategorizedReminder: true }
+      );
+      assert.equal(detailed.outcomes.length, 1);
+      assert.equal(detailed.primaryOutcome.kind, "created");
+      assert.equal(detailed.errorMessage, null);
+      assert.equal(ctx.notifyCalls.length, notifyCountBefore);
+
+      // enqueuePendingFallback appends and deduplicates identical head item.
+      const fb = {
+        rawTitle: "IMG_DUP.png",
+        reason: "Unrecognized format",
+        imageUri: "file:///cache/dup.png",
+      };
+      ctx.store.getState().enqueuePendingFallback(fb);
+      ctx.store.getState().enqueuePendingFallback(fb);
+      assert.equal(ctx.store.getState().pendingFallbackQueue.length, 1);
+      assert.deepEqual(ctx.store.getState().pendingFallback, fb);
+
       unsubscribe();
     } finally {
       ctx.close();
