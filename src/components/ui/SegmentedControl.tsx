@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentRef } from "react";
+import { useCallback, useEffect, useRef, type ComponentRef } from "react";
 import {
   Pressable,
   ScrollView,
@@ -11,6 +11,10 @@ import {
 
 import { FONT_FAMILY, useTheme } from "@/theme";
 
+import {
+  createSegmentedScrollController,
+  type InitialScrollPosition,
+} from "./segmentedControlScroll";
 import { StatusDot, type StatusDotTone } from "./StatusDot";
 
 export interface SegmentOption<T extends string> {
@@ -24,7 +28,8 @@ export interface SegmentedControlProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   scrollable?: boolean;
-  initialScrollPosition?: "start" | "end";
+  initialScrollPosition?: InitialScrollPosition;
+  scrollResetKey?: number;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -34,17 +39,65 @@ export function SegmentedControl<T extends string>({
   onChange,
   scrollable = false,
   initialScrollPosition = "start",
+  scrollResetKey,
   style,
 }: SegmentedControlProps<T>) {
   const { colors, isDark } = useTheme();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  const didInitialScrollRef = useRef(false);
+  const controllerRef = useRef(
+    createSegmentedScrollController({ initialScrollPosition, scrollable })
+  );
+  const rafRef = useRef<number | null>(null);
+  const prevScrollResetKeyRef = useRef(scrollResetKey);
+
+  const cancelPendingScroll = useCallback(() => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+  }, []);
+
+  const scheduleScrollToEnd = useCallback(() => {
+    cancelPendingScroll();
+    rafRef.current = requestAnimationFrame(() => {
+      rafRef.current = null;
+      const offset = controllerRef.current.getPendingEndScrollOffset();
+      if (offset !== null) {
+        scrollRef.current?.scrollTo({ x: offset, y: 0, animated: false });
+      }
+    });
+  }, [cancelPendingScroll]);
 
   useEffect(() => {
+    return () => {
+      cancelPendingScroll();
+    };
+  }, [cancelPendingScroll]);
+
+  useEffect(() => {
+    const offset = controllerRef.current.onConfigChange({
+      initialScrollPosition,
+      scrollable,
+    });
     if (!scrollable) {
-      didInitialScrollRef.current = false;
+      cancelPendingScroll();
+    } else if (offset !== null) {
+      scheduleScrollToEnd();
     }
-  }, [scrollable]);
+  }, [cancelPendingScroll, initialScrollPosition, scheduleScrollToEnd, scrollable]);
+
+  useEffect(() => {
+    if (
+      scrollResetKey !== undefined &&
+      scrollResetKey !== prevScrollResetKeyRef.current
+    ) {
+      prevScrollResetKeyRef.current = scrollResetKey;
+      const offset = controllerRef.current.requestScrollToEnd();
+      if (offset !== null) {
+        scheduleScrollToEnd();
+      }
+    }
+  }, [scheduleScrollToEnd, scrollResetKey]);
 
   const isCompact = !scrollable && options.length >= 4;
 
@@ -53,7 +106,11 @@ export function SegmentedControl<T extends string>({
     return (
       <Pressable
         key={opt.value}
-        onPress={() => onChange(opt.value)}
+        onPress={() => {
+          cancelPendingScroll();
+          controllerRef.current.onUserInteract();
+          onChange(opt.value);
+        }}
         accessibilityRole="tab"
         accessibilityLabel={opt.label}
         accessibilityState={{ selected: active }}
@@ -107,11 +164,25 @@ export function SegmentedControl<T extends string>({
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.scrollContent}
-          onContentSizeChange={() => {
-            if (initialScrollPosition === "end" && !didInitialScrollRef.current) {
-              didInitialScrollRef.current = true;
-              scrollRef.current?.scrollToEnd({ animated: false });
+          onLayout={(e) => {
+            if (
+              controllerRef.current.onContainerLayout(
+                e.nativeEvent.layout.width
+              ) !== null
+            ) {
+              scheduleScrollToEnd();
             }
+          }}
+          onContentSizeChange={(contentWidth) => {
+            if (
+              controllerRef.current.onContentSizeChange(contentWidth) !== null
+            ) {
+              scheduleScrollToEnd();
+            }
+          }}
+          onScrollBeginDrag={() => {
+            cancelPendingScroll();
+            controllerRef.current.onUserInteract();
           }}
         >
           {buttons}
