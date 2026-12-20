@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { SurfaceCard } from "@/components/ui";
+import { ChevronIcon, SurfaceCard } from "@/components/ui";
 import type { Last7DaysSummary } from "@/features/analytics/summaryService";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
@@ -15,11 +15,13 @@ import {
 export interface SevenDayChartProps {
   summary: Last7DaysSummary;
   hideAmounts?: boolean;
+  onInspectDay?: (dateKey: string) => void;
 }
 
 export function SevenDayChart({
   summary,
   hideAmounts = false,
+  onInspectDay,
 }: SevenDayChartProps) {
   const { colors, radii } = useTheme();
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
@@ -62,34 +64,72 @@ export function SevenDayChart({
         : "₹0"
     : "";
 
+  const canInspectSelected = Boolean(
+    onInspectDay && selectedDay && selectedDay.amountMinor > 0
+  );
+
   return (
     <SurfaceCard>
-      <View accessible accessibilityLabel={headerAccessibilityLabel}>
+      <View>
         <View style={styles.titleRow}>
-          <Text style={[styles.chartTitle, { color: colors.text }]}>
-            Last 7 Days Spend
-          </Text>
+          <View accessible accessibilityLabel={headerAccessibilityLabel}>
+            <Text style={[styles.chartTitle, { color: colors.text }]}>
+              Last 7 Days Spend
+            </Text>
+          </View>
           {selectedDay ? (
-            <View
-              style={[
-                styles.selectedPill,
-                {
-                  backgroundColor: colors.accentSoft,
-                  borderRadius: radii.pill,
-                },
-              ]}
-            >
-              <Text
-                style={[styles.selectedPillText, { color: colors.accent }]}
-                numberOfLines={1}
+            canInspectSelected && onInspectDay ? (
+              <Pressable
+                onPress={() => onInspectDay(selectedDay.dateKey)}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={`${selectedPrefix}, ${
+                  hideAmounts ? "amount hidden" : selectedValue
+                }. View transactions for this day`}
+                style={({ pressed }) => [
+                  styles.selectedPill,
+                  styles.selectedPillInteractive,
+                  {
+                    backgroundColor: colors.accentSoft,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
               >
-                {`${selectedPrefix} · ${selectedValue}`}
-              </Text>
-            </View>
+                <Text
+                  style={[styles.selectedPillText, { color: colors.accent }]}
+                  numberOfLines={1}
+                >
+                  {`${selectedPrefix} · ${selectedValue}`}
+                </Text>
+                <ChevronIcon size={10} color={colors.accent} direction="right" />
+              </Pressable>
+            ) : (
+              <View
+                style={[
+                  styles.selectedPill,
+                  {
+                    backgroundColor: colors.accentSoft,
+                    borderRadius: radii.pill,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.selectedPillText, { color: colors.accent }]}
+                  numberOfLines={1}
+                >
+                  {`${selectedPrefix} · ${selectedValue}`}
+                </Text>
+              </View>
+            )
           ) : null}
         </View>
 
-        <Text style={[styles.summaryText, { color: colors.textSecondary }]}>
+        <Text
+          accessibilityElementsHidden
+          importantForAccessibility="no"
+          style={[styles.summaryText, { color: colors.textSecondary }]}
+        >
           {summaryText}
         </Text>
       </View>
@@ -230,6 +270,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 2,
     flexShrink: 1,
+  },
+  selectedPillInteractive: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
   },
   selectedPillText: {
     fontFamily: FONT_FAMILY.medium,

@@ -108,9 +108,12 @@ export default function DashboardScreen() {
     [transactions, clockTick]
   );
 
-  const spentParts = useMemo(
-    () => formatMaskedHeroAmount(monthSummary.totalDebitMinor, hideAmounts),
-    [monthSummary.totalDebitMinor, hideAmounts]
+  const netFlowParts = useMemo(
+    () =>
+      formatMaskedHeroAmount(monthSummary.netMinor, hideAmounts, "INR", {
+        signed: true,
+      }),
+    [monthSummary.netMinor, hideAmounts]
   );
 
   const recentTransactions = useMemo(
@@ -130,6 +133,13 @@ export default function DashboardScreen() {
     router.navigate("/summary");
   }, []);
 
+  const handleInspectDay = useCallback((dateKey: string) => {
+    router.push({
+      pathname: "/transactions",
+      params: { date: dateKey, direction: "debit" },
+    });
+  }, []);
+
   const receivedFormatted = useMemo(
     () =>
       formatCompactInr(monthSummary.totalCreditMinor, {
@@ -138,14 +148,20 @@ export default function DashboardScreen() {
     [monthSummary.totalCreditMinor]
   );
 
-  const netFlowFormatted = useMemo(
+  const spentFormatted = useMemo(
     () =>
-      formatCompactInr(monthSummary.netMinor, {
-        signed: true,
+      formatCompactInr(monthSummary.totalDebitMinor, {
         compactThresholdRupees: 100000,
       }),
-    [monthSummary.netMinor]
+    [monthSummary.totalDebitMinor]
   );
+
+  const heroColor =
+    hideAmounts || monthSummary.netMinor === 0
+      ? colors.text
+      : monthSummary.netMinor > 0
+        ? colors.success
+        : colors.danger;
 
   const errorCard = initError ? (
     <SurfaceCard attention style={styles.emptyCard}>
@@ -213,31 +229,33 @@ export default function DashboardScreen() {
             <Pressable
               onPress={handleOpenSummary}
               accessibilityRole="button"
-              accessibilityLabel={`Spent in ${monthSummary.month.label}, ${
+              accessibilityLabel={`Net flow in ${monthSummary.month.label}, ${
                 hideAmounts
                   ? "amount hidden"
-                  : formatMinorCurrency(monthSummary.totalDebitMinor)
+                  : `${monthSummary.netMinor > 0 ? "+" : ""}${formatMinorCurrency(
+                      monthSummary.netMinor
+                    )}`
               }. View monthly summary`}
               style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
             >
               <SectionLabel tight style={styles.kpiLabel}>
-                {`Spent · ${monthSummary.month.label}`}
+                {`Net Flow · ${monthSummary.month.label}`}
               </SectionLabel>
 
               <Text
-                style={[typography.heroKpi, { color: colors.text }]}
+                style={[typography.heroKpi, { color: heroColor }]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.6}
               >
-                {spentParts.wholePart}
+                {netFlowParts.wholePart}
                 <Text
                   style={[
                     typography.heroKpiDecimals,
                     { color: colors.textSecondary },
                   ]}
                 >
-                  {spentParts.decimalPart}
+                  {netFlowParts.decimalPart}
                 </Text>
               </Text>
             </Pressable>
@@ -253,26 +271,21 @@ export default function DashboardScreen() {
                 }. View monthly summary`}
               />
               <MetricChip
-                labelFirst
-                label="Net Flow"
-                value={formatMaskedCurrency(netFlowFormatted, hideAmounts)}
+                dotTone="danger"
+                value={formatMaskedCurrency(spentFormatted, hideAmounts)}
+                label="spent"
                 onPress={handleOpenSummary}
-                accessibilityLabel={`Net flow ${
-                  hideAmounts ? "amount hidden" : netFlowFormatted
+                accessibilityLabel={`Spent ${
+                  hideAmounts ? "amount hidden" : spentFormatted
                 }. View monthly summary`}
-                valueColor={
-                  hideAmounts
-                    ? colors.textSecondary
-                    : monthSummary.netMinor > 0
-                      ? colors.success
-                      : monthSummary.netMinor < 0
-                        ? colors.danger
-                        : colors.textSecondary
-                }
               />
             </View>
 
-            <SevenDayChart summary={last7Days} hideAmounts={hideAmounts} />
+            <SevenDayChart
+              summary={last7Days}
+              hideAmounts={hideAmounts}
+              onInspectDay={handleInspectDay}
+            />
 
             <View style={styles.sectionHeader}>
               <SectionLabel style={styles.transactionLabel}>

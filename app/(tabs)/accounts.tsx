@@ -30,6 +30,7 @@ import {
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
+  formatCompactInr,
   formatMaskedCurrency,
   formatMinorCurrency,
 } from "@/utils/formatters";
@@ -169,10 +170,30 @@ export default function AccountsScreen() {
                     item.transactionCount === 1 ? "transaction" : "transactions"
                   }`;
 
+            const incomeColor =
+              item.totalCreditMinor > 0 && !hideAmounts
+                ? colors.success
+                : colors.text;
             const expenseColor =
               item.totalDebitMinor > 0 && !hideAmounts
                 ? colors.danger
                 : colors.text;
+            const netFormatted = formatCompactInr(item.netMinor, {
+              signed: true,
+              compactThresholdRupees: 100000,
+            });
+            const netBadgeBg =
+              hideAmounts || item.netMinor === 0
+                ? colors.surface
+                : item.netMinor > 0
+                  ? colors.successSoft
+                  : colors.dangerSoft;
+            const netBadgeFg =
+              hideAmounts || item.netMinor === 0
+                ? colors.textSecondary
+                : item.netMinor > 0
+                  ? colors.success
+                  : colors.danger;
 
             return (
               <Pressable
@@ -180,7 +201,9 @@ export default function AccountsScreen() {
                 onPress={() =>
                   router.push({
                     pathname: "/transactions",
-                    params: { account: item.account },
+                    params: selectedMonth
+                      ? { account: item.account, month: selectedMonth.key }
+                      : { account: item.account },
                   })
                 }
                 accessibilityRole="button"
@@ -238,11 +261,34 @@ export default function AccountsScreen() {
                         </Text>
                       </View>
                     </View>
-                    <ChevronIcon
-                      size={14}
-                      color={colors.textTertiary}
-                      direction="right"
-                    />
+                    <View style={styles.cardHeaderRight}>
+                      {item.transactionCount > 0 ? (
+                        <View
+                          style={[
+                            styles.netBadge,
+                            {
+                              backgroundColor: netBadgeBg,
+                              borderRadius: radii.pill,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.netBadgeText,
+                              { color: netBadgeFg },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {formatMaskedCurrency(netFormatted, hideAmounts)}
+                          </Text>
+                        </View>
+                      ) : null}
+                      <ChevronIcon
+                        size={14}
+                        color={colors.textTertiary}
+                        direction="right"
+                      />
+                    </View>
                   </View>
 
                   <View
@@ -261,7 +307,7 @@ export default function AccountsScreen() {
                         Income
                       </Text>
                       <Text
-                        style={[styles.metricValue, { color: colors.success }]}
+                        style={[styles.metricValue, { color: incomeColor }]}
                         numberOfLines={1}
                         adjustsFontSizeToFit
                         minimumFontScale={0.85}
@@ -434,6 +480,22 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.medium,
     fontSize: 11,
     lineHeight: 15,
+  },
+  cardHeaderRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexShrink: 0,
+  },
+  netBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  netBadgeText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
   },
   metricsRow: {
     flexDirection: "row",

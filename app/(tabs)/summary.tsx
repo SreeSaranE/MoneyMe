@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native";
-import { useIsFocused } from "expo-router";
+import { router, useIsFocused } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getFloatingNavBottomPadding } from "@/components/BottomNav";
@@ -15,6 +16,7 @@ import { useTabsHeaderHeight } from "@/components/TabsTopBar";
 
 import {
   CategoryBadge,
+  ChevronIcon,
   KeyValueRow,
   SectionLabel,
   SegmentedControl,
@@ -192,7 +194,7 @@ export default function SummaryScreen() {
                 ]}
               >
                 {summary.debitCount}{" "}
-                {summary.debitCount === 1 ? "debit" : "debits"}
+                {summary.debitCount === 1 ? "expense" : "expenses"}
               </Text>
             </View>
           </View>
@@ -235,7 +237,7 @@ export default function SummaryScreen() {
                 ]}
               >
                 {summary.creditCount}{" "}
-                {summary.creditCount === 1 ? "credit" : "credits"}
+                {summary.creditCount === 1 ? "entry" : "entries"}
               </Text>
             </View>
           </View>
@@ -306,11 +308,33 @@ export default function SummaryScreen() {
               const barColor = isUncat ? colors.warning : item.categoryColor;
               const isFirst = idx === 0;
               const isLast = idx === activeBreakdown.length - 1;
+              const formattedItemAmount = formatMinorCurrency(item.amountMinor);
+              const pctRounded = Math.round(item.percentage);
+              const entryWord =
+                item.transactionCount === 1 ? "entry" : "entries";
 
               return (
-                <View
+                <Pressable
                   key={`${breakdownDirection}-${item.categoryId ?? "uncategorized"}`}
-                  style={[
+                  onPress={() =>
+                    router.push({
+                      pathname: "/transactions",
+                      params: {
+                        category: isUncat
+                          ? "uncategorized"
+                          : String(item.categoryId),
+                        month: summary.month.key,
+                        direction: breakdownDirection,
+                      },
+                    })
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={`${item.categoryName}, ${item.transactionCount} ${entryWord}, ${
+                    hideAmounts
+                      ? "amount hidden"
+                      : `${formattedItemAmount}, ${pctRounded}%`
+                  }. View transactions`}
+                  style={({ pressed }) => [
                     styles.breakdownRow,
                     idx > 0 && {
                       borderTopWidth: StyleSheet.hairlineWidth,
@@ -318,6 +342,7 @@ export default function SummaryScreen() {
                     },
                     isFirst && styles.firstBreakdownRow,
                     isLast && styles.lastBreakdownRow,
+                    pressed && { opacity: 0.72 },
                   ]}
                 >
                   <View style={styles.breakdownHeader}>
@@ -347,32 +372,40 @@ export default function SummaryScreen() {
                       </Text>
                     </View>
 
-                    <Text
-                      style={[
-                        styles.categoryAmount,
-                        { color: isIncomeBreakdown ? colors.success : colors.text },
-                      ]}
-                    >
-                      {formatMaskedCurrency(
-                        formatMinorCurrency(item.amountMinor),
-                        hideAmounts
-                      )}{" "}
+                    <View style={styles.breakdownRight}>
                       <Text
                         style={[
-                          styles.categoryPct,
+                          styles.categoryAmount,
                           {
-                            color: isUncat
-                              ? colors.warning
-                              : colors.textSecondary,
-                            fontFamily: isUncat
-                              ? FONT_FAMILY.medium
-                              : FONT_FAMILY.regular,
+                            color: isIncomeBreakdown
+                              ? colors.success
+                              : colors.text,
                           },
                         ]}
                       >
-                        {Math.round(item.percentage)}%
+                        {formatMaskedCurrency(formattedItemAmount, hideAmounts)}{" "}
+                        <Text
+                          style={[
+                            styles.categoryPct,
+                            {
+                              color: isUncat
+                                ? colors.warning
+                                : colors.textSecondary,
+                              fontFamily: isUncat
+                                ? FONT_FAMILY.medium
+                                : FONT_FAMILY.regular,
+                            },
+                          ]}
+                        >
+                          {pctRounded}%
+                        </Text>
                       </Text>
-                    </Text>
+                      <ChevronIcon
+                        size={12}
+                        color={colors.textTertiary}
+                        direction="right"
+                      />
+                    </View>
                   </View>
 
                   <View
@@ -395,7 +428,7 @@ export default function SummaryScreen() {
                       ]}
                     />
                   </View>
-                </View>
+                </Pressable>
               );
             })}
           </SurfaceCard>
@@ -468,6 +501,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     minWidth: 0,
+  },
+  breakdownRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
   },
   categoryTitle: {
     flexShrink: 1,

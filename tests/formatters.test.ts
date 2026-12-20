@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 
 import {
   MASKED_AMOUNT_TEXT,
+  formatBackupRecency,
   formatCompactInr,
   formatDateKeyShort,
   formatIndianInteger,
@@ -60,6 +61,22 @@ describe("formatters", () => {
     assert.deepEqual(splitMinorCurrency(428050), {
       wholePart: "₹4,280",
       decimalPart: ".50",
+    });
+    assert.deepEqual(splitMinorCurrency(428050, "INR", { signed: true }), {
+      wholePart: "+₹4,280",
+      decimalPart: ".50",
+    });
+    assert.deepEqual(splitMinorCurrency(-428050, "INR", { signed: true }), {
+      wholePart: "-₹4,280",
+      decimalPart: ".50",
+    });
+    assert.deepEqual(splitMinorCurrency(0, "INR", { signed: true }), {
+      wholePart: "₹0",
+      decimalPart: ".00",
+    });
+    assert.deepEqual(splitMinorCurrency(Number.NaN, "INR", { signed: true }), {
+      wholePart: "₹0",
+      decimalPart: ".00",
     });
 
     const morning = new Date(2026, 11, 4, 9, 5, 0).getTime();
@@ -141,5 +158,55 @@ describe("formatters", () => {
       wholePart: "USD ••••",
       decimalPart: "",
     });
+    assert.deepEqual(
+      formatMaskedHeroAmount(428050, false, "INR", { signed: true }),
+      {
+        wholePart: "+₹4,280",
+        decimalPart: ".50",
+      }
+    );
+    assert.deepEqual(
+      formatMaskedHeroAmount(428050, true, "INR", { signed: true }),
+      {
+        wholePart: MASKED_AMOUNT_TEXT,
+        decimalPart: "",
+      }
+    );
+  });
+
+  it("formats backup recency across unset, invalid, today, yesterday, days, and date", () => {
+    const now = new Date(2026, 11, 20, 14, 0, 0).getTime();
+    assert.equal(formatBackupRecency(null, now), "Not backed up yet");
+    assert.equal(formatBackupRecency(0, now), "Not backed up yet");
+    assert.equal(formatBackupRecency(-1000, now), "Not backed up yet");
+    assert.equal(formatBackupRecency(Number.NaN, now), "Not backed up yet");
+    assert.equal(formatBackupRecency(1e20, now), "Not backed up yet");
+
+    // Same calendar day and future clock skew
+    const earlierToday = new Date(2026, 11, 20, 1, 15, 0).getTime();
+    const futureSkew = new Date(2026, 11, 22, 9, 0, 0).getTime();
+    assert.equal(formatBackupRecency(earlierToday, now), "Last backed up today");
+    assert.equal(formatBackupRecency(futureSkew, now), "Last backed up today");
+
+    // Yesterday even if <24h elapsed
+    const lateYesterday = new Date(2026, 11, 19, 23, 55, 0).getTime();
+    assert.equal(
+      formatBackupRecency(lateYesterday, now),
+      "Last backed up yesterday"
+    );
+
+    // 5 days ago
+    const fiveDaysAgo = new Date(2026, 11, 15, 10, 0, 0).getTime();
+    assert.equal(
+      formatBackupRecency(fiveDaysAgo, now),
+      "Last backed up 5 days ago"
+    );
+
+    // 30+ days ago shows calendar date
+    const thirtyDaysAgo = new Date(2026, 10, 20, 10, 0, 0).getTime();
+    assert.equal(
+      formatBackupRecency(thirtyDaysAgo, now),
+      "Last backed up 20 Nov 2026"
+    );
   });
 });

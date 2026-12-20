@@ -171,9 +171,12 @@ export function formatCompactInr(
  */
 export function splitMinorCurrency(
   amountMinor: number,
-  currency: string = "INR"
+  currency: string = "INR",
+  options?: { signed?: boolean }
 ): { wholePart: string; decimalPart: string } {
-  const formatted = formatMinorCurrency(amountMinor, currency);
+  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
+  const prefix = options?.signed && safeMinor > 0 ? "+" : "";
+  const formatted = `${prefix}${formatMinorCurrency(safeMinor, currency)}`;
   const dotIdx = formatted.lastIndexOf(".");
   if (dotIdx === -1) {
     return { wholePart: formatted, decimalPart: "" };
@@ -200,7 +203,8 @@ export function formatMaskedCurrency(
 export function formatMaskedHeroAmount(
   amountMinor: number,
   hidden: boolean,
-  currency: string = "INR"
+  currency: string = "INR",
+  options?: { signed?: boolean }
 ): { wholePart: string; decimalPart: string } {
   if (hidden) {
     return {
@@ -208,7 +212,7 @@ export function formatMaskedHeroAmount(
       decimalPart: "",
     };
   }
-  return splitMinorCurrency(amountMinor, currency);
+  return splitMinorCurrency(amountMinor, currency, options);
 }
 
 /**
@@ -268,4 +272,49 @@ export function getTimeOfDayGreeting(nowMs: number = Date.now()): string {
     return "Good afternoon";
   }
   return "Good evening";
+}
+
+const MS_PER_DAY = 86_400_000;
+
+/**
+ * Formats the last local backup timestamp into a calm human-readable label.
+ */
+export function formatBackupRecency(
+  lastBackupAtMs: number | null,
+  nowMs: number = Date.now()
+): string {
+  if (
+    lastBackupAtMs === null ||
+    !Number.isFinite(lastBackupAtMs) ||
+    lastBackupAtMs <= 0
+  ) {
+    return "Not backed up yet";
+  }
+  const backup = new Date(lastBackupAtMs);
+  if (Number.isNaN(backup.getTime())) {
+    return "Not backed up yet";
+  }
+  const now = toValidDate(nowMs);
+  const todayStart = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate()
+  ).getTime();
+  const backupDayStart = new Date(
+    backup.getFullYear(),
+    backup.getMonth(),
+    backup.getDate()
+  ).getTime();
+  const diffDays = Math.round((todayStart - backupDayStart) / MS_PER_DAY);
+
+  if (diffDays <= 0) {
+    return "Last backed up today";
+  }
+  if (diffDays === 1) {
+    return "Last backed up yesterday";
+  }
+  if (diffDays < 30) {
+    return `Last backed up ${diffDays} days ago`;
+  }
+  return `Last backed up ${backup.getDate()} ${MONTHS[backup.getMonth()]} ${backup.getFullYear()}`;
 }

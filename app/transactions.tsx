@@ -22,11 +22,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { TransactionRow } from "@/components/TransactionRow";
 import {
   AccountLogo,
+  CategoryBadge,
   CloseIcon,
   PillButton,
   SearchIcon,
   SectionLabel,
   SegmentedControl,
+  StatusDot,
   StatusPill,
   SurfaceCard,
   TagIcon,
@@ -34,15 +36,26 @@ import {
   type SegmentOption,
 } from "@/components/ui";
 import type { TransactionWithDetails } from "@/data/db/types";
+import { groupTransactionsByMonth } from "@/features/analytics/summaryService";
 import {
-  groupTransactionsByMonth,
-  matchesAccountFilter,
-} from "@/features/analytics/summaryService";
-import { normalizeAccountLabel } from "@/features/onboarding/accountsCatalog";
+  computeFilteredTransactionsSummary,
+  filterTransactions,
+  formatFilteredSummaryHeadline,
+  formatMonthKeyLabel,
+  parseAccountParam,
+  parseCategoryParam,
+  parseDateParam,
+  parseDirectionParam,
+  parseMonthParam,
+  type CategoryFilter,
+  type DirectionFilter,
+} from "@/features/analytics/transactionFilter";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-
-type DirectionFilter = "all" | "debit" | "credit" | "transfer";
+import {
+  formatDateKeyShort,
+  formatMaskedCurrency,
+} from "@/utils/formatters";
 
 type TransactionListItem =
   | {
@@ -61,86 +74,151 @@ type TransactionListItem =
 
 const DIRECTION_OPTIONS: readonly SegmentOption<DirectionFilter>[] = [
   { value: "all", label: "All" },
-  { value: "debit", label: "Paid" },
-  { value: "credit", label: "Received" },
+  { value: "debit", label: "Expense" },
+  { value: "credit", label: "Income" },
   { value: "transfer", label: "Transfers" },
 ];
 
-function normalizeRouteAccountParam(
-  param: string | string[] | undefined
-): string | null {
-  const raw = Array.isArray(param) ? param[0] : param;
-  if (!raw) {
-    return null;
-  }
-  const normalized = normalizeAccountLabel(raw);
-  return normalized || null;
-}
-
 export default function TransactionsScreen() {
   const { colors, radii, spacing, typography } = useTheme();
-  const { account: accountParam } = useLocalSearchParams<{
+  const {
+    account: accountParam,
+    category: categoryParam,
+    month: monthParam,
+    date: dateParam,
+    direction: directionParam,
+  } = useLocalSearchParams<{
     account?: string | string[];
+    category?: string | string[];
+    month?: string | string[];
+    date?: string | string[];
+    direction?: string | string[];
   }>();
   const transactions = useTransactionStore((s) => s.transactions);
+  const categories = useTransactionStore((s) => s.categories);
   const uncategorizedCount = useTransactionStore((s) => s.uncategorizedCount);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const refresh = useTransactionStore((s) => s.refresh);
 
   const normalizedAccountParam = useMemo(
-    () => normalizeRouteAccountParam(accountParam),
+    () => parseAccountParam(accountParam),
     [accountParam]
+  );
+  const normalizedCategoryParam = useMemo(
+    () => parseCategoryParam(categoryParam),
+    [categoryParam]
+  );
+  const normalizedMonthParam = useMemo(
+    () => parseMonthParam(monthParam),
+    [monthParam]
+  );
+  const normalizedDateParam = useMemo(
+    () => parseDateParam(dateParam),
+    [dateParam]
+  );
+  const normalizedDirectionParam = useMemo(
+    () => parseDirectionParam(directionParam),
+    [directionParam]
   );
 
   const [accountFilter, setAccountFilter] = useState<string | null>(
     () => normalizedAccountParam
   );
+  const [categoryFilter, setCategoryFilter] = useState<CategoryFilter | null>(
+    () => normalizedCategoryParam
+  );
+  const [monthFilter, setMonthFilter] = useState<string | null>(
+    () => normalizedMonthParam
+  );
+  const [dateFilter, setDateFilter] = useState<string | null>(
+    () => normalizedDateParam
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery);
-  const [directionFilter, setDirectionFilter] =
-    useState<DirectionFilter>("all");
+  const [directionFilter, setDirectionFilter] = useState<DirectionFilter>(
+    () => normalizedDirectionParam
+  );
 
   useEffect(() => {
     setAccountFilter(normalizedAccountParam);
   }, [normalizedAccountParam]);
 
-  const filteredTransactions = useMemo(() => {
-    const query = deferredSearchQuery.trim().toLowerCase();
-    return transactions.filter((tx) => {
-      if (
-        accountFilter &&
-        !matchesAccountFilter(tx.account, accountFilter, tx.toAccount)
-      ) {
-        return false;
-      }
-      if (directionFilter !== "all" && tx.direction !== directionFilter) {
-        return false;
-      }
-      if (!query) {
-        return true;
-      }
-      const cat = (
-        tx.direction === "transfer"
-          ? "Self Transfer"
-          : (tx.categoryName ?? "Uncategorized")
-      ).toLowerCase();
-      const recipient = tx.recipientDisplayName.toLowerCase();
-      const account = tx.account.toLowerCase();
-      const toAccount = (tx.toAccount ?? "").toLowerCase();
-      const desc = (tx.description ?? "").toLowerCase();
-      const hasMatchingProduct = tx.products.some((p) =>
-        p.name.toLowerCase().includes(query)
-      );
-      return (
-        recipient.includes(query) ||
-        cat.includes(query) ||
-        account.includes(query) ||
-        toAccount.includes(query) ||
-        desc.includes(query) ||
-        hasMatchingProduct
-      );
-    });
-  }, [transactions, accountFilter, deferredSearchQuery, directionFilter]);
+  useEffect(() => {
+    setCategoryFilter(normalizedCategoryParam);
+  }, [normalizedCategoryParam]);
+
+  useEffect(() => {
+    setMonthFilter(normalizedMonthParam);
+  }, [normalizedMonthParam]);
+
+  useEffect(() => {
+    setDateFilter(normalizedDateParam);
+  }, [normalizedDateParam]);
+
+  useEffect(() => {
+    setDirectionFilter(normalizedDirectionParam);
+  }, [normalizedDirectionParam]);
+
+  const activeCategoryRecord = useMemo(() => {
+    if (!categoryFilter || categoryFilter.kind !== "id") {
+      return null;
+    }
+    return categories.find((c) => c.id === categoryFilter.categoryId) ?? null;
+  }, [categories, categoryFilter]);
+
+  const filteredTransactions = useMemo(
+    () =>
+      filterTransactions(transactions, {
+        account: accountFilter,
+        category: categoryFilter,
+        month: monthFilter,
+        date: dateFilter,
+        direction: directionFilter,
+        query: deferredSearchQuery,
+      }),
+    [
+      transactions,
+      accountFilter,
+      categoryFilter,
+      monthFilter,
+      dateFilter,
+      directionFilter,
+      deferredSearchQuery,
+    ]
+  );
+
+  const hasActiveFilter = Boolean(
+    accountFilter ||
+      categoryFilter ||
+      monthFilter ||
+      dateFilter ||
+      directionFilter !== "all" ||
+      deferredSearchQuery.trim().length > 0
+  );
+
+  const hasFacetChip = Boolean(
+    accountFilter || categoryFilter || monthFilter || dateFilter
+  );
+
+  const filteredSummary = useMemo(
+    () => computeFilteredTransactionsSummary(filteredTransactions),
+    [filteredTransactions]
+  );
+
+  const summaryHeadline = useMemo(
+    () => formatFilteredSummaryHeadline(filteredSummary, directionFilter),
+    [filteredSummary, directionFilter]
+  );
+
+  const summaryValueColor = hideAmounts
+    ? colors.textSecondary
+    : summaryHeadline.tone === "success"
+      ? colors.success
+      : summaryHeadline.tone === "danger"
+        ? colors.danger
+        : summaryHeadline.tone === "accent"
+          ? colors.accent
+          : colors.text;
 
   const listItems = useMemo<TransactionListItem[]>(() => {
     const sections = groupTransactionsByMonth(filteredTransactions);
@@ -339,28 +417,150 @@ export default function TransactionsScreen() {
           style={styles.filterSegment}
         />
 
-        {accountFilter !== null ? (
-          <View style={styles.accountFilterRow}>
-            <Pressable
-              onPress={() => setAccountFilter(null)}
-              accessibilityRole="button"
-              accessibilityLabel={`Clear ${accountFilter} filter`}
-              style={({ pressed }) => [
-                styles.accountFilterChip,
-                {
-                  backgroundColor: colors.surface,
-                  borderColor: colors.separator,
-                  borderRadius: radii.pill,
-                  opacity: pressed ? 0.75 : 1,
-                },
+        {hasFacetChip ? (
+          <View style={styles.activeFiltersRow}>
+            {accountFilter !== null ? (
+              <Pressable
+                onPress={() => setAccountFilter(null)}
+                accessibilityRole="button"
+                accessibilityLabel={`Clear ${accountFilter} filter`}
+                style={({ pressed }) => [
+                  styles.filterChip,
+                  styles.accountFilterChip,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.separator,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <AccountLogo name={accountFilter} size={18} shape="circle" />
+                <Text style={[styles.filterChipLabel, { color: colors.text }]}>
+                  {accountFilter}
+                </Text>
+                <CloseIcon size={12} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+
+            {categoryFilter !== null ? (
+              <Pressable
+                onPress={() => setCategoryFilter(null)}
+                accessibilityRole="button"
+                accessibilityLabel={`Clear ${
+                  categoryFilter.kind === "uncategorized"
+                    ? "Uncategorized"
+                    : (activeCategoryRecord?.name ?? "Category")
+                } filter`}
+                style={({ pressed }) => [
+                  styles.filterChip,
+                  categoryFilter.kind === "id" &&
+                    activeCategoryRecord &&
+                    styles.accountFilterChip,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.separator,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                {categoryFilter.kind === "uncategorized" ? (
+                  <StatusDot size={7} tone="warning" />
+                ) : activeCategoryRecord ? (
+                  <CategoryBadge
+                    icon={activeCategoryRecord.icon}
+                    color={activeCategoryRecord.color}
+                    size={18}
+                  />
+                ) : null}
+                <Text style={[styles.filterChipLabel, { color: colors.text }]}>
+                  {categoryFilter.kind === "uncategorized"
+                    ? "Uncategorized"
+                    : (activeCategoryRecord?.name ?? "Category")}
+                </Text>
+                <CloseIcon size={12} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+
+            {monthFilter !== null ? (
+              <Pressable
+                onPress={() => setMonthFilter(null)}
+                accessibilityRole="button"
+                accessibilityLabel={`Clear ${formatMonthKeyLabel(monthFilter)} filter`}
+                style={({ pressed }) => [
+                  styles.filterChip,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.separator,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.filterChipLabel, { color: colors.text }]}>
+                  {formatMonthKeyLabel(monthFilter)}
+                </Text>
+                <CloseIcon size={12} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+
+            {dateFilter !== null ? (
+              <Pressable
+                onPress={() => setDateFilter(null)}
+                accessibilityRole="button"
+                accessibilityLabel={`Clear ${formatDateKeyShort(dateFilter)} filter`}
+                style={({ pressed }) => [
+                  styles.filterChip,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.separator,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.filterChipLabel, { color: colors.text }]}>
+                  {formatDateKeyShort(dateFilter)}
+                </Text>
+                <CloseIcon size={12} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {hasActiveFilter && filteredTransactions.length > 0 ? (
+          <View
+            accessible
+            accessibilityLabel={`${summaryHeadline.countLabel}, ${
+              hideAmounts ? "amount hidden" : summaryHeadline.valueLabel
+            }`}
+            style={[
+              styles.summaryStrip,
+              {
+                backgroundColor: colors.surface,
+                borderRadius: radii.sm,
+                borderCurve: "continuous",
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.summaryStripCount,
+                { color: colors.textSecondary },
               ]}
             >
-              <AccountLogo name={accountFilter} size={18} shape="circle" />
-              <Text style={[styles.accountFilterLabel, { color: colors.text }]}>
-                {accountFilter}
-              </Text>
-              <CloseIcon size={12} color={colors.textSecondary} />
-            </Pressable>
+              {summaryHeadline.countLabel}
+            </Text>
+            <Text
+              style={[
+                styles.summaryStripValue,
+                { color: summaryValueColor },
+              ]}
+              numberOfLines={1}
+            >
+              {formatMaskedCurrency(summaryHeadline.valueLabel, hideAmounts)}
+            </Text>
           </View>
         ) : null}
       </View>
@@ -416,15 +616,6 @@ export default function TransactionsScreen() {
                   router.push("/transaction-form");
                 }}
               />
-              <PillButton
-                label="Open Share Probe"
-                variant="secondary"
-                size="md"
-                onPress={() => {
-                  Keyboard.dismiss();
-                  router.push("/probe");
-                }}
-              />
             </SurfaceCard>
           ) : (
             <SurfaceCard style={styles.emptyCard}>
@@ -446,6 +637,9 @@ export default function TransactionsScreen() {
                 size="md"
                 onPress={() => {
                   setAccountFilter(null);
+                  setCategoryFilter(null);
+                  setMonthFilter(null);
+                  setDateFilter(null);
                   setSearchQuery("");
                   setDirectionFilter("all");
                 }}
@@ -499,26 +693,50 @@ const styles = StyleSheet.create({
   filterSegment: {
     marginBottom: 14,
   },
-  accountFilterRow: {
+  activeFiltersRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
+    gap: 8,
     marginTop: -4,
     marginBottom: 12,
   },
-  accountFilterChip: {
+  filterChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
     borderWidth: StyleSheet.hairlineWidth,
-    paddingLeft: 6,
-    paddingRight: 10,
+    paddingHorizontal: 10,
     paddingVertical: 5,
     borderCurve: "continuous",
   },
-  accountFilterLabel: {
+  accountFilterChip: {
+    paddingLeft: 6,
+  },
+  filterChipLabel: {
     fontFamily: FONT_FAMILY.medium,
     fontSize: 13,
     lineHeight: 18,
+  },
+  summaryStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 10,
+  },
+  summaryStripCount: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  summaryStripValue: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
+    lineHeight: 18,
+    fontVariant: ["tabular-nums"],
   },
   emptyCard: {
     alignItems: "center",
