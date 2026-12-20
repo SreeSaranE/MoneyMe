@@ -4,7 +4,11 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { PillButton } from "@/components/ui";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { NUMPAD_KEYS, formatNumpadBuffer } from "@/utils/numpadUtils";
+import {
+  NUMPAD_KEYS,
+  QUICK_AMOUNT_PRESETS,
+  formatNumpadBuffer,
+} from "@/utils/numpadUtils";
 import { FallbackPreviewCard, sharedStyles } from "./shared";
 
 interface AmountStepProps {
@@ -16,6 +20,7 @@ interface AmountStepProps {
   isStepAmountValid: boolean;
   validationError: string | null;
   onKeyPress: (key: string) => void;
+  onQuickPresetPress: (addRupees: number) => void;
   onBackspaceLongPress: () => void;
   onNext: () => void;
 }
@@ -29,6 +34,7 @@ export const AmountStep = memo(function AmountStep({
   isStepAmountValid,
   validationError,
   onKeyPress,
+  onQuickPresetPress,
   onBackspaceLongPress,
   onNext,
 }: AmountStepProps) {
@@ -71,6 +77,31 @@ export const AmountStep = memo(function AmountStep({
       </View>
 
       <View style={styles.numpadBottom}>
+        <View style={styles.presetRow}>
+          {QUICK_AMOUNT_PRESETS.map((preset) => (
+            <Pressable
+              key={preset}
+              onPress={() => onQuickPresetPress(preset)}
+              accessibilityRole="button"
+              accessibilityLabel={`Add ${preset}`}
+              style={({ pressed }) => [
+                styles.presetPill,
+                {
+                  backgroundColor: pressed
+                    ? colors.borderStrong
+                    : colors.surface,
+                  borderColor: colors.separator,
+                  borderRadius: radii.pill,
+                },
+              ]}
+            >
+              <Text style={[styles.presetText, { color: colors.text }]}>
+                +{preset}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+
         <View style={styles.numpadGrid}>
           {NUMPAD_KEYS.map((k) => (
             <Pressable
@@ -127,17 +158,33 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   numpadBottom: {
-    gap: 14,
+    gap: 10,
+  },
+  presetRow: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  presetPill: {
+    flex: 1,
+    height: 36,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  presetText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13,
+    fontVariant: ["tabular-nums"],
   },
   numpadGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "space-between",
-    rowGap: 10,
+    rowGap: 8,
   },
   numpadKey: {
     width: "31.8%",
-    height: 54,
+    height: 50,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

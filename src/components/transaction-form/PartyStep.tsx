@@ -42,7 +42,7 @@ interface PartyStepProps {
   hasExactPartyMatch: boolean;
   validationError: string | null;
   onGoToAmount: () => void;
-  onGoToFrom: () => void;
+  onGoToFrom?: () => void;
   onChangePartyQuery: (text: string) => void;
   onClearPartyQuery: () => void;
   onClearCustomCounterparty: () => void;

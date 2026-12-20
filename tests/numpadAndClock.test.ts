@@ -10,6 +10,7 @@ import {
 } from "@/utils/clockUtils";
 import {
   applyNumpadKey,
+  applyQuickAmountPreset,
   formatNumpadBuffer,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
@@ -61,6 +62,29 @@ describe("numpadUtils", () => {
     assert.equal(sanitizeProductAmountInput("1234567890.567"), "12345678.56");
     assert.equal(sanitizeProductAmountInput(".5"), "0.5");
     assert.equal(sanitizeProductAmountInput("abc"), "");
+  });
+
+  it("adds quick-amount presets safely without overflowing digit cap", () => {
+    assert.equal(applyQuickAmountPreset("", 50), "50");
+    assert.equal(applyQuickAmountPreset("100", 200), "300");
+    assert.equal(applyQuickAmountPreset("12.50", 50), "62.50");
+    assert.equal(applyQuickAmountPreset("12.", 100), "112");
+
+    let stacked = "";
+    stacked = applyQuickAmountPreset(stacked, 50);
+    stacked = applyQuickAmountPreset(stacked, 100);
+    stacked = applyQuickAmountPreset(stacked, 500);
+    assert.equal(stacked, "650");
+
+    // Cap at MAX_NUMPAD_INTEGER_DIGITS (99,999,999.99)
+    assert.equal(applyQuickAmountPreset("99999960", 50), "99999960");
+    assert.equal(applyQuickAmountPreset("99999949.99", 50), "99999999.99");
+
+    // Reject non-positive or non-integer values
+    assert.equal(applyQuickAmountPreset("100", 0), "100");
+    assert.equal(applyQuickAmountPreset("100", -50), "100");
+    assert.equal(applyQuickAmountPreset("100", 12.5), "100");
+    assert.equal(applyQuickAmountPreset("100", Number.NaN), "100");
   });
 });
 

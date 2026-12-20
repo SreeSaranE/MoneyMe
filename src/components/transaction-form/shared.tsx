@@ -93,7 +93,7 @@ export const StepSummaryChips = memo(function StepSummaryChips({
   account: string;
   counterparty: string;
   onGoToAmount: () => void;
-  onGoToFrom: () => void;
+  onGoToFrom?: () => void;
 }) {
   const { colors, radii } = useTheme();
   const isCredit = direction === "credit";
@@ -121,27 +121,50 @@ export const StepSummaryChips = memo(function StepSummaryChips({
         </Text>
       </Pressable>
       {step === "to" ? (
-        <Pressable
-          onPress={onGoToFrom}
-          style={({ pressed }) => [
-            sharedStyles.summaryChip,
-            {
-              backgroundColor: pressed ? colors.surface : colors.card,
-              borderColor: colors.separator,
-              borderRadius: radii.pill,
-            },
-          ]}
-        >
-          <Text
-            style={[
-              sharedStyles.summaryChipText,
-              { color: colors.textSecondary },
+        onGoToFrom ? (
+          <Pressable
+            onPress={onGoToFrom}
+            style={({ pressed }) => [
+              sharedStyles.summaryChip,
+              {
+                backgroundColor: pressed ? colors.surface : colors.card,
+                borderColor: colors.separator,
+                borderRadius: radii.pill,
+              },
             ]}
-            numberOfLines={1}
           >
-            From: {isCredit ? counterparty : account}
-          </Text>
-        </Pressable>
+            <Text
+              style={[
+                sharedStyles.summaryChipText,
+                { color: colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              From: {isCredit ? counterparty : account}
+            </Text>
+          </Pressable>
+        ) : (
+          <View
+            style={[
+              sharedStyles.summaryChip,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.separator,
+                borderRadius: radii.pill,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                sharedStyles.summaryChipText,
+                { color: colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              From: {isCredit ? counterparty : account}
+            </Text>
+          </View>
+        )
       ) : null}
     </View>
   );

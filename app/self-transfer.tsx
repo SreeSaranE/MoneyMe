@@ -47,9 +47,15 @@ import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatMinorCurrency, formatTransactionDate } from "@/utils/formatters";
 import {
   applyNumpadKey,
+  applyQuickAmountPreset,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
 } from "@/utils/numpadUtils";
+import {
+  getNextSelfTransferStep,
+  getPrevSelfTransferStep,
+  getSelfTransferProgressSteps,
+} from "@/utils/wizardStepFlow";
 
 type TransferStep = "amount" | "from" | "to" | "details";
 type OpenTransferDrawer = "from" | "to" | null;
@@ -298,21 +304,22 @@ export default function SelfTransferScreen() {
       navigateExit();
       return;
     }
-    if (step === "amount") {
+    const prevStep = getPrevSelfTransferStep(step, availableAccounts.length);
+    if (prevStep === null) {
       handlePromptCancel();
       return;
     }
-    if (step === "from") {
-      setStep("amount");
-      return;
+    if (step === "details") {
+      setOpenDrawer(null);
     }
-    if (step === "to") {
-      setStep("from");
-      return;
-    }
-    setOpenDrawer(null);
-    setStep("to");
-  }, [isEditMode, step, navigateExit, handlePromptCancel]);
+    setStep(prevStep);
+  }, [
+    isEditMode,
+    step,
+    availableAccounts.length,
+    navigateExit,
+    handlePromptCancel,
+  ]);
 
   useEffect(() => {
     if (reduceMotion) {
@@ -398,6 +405,16 @@ export default function SelfTransferScreen() {
     [amountBuf]
   );
 
+  const handleQuickPresetPress = useCallback(
+    (addRupees: number) => {
+      const next = applyQuickAmountPreset(amountBuf, addRupees);
+      setValidationError(null);
+      setAmountBuf(next);
+      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+    },
+    [amountBuf]
+  );
+
   const handleNumpadBackspaceLongPress = useCallback(() => {
     setValidationError(null);
     setAmountBuf("");
@@ -412,21 +429,30 @@ export default function SelfTransferScreen() {
     }
     setAmountMinor(parsed);
     setValidationError(null);
-    setStep("from");
-  }, [amountBuf]);
+    setStep(getNextSelfTransferStep("amount", availableAccounts.length));
+  }, [amountBuf, availableAccounts.length]);
 
   const handleSelectFrom = useCallback(
     (selected: string) => {
       setFromAccount(selected);
       setValidationError(null);
-      if (selected.toLowerCase() === toAccount.toLowerCase()) {
+      const selectedLower = selected.toLowerCase();
+      const toIsValid =
+        toAccount.trim().length > 0 &&
+        toAccount.toLowerCase() !== selectedLower &&
+        availableAccounts.some(
+          (a) => a.toLowerCase() === toAccount.toLowerCase()
+        );
+      if (!toIsValid) {
         const fallbackTo =
-          availableAccounts.find(
-            (a) => a.toLowerCase() !== selected.toLowerCase()
-          ) ?? "";
+          availableAccounts.find((a) => a.toLowerCase() !== selectedLower) ??
+          "";
         setToAccount(fallbackTo);
       }
-      if (step === "details") {
+      if (step === "from") {
+        Keyboard.dismiss();
+        setStep(getNextSelfTransferStep("from", availableAccounts.length));
+      } else if (step === "details") {
         setOpenDrawer(null);
       }
     },
@@ -440,11 +466,14 @@ export default function SelfTransferScreen() {
         setFromAccount(toAccount);
       }
       setToAccount(selected);
-      if (step === "details") {
+      if (step === "to") {
+        Keyboard.dismiss();
+        setStep(getNextSelfTransferStep("to", availableAccounts.length));
+      } else if (step === "details") {
         setOpenDrawer(null);
       }
     },
-    [fromAccount, step, toAccount]
+    [availableAccounts.length, fromAccount, step, toAccount]
   );
 
   const handleSelectFromInDetails = useCallback(
@@ -668,22 +697,29 @@ export default function SelfTransferScreen() {
         <View
           style={[styles.progressRow, { paddingHorizontal: spacing.screenX }]}
         >
-          {(["amount", "from", "to"] as const).map((s, idx) => {
-            const currentIdx = step === "amount" ? 0 : step === "from" ? 1 : 2;
-            const filled = idx <= currentIdx;
-            return (
-              <View
-                key={s}
-                style={[
-                  styles.progressBar,
-                  {
-                    borderRadius: radii.pill,
-                    backgroundColor: filled ? colors.accent : colors.separator,
-                  },
-                ]}
-              />
+          {(() => {
+            const progressSteps = getSelfTransferProgressSteps(
+              availableAccounts.length
             );
-          })}
+            const currentIdx = progressSteps.indexOf(step);
+            return progressSteps.map((s, idx) => {
+              const filled = idx <= currentIdx;
+              return (
+                <View
+                  key={s}
+                  style={[
+                    styles.progressBar,
+                    {
+                      borderRadius: radii.pill,
+                      backgroundColor: filled
+                        ? colors.accent
+                        : colors.separator,
+                    },
+                  ]}
+                />
+              );
+            });
+          })()}
         </View>
       ) : null}
 
@@ -709,6 +745,7 @@ export default function SelfTransferScreen() {
               isStepAmountValid={isStepAmountValid}
               validationError={validationError}
               onKeyPress={handleNumpadKeyPress}
+              onQuickPresetPress={handleQuickPresetPress}
               onBackspaceLongPress={handleNumpadBackspaceLongPress}
               onNext={handleAmountNext}
             />
@@ -903,7 +940,12 @@ export default function SelfTransferScreen() {
                       }
                       onPress={() => {
                         setValidationError(null);
-                        setStep(step === "from" ? "to" : "details");
+                        setStep(
+                          getNextSelfTransferStep(
+                            step,
+                            availableAccounts.length
+                          )
+                        );
                       }}
                     />
                   </View>

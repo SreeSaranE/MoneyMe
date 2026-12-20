@@ -51,10 +51,17 @@ import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
   applyNumpadKey,
+  applyQuickAmountPreset,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
   sanitizeProductAmountInput,
 } from "@/utils/numpadUtils";
+import {
+  getNextTransactionStep,
+  getPrevTransactionStep,
+  getTransactionProgressSteps,
+  resolveTransactionStepOnDirectionChange,
+} from "@/utils/wizardStepFlow";
 
 const EMPTY_RECIPIENTS: RecipientSummary[] = [];
 const EMPTY_ACCOUNTS: readonly string[] = [];
@@ -514,8 +521,9 @@ export default function TransactionFormScreen() {
         categoryId: getRecipientCategoryId(r, direction),
         isExisting: true,
       });
+      setStep(getNextTransactionStep(step, direction, availableAccounts.length));
     },
-    [handleSelectRecipient, direction]
+    [handleSelectRecipient, direction, step, availableAccounts.length]
   );
 
   const handleSelectCustomRecipient = useCallback(
@@ -525,8 +533,9 @@ export default function TransactionFormScreen() {
         categoryId: null,
         isExisting: false,
       });
+      setStep(getNextTransactionStep(step, direction, availableAccounts.length));
     },
-    [handleSelectRecipient]
+    [handleSelectRecipient, step, direction, availableAccounts.length]
   );
 
   const navigateExit = useCallback(() => {
@@ -673,21 +682,27 @@ export default function TransactionFormScreen() {
       handleCancel();
       return;
     }
-    if (step === "amount") {
+    const prevStep = getPrevTransactionStep(
+      step,
+      direction,
+      availableAccounts.length
+    );
+    if (prevStep === null) {
       handlePromptCancel();
       return;
     }
-    if (step === "from") {
-      setStep("amount");
-      return;
+    if (step === "details") {
+      setOpenDrawer(null);
     }
-    if (step === "to") {
-      setStep("from");
-      return;
-    }
-    setOpenDrawer(null);
-    setStep("to");
-  }, [isEditMode, step, handleCancel, handlePromptCancel]);
+    setStep(prevStep);
+  }, [
+    isEditMode,
+    step,
+    direction,
+    availableAccounts.length,
+    handleCancel,
+    handlePromptCancel,
+  ]);
 
   useEffect(() => {
     if (!isFocused) {
@@ -742,18 +757,31 @@ export default function TransactionFormScreen() {
     setRememberForRecipient(false);
     rememberTouchedRef.current = false;
 
-    if (!isEditMode && step === "to") {
-      if (nextDir === "credit" && !counterparty.trim()) {
-        setStep("from");
-      } else if (nextDir === "debit") {
-        setStep("from");
-      }
+    if (!isEditMode) {
+      setStep(
+        resolveTransactionStepOnDirectionChange({
+          currentStep: step,
+          nextDirection: nextDir,
+          accountCount: availableAccounts.length,
+          hasCounterparty: counterparty.trim().length > 0,
+        })
+      );
     }
   };
 
   const handleNumpadKeyPress = useCallback(
     (k: string) => {
       const next = applyNumpadKey(amountBuf, k);
+      setValidationError(null);
+      setAmountBuf(next);
+      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+    },
+    [amountBuf]
+  );
+
+  const handleQuickPresetPress = useCallback(
+    (addRupees: number) => {
+      const next = applyQuickAmountPreset(amountBuf, addRupees);
       setValidationError(null);
       setAmountBuf(next);
       setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
@@ -775,8 +803,10 @@ export default function TransactionFormScreen() {
     }
     setAmountMinor(parsed);
     setValidationError(null);
-    setStep("from");
-  }, [amountBuf]);
+    setStep(
+      getNextTransactionStep("amount", direction, availableAccounts.length)
+    );
+  }, [amountBuf, direction, availableAccounts.length]);
 
   const handleGoToAmount = useCallback(() => {
     Keyboard.dismiss();
@@ -795,6 +825,16 @@ export default function TransactionFormScreen() {
     setValidationError(null);
     setOpenDrawer(null);
   }, []);
+
+  const handlePickAccountInStep = useCallback(
+    (src: string) => {
+      Keyboard.dismiss();
+      setAccount(src);
+      setValidationError(null);
+      setStep(getNextTransactionStep(step, direction, availableAccounts.length));
+    },
+    [step, direction, availableAccounts.length]
+  );
 
   const handleChangePartyQuery = useCallback((text: string) => {
     setPartyQuery(text);
@@ -815,11 +855,15 @@ export default function TransactionFormScreen() {
   const handleAccountStepNext = useCallback(() => {
     Keyboard.dismiss();
     setValidationError(null);
-    setStep(step === "from" ? "to" : "details");
-  }, [step]);
+    setStep(getNextTransactionStep(step, direction, availableAccounts.length));
+  }, [step, direction, availableAccounts.length]);
 
   const handlePartyStepNext = useCallback(() => {
-    const nextStep: FormStep = step === "from" ? "to" : "details";
+    const nextStep = getNextTransactionStep(
+      step,
+      direction,
+      availableAccounts.length
+    );
     let resolved = counterparty.trim();
     if (trimmedPartyQuery) {
       const matched = recipients.find(
@@ -861,6 +905,7 @@ export default function TransactionFormScreen() {
     setStep(nextStep);
   }, [
     step,
+    availableAccounts.length,
     counterparty,
     trimmedPartyQuery,
     recipients,
@@ -1123,8 +1168,16 @@ export default function TransactionFormScreen() {
   const symbol = currency === "INR" ? "₹" : `${currency} `;
   const amountPrefix = isCredit ? `+${symbol}` : symbol;
   const activeFallback = isFallback ? pendingFallback : null;
+  const skipAccountStep = !isEditMode && availableAccounts.length === 1;
+  const progressSteps = useMemo(
+    () => getTransactionProgressSteps(direction, availableAccounts.length),
+    [direction, availableAccounts.length]
+  );
+  const currentProgressIdx =
+    step === "details" ? progressSteps.length : progressSteps.indexOf(step);
   const isAccountStep =
-    (step === "from" && !isCredit) || (step === "to" && isCredit);
+    !skipAccountStep &&
+    ((step === "from" && !isCredit) || (step === "to" && isCredit));
   const showBackButton = isEditMode || step !== "amount";
 
   if (hasEditingParam && existingTx === null && !isDeletingRef.current) {
@@ -1206,7 +1259,7 @@ export default function TransactionFormScreen() {
                     { color: !isCredit ? colors.bg : colors.textSecondary },
                   ]}
                 >
-                  Debit
+                  Expense
                 </Text>
               </Pressable>
 
@@ -1226,7 +1279,7 @@ export default function TransactionFormScreen() {
                     },
                   ]}
                 >
-                  Credit
+                  Income
                 </Text>
               </Pressable>
             </View>
@@ -1257,9 +1310,8 @@ export default function TransactionFormScreen() {
         <View
           style={[styles.progressRow, { paddingHorizontal: spacing.screenX }]}
         >
-          {(["amount", "from", "to"] as const).map((s, idx) => {
-            const currentIdx = step === "amount" ? 0 : step === "from" ? 1 : 2;
-            const filled = idx <= currentIdx;
+          {progressSteps.map((s, idx) => {
+            const filled = idx <= currentProgressIdx;
             return (
               <View
                 key={s}
@@ -1303,6 +1355,7 @@ export default function TransactionFormScreen() {
               isStepAmountValid={isStepAmountValid}
               validationError={validationError}
               onKeyPress={handleNumpadKeyPress}
+              onQuickPresetPress={handleQuickPresetPress}
               onBackspaceLongPress={handleNumpadBackspaceLongPress}
               onNext={handleAmountNext}
             />
@@ -1323,7 +1376,7 @@ export default function TransactionFormScreen() {
                 validationError={validationError}
                 onGoToAmount={handleGoToAmount}
                 onGoToFrom={handleGoToFrom}
-                onSelectAccount={handleSelectAccount}
+                onSelectAccount={handlePickAccountInStep}
                 onNext={handleAccountStepNext}
               />
             ) : (
@@ -1348,7 +1401,7 @@ export default function TransactionFormScreen() {
                 hasExactPartyMatch={hasExactPartyMatch}
                 validationError={validationError}
                 onGoToAmount={handleGoToAmount}
-                onGoToFrom={handleGoToFrom}
+                onGoToFrom={skipAccountStep ? undefined : handleGoToFrom}
                 onChangePartyQuery={handleChangePartyQuery}
                 onClearPartyQuery={handleClearPartyQuery}
                 onClearCustomCounterparty={handleClearCustomCounterparty}
@@ -1466,7 +1519,7 @@ const styles = StyleSheet.create({
   },
   typeBtn: {
     paddingVertical: 6,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
   },
   typeBtnText: {
     fontFamily: FONT_FAMILY.semiBold,
