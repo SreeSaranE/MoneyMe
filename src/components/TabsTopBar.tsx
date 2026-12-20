@@ -156,7 +156,7 @@ export function TabsTopBar({
             <>
               {pendingRecipientCount > 0 ? (
                 <StatusPill
-                  label={`${pendingRecipientCount} needs category`}
+                  label={`${pendingRecipientCount} uncategorized`}
                   tone="warning"
                   onPress={() =>
                     router.push({

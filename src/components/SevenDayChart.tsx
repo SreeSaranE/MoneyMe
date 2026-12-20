@@ -1,9 +1,16 @@
-import { StyleSheet, Text, View } from "react-native";
+import { useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { SurfaceCard } from "@/components/ui";
 import type { Last7DaysSummary } from "@/features/analytics/summaryService";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { formatCompactInr, formatMaskedCurrency } from "@/utils/formatters";
+import {
+  MASKED_AMOUNT_TEXT,
+  formatCompactInr,
+  formatDateKeyShort,
+  formatMaskedCurrency,
+  formatMinorCurrency,
+} from "@/utils/formatters";
 
 export interface SevenDayChartProps {
   summary: Last7DaysSummary;
@@ -14,30 +21,80 @@ export function SevenDayChart({
   summary,
   hideAmounts = false,
 }: SevenDayChartProps) {
-  const { colors } = useTheme();
+  const { colors, radii } = useTheme();
+  const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
 
-  const peakLabel =
-    summary.peakMinor > 0
-      ? `Peak ${formatMaskedCurrency(
-          formatCompactInr(summary.peakMinor, {
-            compactThresholdRupees: 100000,
-          }),
-          hideAmounts
-        )}`
+  const selectedDay = selectedDateKey
+    ? (summary.days.find((d) => d.dateKey === selectedDateKey) ?? null)
+    : null;
+
+  const totalFormatted = formatCompactInr(summary.totalMinor, {
+    compactThresholdRupees: 100000,
+  });
+  const peakFormatted = formatCompactInr(summary.peakMinor, {
+    compactThresholdRupees: 100000,
+  });
+
+  const summaryText =
+    summary.totalMinor > 0
+      ? `Total ${formatMaskedCurrency(totalFormatted, hideAmounts)} · Peak ${formatMaskedCurrency(peakFormatted, hideAmounts)}`
       : "No spend";
+
+  const headerAccessibilityLabel = hideAmounts
+    ? "Last 7 days spend. Amounts hidden"
+    : summary.totalMinor > 0
+      ? `Last 7 days spend. Total ${totalFormatted}, Peak ${peakFormatted}`
+      : "Last 7 days spend. No spend";
+
+  const selectedPrefix = selectedDay
+    ? selectedDay.isToday
+      ? "Today"
+      : formatDateKeyShort(selectedDay.dateKey)
+    : "";
+  const selectedValue = selectedDay
+    ? selectedDay.amountMinor > 0
+      ? formatMaskedCurrency(
+          formatMinorCurrency(selectedDay.amountMinor),
+          hideAmounts
+        )
+      : hideAmounts
+        ? MASKED_AMOUNT_TEXT
+        : "₹0"
+    : "";
 
   return (
     <SurfaceCard>
-      <View style={styles.header}>
-        <Text style={[styles.chartTitle, { color: colors.text }]}>
-          Last 7 Days
-        </Text>
-        <Text style={[styles.peakText, { color: colors.textSecondary }]}>
-          {peakLabel}
+      <View accessible accessibilityLabel={headerAccessibilityLabel}>
+        <View style={styles.titleRow}>
+          <Text style={[styles.chartTitle, { color: colors.text }]}>
+            Last 7 Days Spend
+          </Text>
+          {selectedDay ? (
+            <View
+              style={[
+                styles.selectedPill,
+                {
+                  backgroundColor: colors.accentSoft,
+                  borderRadius: radii.pill,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.selectedPillText, { color: colors.accent }]}
+                numberOfLines={1}
+              >
+                {`${selectedPrefix} · ${selectedValue}`}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+
+        <Text style={[styles.summaryText, { color: colors.textSecondary }]}>
+          {summaryText}
         </Text>
       </View>
 
-      <View style={styles.plot}>
+      <View style={styles.plotContainer}>
         <View
           pointerEvents="none"
           style={[
@@ -54,10 +111,15 @@ export function SevenDayChart({
         />
         <View
           pointerEvents="none"
-          style={[styles.baseline, { backgroundColor: colors.separator }]}
+          style={[
+            styles.baseline,
+            { top: 90, backgroundColor: colors.separator },
+          ]}
         />
 
         {summary.days.map((day) => {
+          const isSelected = selectedDay?.dateKey === day.dateKey;
+          const hasSelection = selectedDay !== null;
           const hasSpend = summary.peakMinor > 0 && day.amountMinor > 0;
           const ratio = hasSpend
             ? Math.min(1, Math.max(0, day.amountMinor / summary.peakMinor))
@@ -66,72 +128,126 @@ export function SevenDayChart({
             ? Math.max(8, Math.round(ratio * 72))
             : 4;
 
-          const backgroundColor = hasSpend ? colors.accent : colors.separator;
+          const backgroundColor = hasSelection
+            ? isSelected
+              ? hasSpend
+                ? colors.accent
+                : colors.textSecondary
+              : hasSpend
+                ? colors.accent
+                : colors.separator
+            : hasSpend
+              ? colors.accent
+              : colors.separator;
 
-          const opacity = hasSpend ? 0.4 + 0.6 * ratio : 0.55;
+          const opacity = hasSelection
+            ? isSelected
+              ? 1
+              : 0.25
+            : hasSpend
+              ? 0.4 + 0.6 * ratio
+              : 0.55;
+
+          const labelColor = isSelected
+            ? colors.accent
+            : day.isToday
+              ? colors.text
+              : colors.textTertiary;
+
+          const labelFontFamily = isSelected
+            ? FONT_FAMILY.semiBold
+            : day.isToday
+              ? FONT_FAMILY.medium
+              : FONT_FAMILY.regular;
+
+          const dayName = day.isToday
+            ? "Today"
+            : formatDateKeyShort(day.dateKey);
+          const dayAmountLabel = hideAmounts
+            ? "amount hidden"
+            : day.amountMinor > 0
+              ? formatMinorCurrency(day.amountMinor)
+              : "no spend";
 
           return (
-            <View key={day.dateKey} style={styles.barCol}>
-              <View
+            <Pressable
+              key={day.dateKey}
+              onPress={() =>
+                setSelectedDateKey((prev) =>
+                  prev === day.dateKey ? null : day.dateKey
+                )
+              }
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={`${dayName}, ${dayAmountLabel}`}
+              style={styles.barCol}
+            >
+              <View style={styles.barSlot}>
+                <View
+                  style={[
+                    styles.bar,
+                    {
+                      height,
+                      backgroundColor,
+                      opacity,
+                    },
+                  ]}
+                />
+              </View>
+              <Text
                 style={[
-                  styles.bar,
+                  styles.dayLabel,
                   {
-                    height,
-                    backgroundColor,
-                    opacity,
+                    color: labelColor,
+                    fontFamily: labelFontFamily,
                   },
                 ]}
-              />
-            </View>
+              >
+                {day.dayLabel}
+              </Text>
+            </Pressable>
           );
         })}
-      </View>
-
-      <View style={styles.labelsRow}>
-        {summary.days.map((day) => (
-          <Text
-            key={day.dateKey}
-            style={[
-              styles.dayLabel,
-              {
-                color: day.isToday ? colors.text : colors.textTertiary,
-                fontFamily: day.isToday
-                  ? FONT_FAMILY.medium
-                  : FONT_FAMILY.regular,
-              },
-            ]}
-          >
-            {day.dayLabel}
-          </Text>
-        ))}
       </View>
     </SurfaceCard>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
+  titleRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "baseline",
-    marginBottom: 10,
+    alignItems: "center",
+    minHeight: 24,
+    gap: 8,
   },
   chartTitle: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 14.5,
     lineHeight: 20,
   },
-  peakText: {
+  selectedPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    flexShrink: 1,
+  },
+  selectedPillText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
+  },
+  summaryText: {
     fontFamily: FONT_FAMILY.regular,
     fontSize: 12.5,
     lineHeight: 18,
+    marginTop: 2,
+    marginBottom: 10,
     fontVariant: ["tabular-nums"],
   },
-  plot: {
-    height: 90,
+  plotContainer: {
     position: "relative",
     flexDirection: "row",
-    alignItems: "flex-end",
     paddingHorizontal: 6,
   },
   dashedGuide: {
@@ -145,12 +261,15 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: 0,
     right: 0,
-    bottom: 0,
     height: StyleSheet.hairlineWidth,
   },
   barCol: {
     flex: 1,
-    height: "100%",
+    alignItems: "center",
+  },
+  barSlot: {
+    height: 90,
+    width: "100%",
     alignItems: "center",
     justifyContent: "flex-end",
   },
@@ -160,14 +279,9 @@ const styles = StyleSheet.create({
     minWidth: 12,
     borderRadius: 6,
   },
-  labelsRow: {
-    flexDirection: "row",
-    paddingHorizontal: 6,
-    marginTop: 6,
-  },
   dayLabel: {
-    flex: 1,
     textAlign: "center",
+    marginTop: 6,
     fontSize: 11,
     lineHeight: 15,
   },

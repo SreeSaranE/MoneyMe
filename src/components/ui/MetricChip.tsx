@@ -1,4 +1,11 @@
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 
 import { FONT_FAMILY, useTheme } from "@/theme";
 
@@ -12,6 +19,8 @@ export interface MetricChipProps {
   labelFirst?: boolean;
   dotTone?: StatusDotTone;
   dotColor?: string;
+  onPress?: () => void;
+  accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }
 
@@ -23,22 +32,15 @@ export function MetricChip({
   labelFirst = false,
   dotTone,
   dotColor,
+  onPress,
+  accessibilityLabel,
   style,
 }: MetricChipProps) {
   const { colors, radii } = useTheme();
   const isWarning = tone === "warning";
 
-  return (
-    <View
-      style={[
-        styles.chip,
-        {
-          backgroundColor: isWarning ? colors.warningSoft : colors.surface,
-          borderRadius: radii.pill,
-        },
-        style,
-      ]}
-    >
+  const content = (
+    <>
       {dotTone || dotColor ? (
         <StatusDot size={7} tone={dotTone} color={dotColor} />
       ) : null}
@@ -80,6 +82,42 @@ export function MetricChip({
           </>
         )}
       </Text>
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        style={({ pressed }) => [
+          styles.chip,
+          {
+            backgroundColor: isWarning ? colors.warningSoft : colors.surface,
+            borderRadius: radii.pill,
+          },
+          pressed && { opacity: 0.72 },
+          style,
+        ]}
+      >
+        {content}
+      </Pressable>
+    );
+  }
+
+  return (
+    <View
+      style={[
+        styles.chip,
+        {
+          backgroundColor: isWarning ? colors.warningSoft : colors.surface,
+          borderRadius: radii.pill,
+        },
+        style,
+      ]}
+    >
+      {content}
     </View>
   );
 }

@@ -35,17 +35,33 @@ export const TransactionRow = memo(function TransactionRow({
   const isTransfer = transaction.direction === "transfer";
   const isUncategorized = transaction.categoryId === null;
 
-  const amountColor = isTransfer
-    ? colors.accent
-    : isCredit
-      ? colors.success
-      : debitRed
-        ? colors.danger
-        : colors.text;
+  const amountColor = hideAmounts
+    ? colors.textSecondary
+    : isTransfer
+      ? colors.accent
+      : isCredit
+        ? colors.success
+        : debitRed
+          ? colors.danger
+          : colors.text;
+
+  const subtitle = isTransfer
+    ? "Self Transfer"
+    : (transaction.categoryName ?? "Uncategorized");
+  const formattedDate = formatShortTransactionDate(transaction.occurredAt);
+  const formattedAmount = formatSignedAmount(
+    transaction.amountMinor,
+    transaction.direction,
+    transaction.currency
+  );
 
   return (
     <Pressable
       onPress={() => onPress(transaction)}
+      accessibilityRole="button"
+      accessibilityLabel={`${transaction.recipientDisplayName}, ${subtitle}, ${formattedDate}, ${
+        hideAmounts ? "amount hidden" : formattedAmount
+      }`}
       style={({ pressed }) => [
         styles.row,
         showTopDivider && {
@@ -96,9 +112,7 @@ export const TransactionRow = memo(function TransactionRow({
               ]}
               numberOfLines={1}
             >
-              {isTransfer
-                ? "Self Transfer"
-                : (transaction.categoryName ?? "Uncategorized")}
+              {subtitle}
             </Text>
             <Text
               style={[
@@ -109,7 +123,7 @@ export const TransactionRow = memo(function TransactionRow({
               numberOfLines={1}
             >
               {" · "}
-              {formatShortTransactionDate(transaction.occurredAt)}
+              {formattedDate}
             </Text>
           </View>
         </View>
@@ -119,15 +133,7 @@ export const TransactionRow = memo(function TransactionRow({
         style={[typography.rowAmount, styles.amountText, { color: amountColor }]}
         numberOfLines={1}
       >
-        {formatMaskedCurrency(
-          formatSignedAmount(
-            transaction.amountMinor,
-            transaction.direction,
-            transaction.currency
-          ),
-          hideAmounts,
-          transaction.currency
-        )}
+        {formatMaskedCurrency(formattedAmount, hideAmounts, transaction.currency)}
       </Text>
     </Pressable>
   );
