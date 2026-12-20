@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
   Pressable,
@@ -27,6 +27,7 @@ import type { TransactionWithDetails } from "@/data/db/types";
 import {
   computeLast7DaysSpend,
   computeMonthlySummary,
+  getMsUntilNextLocalMidnight,
 } from "@/features/analytics/summaryService";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
@@ -34,6 +35,7 @@ import {
   formatCompactInr,
   formatMaskedCurrency,
   formatMaskedHeroAmount,
+  formatMinorCurrency,
 } from "@/utils/formatters";
 
 export default function DashboardScreen() {
@@ -48,6 +50,8 @@ export default function DashboardScreen() {
   const refresh = useTransactionStore((s) => s.refresh);
 
   const [clockTick, setClockTick] = useState(() => Date.now());
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     const sub = AppState.addEventListener("change", (nextState) => {
@@ -58,21 +62,49 @@ export default function DashboardScreen() {
     return () => sub.remove();
   }, []);
 
+  useEffect(() => {
+    const delayMs = getMsUntilNextLocalMidnight(clockTick);
+    const timer = setTimeout(() => {
+      setClockTick(Date.now());
+    }, delayMs);
+    return () => clearTimeout(timer);
+  }, [clockTick]);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        clearTimeout(refreshTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      clearTimeout(refreshTimerRef.current);
+    }
+    setRefreshing(true);
     setClockTick(Date.now());
     refresh();
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      setRefreshing(false);
+    }, 220);
   }, [refresh]);
 
   const monthSummary = useMemo(() => {
     const now = new Date(clockTick);
-    return computeMonthlySummary(transactions, {
-      year: now.getFullYear(),
-      month: now.getMonth(),
-    });
+    return computeMonthlySummary(
+      transactions,
+      {
+        year: now.getFullYear(),
+        month: now.getMonth(),
+      },
+      { sortedDesc: true }
+    );
   }, [transactions, clockTick]);
 
   const last7Days = useMemo(
-    () => computeLast7DaysSpend(transactions, clockTick),
+    () => computeLast7DaysSpend(transactions, clockTick, { sortedDesc: true }),
     [transactions, clockTick]
   );
 
@@ -94,6 +126,50 @@ export default function DashboardScreen() {
     });
   }, []);
 
+  const handleOpenSummary = useCallback(() => {
+    router.navigate("/summary");
+  }, []);
+
+  const receivedFormatted = useMemo(
+    () =>
+      formatCompactInr(monthSummary.totalCreditMinor, {
+        compactThresholdRupees: 100000,
+      }),
+    [monthSummary.totalCreditMinor]
+  );
+
+  const netFlowFormatted = useMemo(
+    () =>
+      formatCompactInr(monthSummary.netMinor, {
+        signed: true,
+        compactThresholdRupees: 100000,
+      }),
+    [monthSummary.netMinor]
+  );
+
+  const errorCard = initError ? (
+    <SurfaceCard attention style={styles.emptyCard}>
+      <Text style={[typography.rowTitle, { color: colors.text }]}>
+        Database unavailable
+      </Text>
+      <Text
+        style={[
+          typography.body,
+          styles.emptyBody,
+          { color: colors.textSecondary },
+        ]}
+      >
+        {initError}
+      </Text>
+      <PillButton
+        label="Retry"
+        variant="primary"
+        size="md"
+        onPress={initialized ? handleRefresh : bootstrap}
+      />
+    </SurfaceCard>
+  ) : null;
+
   return (
     <View
       style={[
@@ -114,7 +190,7 @@ export default function DashboardScreen() {
         ]}
         refreshControl={
           <RefreshControl
-            refreshing={false}
+            refreshing={refreshing}
             onRefresh={handleRefresh}
             tintColor={colors.textSecondary}
             colors={[colors.accent]}
@@ -123,26 +199,7 @@ export default function DashboardScreen() {
         }
       >
         {!initialized && initError ? (
-          <SurfaceCard attention style={styles.emptyCard}>
-            <Text style={[typography.rowTitle, { color: colors.text }]}>
-              Database unavailable
-            </Text>
-            <Text
-              style={[
-                typography.body,
-                styles.emptyBody,
-                { color: colors.textSecondary },
-              ]}
-            >
-              {initError}
-            </Text>
-            <PillButton
-              label="Retry"
-              variant="primary"
-              size="md"
-              onPress={bootstrap}
-            />
-          </SurfaceCard>
+          errorCard
         ) : !initialized ? (
           <SurfaceCard style={styles.emptyCard}>
             <Text style={[typography.body, { color: colors.textSecondary }]}>
@@ -151,66 +208,58 @@ export default function DashboardScreen() {
           </SurfaceCard>
         ) : (
           <>
-            {initError ? (
-              <SurfaceCard attention style={styles.emptyCard}>
-                <Text style={[typography.rowTitle, { color: colors.text }]}>
-                  Database unavailable
-                </Text>
+            {errorCard}
+
+            <Pressable
+              onPress={handleOpenSummary}
+              accessibilityRole="button"
+              accessibilityLabel={`Spent in ${monthSummary.month.label}, ${
+                hideAmounts
+                  ? "amount hidden"
+                  : formatMinorCurrency(monthSummary.totalDebitMinor)
+              }. View monthly summary`}
+              style={({ pressed }) => ({ opacity: pressed ? 0.72 : 1 })}
+            >
+              <SectionLabel tight style={styles.kpiLabel}>
+                {`Spent · ${monthSummary.month.label}`}
+              </SectionLabel>
+
+              <Text
+                style={[typography.heroKpi, { color: colors.text }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.6}
+              >
+                {spentParts.wholePart}
                 <Text
                   style={[
-                    typography.body,
-                    styles.emptyBody,
+                    typography.heroKpiDecimals,
                     { color: colors.textSecondary },
                   ]}
                 >
-                  {initError}
+                  {spentParts.decimalPart}
                 </Text>
-                <PillButton
-                  label="Retry"
-                  variant="primary"
-                  size="md"
-                  onPress={handleRefresh}
-                />
-              </SurfaceCard>
-            ) : null}
-
-            <SectionLabel tight style={styles.kpiLabel}>
-              {`Spent · ${monthSummary.month.label}`}
-            </SectionLabel>
-
-            <Text style={[typography.heroKpi, { color: colors.text }]}>
-              {spentParts.wholePart}
-              <Text
-                style={[
-                  typography.heroKpiDecimals,
-                  { color: colors.textSecondary },
-                ]}
-              >
-                {spentParts.decimalPart}
               </Text>
-            </Text>
+            </Pressable>
 
             <View style={styles.chipsRow}>
               <MetricChip
                 dotTone="success"
-                value={formatMaskedCurrency(
-                  formatCompactInr(monthSummary.totalCreditMinor, {
-                    compactThresholdRupees: 100000,
-                  }),
-                  hideAmounts
-                )}
+                value={formatMaskedCurrency(receivedFormatted, hideAmounts)}
                 label="received"
+                onPress={handleOpenSummary}
+                accessibilityLabel={`Received ${
+                  hideAmounts ? "amount hidden" : receivedFormatted
+                }. View monthly summary`}
               />
               <MetricChip
                 labelFirst
                 label="Net Flow"
-                value={formatMaskedCurrency(
-                  formatCompactInr(monthSummary.netMinor, {
-                    signed: true,
-                    compactThresholdRupees: 1000,
-                  }),
-                  hideAmounts
-                )}
+                value={formatMaskedCurrency(netFlowFormatted, hideAmounts)}
+                onPress={handleOpenSummary}
+                accessibilityLabel={`Net flow ${
+                  hideAmounts ? "amount hidden" : netFlowFormatted
+                }. View monthly summary`}
                 valueColor={
                   hideAmounts
                     ? colors.textSecondary
@@ -227,7 +276,7 @@ export default function DashboardScreen() {
 
             <View style={styles.sectionHeader}>
               <SectionLabel style={styles.transactionLabel}>
-                Transaction
+                Recent Transactions
               </SectionLabel>
               <Pressable
                 onPress={() => router.push("/transactions")}
@@ -271,10 +320,15 @@ export default function DashboardScreen() {
                   below to record an entry offline.
                 </Text>
                 <PillButton
-                  label="Open Share Probe"
-                  variant="secondary"
+                  label="Add Transaction"
+                  variant="primary"
                   size="md"
-                  onPress={() => router.push("/probe")}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/transaction-form",
+                      params: { direction: "debit" },
+                    })
+                  }
                 />
               </SurfaceCard>
             ) : (
