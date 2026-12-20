@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from "react-native";
+import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StatusDot, type StatusDotTone } from "@/components/ui/StatusDot";
@@ -28,14 +29,16 @@ const TONE_DOT_MAP: Record<ToastTone, StatusDotTone> = {
 };
 
 const AUTO_DISMISS_MS = 2400;
+const ACTION_AUTO_DISMISS_MS = 4500;
 const ENTER_DURATION_MS = 180;
 const EXIT_DURATION_MS = 140;
 
 export function ToastBanner({ bottomOffset = 84 }: { bottomOffset?: number }) {
   const toast = useTransactionStore((s) => s.toast);
   const dismissToast = useTransactionStore((s) => s.dismissToast);
+  const undoLastDelete = useTransactionStore((s) => s.undoLastDelete);
   const insets = useSafeAreaInsets();
-  const { colors, radii } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const reduceMotion = useReduceMotion();
   const anchorRef = useRef<ComponentRef<typeof View>>(null);
   const {
@@ -68,9 +71,12 @@ export function ToastBanner({ bottomOffset = 84 }: { bottomOffset?: number }) {
         enterAnim.start();
       }
 
+      const dismissDelay = toast.action
+        ? ACTION_AUTO_DISMISS_MS
+        : AUTO_DISMISS_MS;
       const timer = setTimeout(() => {
         dismissToast();
-      }, AUTO_DISMISS_MS);
+      }, dismissDelay);
 
       return () => {
         clearTimeout(timer);
@@ -129,6 +135,24 @@ export function ToastBanner({ bottomOffset = 84 }: { bottomOffset?: number }) {
     keyboardOverlap,
   });
 
+  const handleActionPress = () => {
+    const action = activeToast?.action;
+    if (!action || !toast) {
+      return;
+    }
+    if (action.kind === "undo_delete") {
+      undoLastDelete();
+      return;
+    }
+    if (action.kind === "open_categories_rules") {
+      dismissToast();
+      router.navigate({
+        pathname: "/categories",
+        params: { tab: "rules" },
+      });
+    }
+  };
+
   return (
     <View
       ref={anchorRef}
@@ -169,6 +193,29 @@ export function ToastBanner({ bottomOffset = 84 }: { bottomOffset?: number }) {
             >
               {activeToast.message}
             </Text>
+            {activeToast.action ? (
+              <Pressable
+                onPress={handleActionPress}
+                disabled={!toast}
+                hitSlop={6}
+                accessibilityRole="button"
+                accessibilityLabel={activeToast.action.label}
+                style={({ pressed }) => [
+                  styles.actionBtn,
+                  {
+                    borderRadius: radii.pill,
+                    backgroundColor: isDark
+                      ? "rgba(11, 12, 16, 0.14)"
+                      : "rgba(255, 255, 255, 0.18)",
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.actionText, { color: colors.bg }]}>
+                  {activeToast.action.label}
+                </Text>
+              </Pressable>
+            ) : null}
           </Pressable>
         </Animated.View>
       ) : null}
@@ -207,5 +254,16 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     letterSpacing: -0.1,
     flexShrink: 1,
+  },
+  actionBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    marginLeft: 2,
+    flexShrink: 0,
+  },
+  actionText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12.5,
+    lineHeight: 16,
   },
 });

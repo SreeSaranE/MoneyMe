@@ -11,10 +11,15 @@ import {
 import {
   completeOnboarding as persistCompleteOnboarding,
   getHideBalanceOnStartup,
+  getLastBackupAt,
   getOnboardingState,
+  getThemePreference,
   saveHideBalanceOnStartup,
+  saveLastBackupAt,
   saveSelectedAccounts,
+  saveThemePreference,
   saveUserName,
+  type ThemePreference,
 } from "@/data/repositories/settingsRepository";
 import {
   createCategory,
@@ -60,12 +65,22 @@ import {
 } from "@/features/share-intake/processShareIntent";
 import { formatMinorCurrency } from "@/utils/formatters";
 
+export type { ThemePreference };
+
 export type ToastTone = "success" | "info" | "warning" | "error";
+
+export type ToastActionKind = "open_categories_rules" | "undo_delete";
+
+export interface ToastAction {
+  label: string;
+  kind: ToastActionKind;
+}
 
 export interface ToastMessage {
   id: number;
   tone: ToastTone;
   message: string;
+  action?: ToastAction;
 }
 
 export interface PendingShareFallback {
@@ -134,6 +149,9 @@ export interface TransactionStoreState {
   userName: string;
   hideAmounts: boolean;
   hideBalanceOnStartup: boolean;
+  themePreference: ThemePreference;
+  lastBackupAt: number | null;
+  lastDeletedTransaction: TransactionWithDetails | null;
   transactions: TransactionWithDetails[];
   categories: CategoryRecord[];
   uncategorizedCount: number;
@@ -161,6 +179,7 @@ export interface TransactionStoreState {
   addSelfTransfer: (input: SelfTransferInput) => boolean;
   editSelfTransfer: (id: number, patch: UpdateSelfTransferInput) => boolean;
   removeTransaction: (id: number) => boolean;
+  undoLastDelete: () => boolean;
   assignCategoryToRecipient: (
     recipientId: number,
     categoryId: number,
@@ -207,6 +226,7 @@ export interface TransactionStoreState {
   toggleHideAmounts: () => void;
   setHideBalanceOnStartup: (enabled: boolean) => void;
   applyStartupBalancePrivacy: () => void;
+  setThemePreference: (preference: ThemePreference) => void;
 }
 
 export interface TransactionStoreDeps {
@@ -258,6 +278,8 @@ function readFullSnapshot(db: SqliteExecutor) {
         : [...TRANSACTION_ACCOUNTS],
     userName: onboarding.userName,
     hideBalanceOnStartup: getHideBalanceOnStartup(db),
+    themePreference: getThemePreference(db),
+    lastBackupAt: getLastBackupAt(db),
     categories: listCategories(db),
     transactions: listTransactions(db),
     ...readRecipientSlice(db),
@@ -272,9 +294,15 @@ export function createTransactionStoreState(
   deps: TransactionStoreDeps
 ): StateCreator<TransactionStoreState> {
   let toastSequence = 1;
-  const nextToast = (tone: ToastTone, message: string): ToastMessage => {
+  const nextToast = (
+    tone: ToastTone,
+    message: string,
+    action?: ToastAction
+  ): ToastMessage => {
     toastSequence += 1;
-    return { id: toastSequence, tone, message };
+    return action
+      ? { id: toastSequence, tone, message, action }
+      : { id: toastSequence, tone, message };
   };
 
   return (set, get) => ({
@@ -286,6 +314,9 @@ export function createTransactionStoreState(
     userName: "",
     hideAmounts: false,
     hideBalanceOnStartup: false,
+    themePreference: "system",
+    lastBackupAt: null,
+    lastDeletedTransaction: null,
     transactions: [],
     categories: [],
     uncategorizedCount: 0,
@@ -400,6 +431,7 @@ export function createTransactionStoreState(
             message = parts.join(" · ");
           }
 
+          const latestUncat = created.find((o) => o.needsCategorization);
           set({
             ...snapshot,
             lastRawSharePayload: shareIntent,
@@ -407,11 +439,13 @@ export function createTransactionStoreState(
             pendingFallback: nextQueue[0] ?? null,
             toast: nextToast(
               unmatched.length > 0 ? "warning" : "success",
-              message
+              message,
+              latestUncat
+                ? { label: "Categorize", kind: "open_categories_rules" }
+                : undefined
             ),
           });
 
-          const latestUncat = created.find((o) => o.needsCategorization);
           if (latestUncat && !options?.suppressUncategorizedReminder) {
             void deps.notifyUncategorizedRecipients(
               snapshot.pendingRecipientCount,
@@ -787,6 +821,11 @@ export function createTransactionStoreState(
     removeTransaction(id) {
       try {
         const db = deps.getDatabase();
+        const existing = getTransactionById(db, id);
+        if (!existing) {
+          set({ toast: nextToast("error", "Transaction not found.") });
+          return false;
+        }
         const deleted = deleteTransaction(db, id);
         if (!deleted) {
           set({ toast: nextToast("error", "Transaction not found.") });
@@ -799,12 +838,85 @@ export function createTransactionStoreState(
         }
         set({
           ...snapshot,
-          toast: nextToast("info", "Transaction deleted."),
+          lastDeletedTransaction: existing,
+          toast: nextToast("info", "Transaction deleted.", {
+            label: "Undo",
+            kind: "undo_delete",
+          }),
         });
         return true;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         set({ toast: nextToast("error", message) });
+        return false;
+      }
+    },
+
+    undoLastDelete() {
+      const target = get().lastDeletedTransaction;
+      if (!target) {
+        return false;
+      }
+      try {
+        const db = deps.getDatabase();
+        const restored =
+          target.direction === "transfer"
+            ? recordTransfer(db, {
+                amountMinor: target.amountMinor,
+                currency: target.currency,
+                fromAccount: target.account,
+                toAccount: target.toAccount ?? "",
+                occurredAt: target.occurredAt,
+                fingerprint: target.fingerprint,
+                description: target.description,
+                createdAt: target.createdAt,
+              })
+            : (() => {
+                const cat =
+                  target.categoryId !== null
+                    ? getCategoryById(db, target.categoryId)
+                    : null;
+                const safeCategoryId =
+                  cat && cat.direction === target.direction ? cat.id : null;
+                return recordTransaction(db, {
+                  amountMinor: target.amountMinor,
+                  currency: target.currency,
+                  direction: target.direction,
+                  recipientDisplayName: target.recipientDisplayName,
+                  occurredAt: target.occurredAt,
+                  fingerprint: target.fingerprint,
+                  rawShareTitle: target.rawShareTitle,
+                  source: target.source,
+                  account: target.account,
+                  description: target.description,
+                  products: target.products,
+                  categoryIdOverride: safeCategoryId,
+                  createdAt: target.createdAt,
+                });
+              })();
+
+        if (restored.status === "duplicate") {
+          set({
+            ...readLedgerSnapshot(db),
+            lastDeletedTransaction: null,
+            toast: nextToast("info", "Transaction already exists."),
+          });
+          return false;
+        }
+
+        const snapshot = readLedgerSnapshot(db);
+        set({
+          ...snapshot,
+          lastDeletedTransaction: null,
+          toast: nextToast("success", "Transaction restored."),
+        });
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({
+          lastDeletedTransaction: null,
+          toast: nextToast("error", `Could not restore: ${message}`),
+        });
         return false;
       }
     },
@@ -991,7 +1103,9 @@ export function createTransactionStoreState(
       try {
         const db = deps.getDatabase();
         const result = await deps.exportBackupToFile(db);
+        const backedUpAt = saveLastBackupAt(db);
         set({
+          lastBackupAt: backedUpAt,
           toast: nextToast("success", `Exported ${result.fileName}`),
         });
         return true;
@@ -1014,6 +1128,7 @@ export function createTransactionStoreState(
         }
         set({
           ...snapshot,
+          lastDeletedTransaction: null,
           toast: nextToast(
             "success",
             `Restored ${result.transactionsImported} transactions (${result.transactionsSkipped} duplicates skipped).`
@@ -1167,6 +1282,22 @@ export function createTransactionStoreState(
     applyStartupBalancePrivacy() {
       if (get().hideBalanceOnStartup && !get().hideAmounts) {
         set({ hideAmounts: true });
+      }
+    },
+
+    setThemePreference(preference) {
+      try {
+        const db = deps.getDatabase();
+        const persisted = saveThemePreference(db, preference);
+        set({ themePreference: persisted });
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({
+          toast: nextToast(
+            "error",
+            `Could not update theme setting: ${message}`
+          ),
+        });
       }
     },
   });

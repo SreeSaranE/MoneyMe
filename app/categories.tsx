@@ -36,6 +36,7 @@ import {
   CategoryIcon,
   CloseIcon,
   PillButton,
+  SearchIcon,
   SectionLabel,
   SegmentedControl,
   StatusDot,
@@ -127,6 +128,7 @@ type CategoryListItem =
   | { kind: "section"; key: string; title: string; tight: boolean }
   | { kind: "pending"; key: string; recipient: UncategorizedRecipientSummary }
   | { kind: "emptyLearned"; key: string }
+  | { kind: "emptySearch"; key: string }
   | {
       kind: "learned";
       key: string;
@@ -973,7 +975,7 @@ const CategoryEditorSheet = memo(function CategoryEditorSheet({
 
 export default function CategoriesScreen() {
   const params = useLocalSearchParams<{ tab?: string }>();
-  const { colors, spacing, typography } = useTheme();
+  const { colors, radii, spacing, typography } = useTheme();
 
   const categories = useTransactionStore((s) => s.categories);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
@@ -999,6 +1001,8 @@ export default function CategoriesScreen() {
   const [manageDirection, setManageDirection] =
     useState<CashflowDirection>("debit");
   const [editingRuleKey, setEditingRuleKey] = useState<string | null>(null);
+  const [ruleSearchQuery, setRuleSearchQuery] = useState("");
+  const deferredRuleSearch = useDeferredValue(ruleSearchQuery);
 
   const [sheetVisible, setSheetVisible] = useState(false);
   const [editingCategory, setEditingCategory] =
@@ -1213,17 +1217,50 @@ export default function CategoriesScreen() {
     [debitCategories.length, creditCategories.length]
   );
 
+  const trimmedRuleSearch = deferredRuleSearch.trim().toLowerCase();
+
+  const filteredPending = useMemo(() => {
+    if (!trimmedRuleSearch) {
+      return uncategorizedRecipients;
+    }
+    return uncategorizedRecipients.filter(
+      (r) =>
+        r.displayName.toLowerCase().includes(trimmedRuleSearch) ||
+        r.normalizedName.includes(trimmedRuleSearch)
+    );
+  }, [uncategorizedRecipients, trimmedRuleSearch]);
+
+  const filteredLearned = useMemo(() => {
+    if (!trimmedRuleSearch) {
+      return learnedRecipients;
+    }
+    return learnedRecipients.filter(
+      (rule) =>
+        rule.displayName.toLowerCase().includes(trimmedRuleSearch) ||
+        rule.normalizedName.includes(trimmedRuleSearch) ||
+        rule.categoryName.toLowerCase().includes(trimmedRuleSearch)
+    );
+  }, [learnedRecipients, trimmedRuleSearch]);
+
   const listItems = useMemo<CategoryListItem[]>(() => {
     if (activeTab === "rules") {
+      if (
+        trimmedRuleSearch &&
+        filteredPending.length === 0 &&
+        filteredLearned.length === 0
+      ) {
+        return [{ kind: "emptySearch", key: "empty-search" }];
+      }
+
       const items: CategoryListItem[] = [];
-      if (uncategorizedRecipients.length > 0) {
+      if (filteredPending.length > 0) {
         items.push({
           kind: "section",
           key: "sec-pending",
           title: "Needs Category",
           tight: true,
         });
-        for (const r of uncategorizedRecipients) {
+        for (const r of filteredPending) {
           items.push({
             kind: "pending",
             key: `pending-${r.id}-${r.direction}`,
@@ -1232,26 +1269,28 @@ export default function CategoriesScreen() {
         }
       }
 
-      items.push({
-        kind: "section",
-        key: "sec-learned",
-        title: "Learned Rules",
-        tight: uncategorizedRecipients.length === 0,
-      });
+      if (!trimmedRuleSearch || filteredLearned.length > 0) {
+        items.push({
+          kind: "section",
+          key: "sec-learned",
+          title: "Learned Rules",
+          tight: filteredPending.length === 0,
+        });
 
-      if (learnedRecipients.length === 0) {
-        items.push({ kind: "emptyLearned", key: "empty-learned" });
-      } else {
-        const len = learnedRecipients.length;
-        for (let i = 0; i < len; i += 1) {
-          const rule = learnedRecipients[i];
-          items.push({
-            kind: "learned",
-            key: `learned-${rule.id}-${rule.direction}`,
-            rule,
-            isFirst: i === 0,
-            isLast: i === len - 1,
-          });
+        if (filteredLearned.length === 0) {
+          items.push({ kind: "emptyLearned", key: "empty-learned" });
+        } else {
+          const len = filteredLearned.length;
+          for (let i = 0; i < len; i += 1) {
+            const rule = filteredLearned[i];
+            items.push({
+              kind: "learned",
+              key: `learned-${rule.id}-${rule.direction}`,
+              rule,
+              isFirst: i === 0,
+              isLast: i === len - 1,
+            });
+          }
         }
       }
       return items;
@@ -1273,8 +1312,9 @@ export default function CategoriesScreen() {
     }));
   }, [
     activeTab,
-    uncategorizedRecipients,
-    learnedRecipients,
+    trimmedRuleSearch,
+    filteredPending,
+    filteredLearned,
     manageDirection,
     debitCategories,
     creditCategories,
@@ -1300,6 +1340,29 @@ export default function CategoriesScreen() {
               onAssign={handleAssign}
               onCreateCategory={handleOpenCreate}
             />
+          );
+        case "emptySearch":
+          return (
+            <SurfaceCard style={styles.emptySearchCard}>
+              <Text style={[typography.rowTitle, { color: colors.text }]}>
+                No matching rules
+              </Text>
+              <Text
+                style={[
+                  typography.body,
+                  styles.emptySearchBody,
+                  { color: colors.textSecondary },
+                ]}
+              >
+                No pending recipients or learned rules matched your search.
+              </Text>
+              <PillButton
+                label="Clear search"
+                variant="secondary"
+                size="md"
+                onPress={() => setRuleSearchQuery("")}
+              />
+            </SurfaceCard>
           );
         case "emptyLearned":
           return (
@@ -1430,6 +1493,42 @@ export default function CategoriesScreen() {
           onChange={setActiveTab}
           style={styles.tabSegment}
         />
+
+        {activeTab === "rules" &&
+        (uncategorizedRecipients.length > 0 ||
+          learnedRecipients.length > 0 ||
+          ruleSearchQuery.length > 0) ? (
+          <View
+            style={[
+              styles.ruleSearchBox,
+              {
+                backgroundColor: colors.surface,
+                borderRadius: radii.sm,
+                borderCurve: "continuous",
+              },
+            ]}
+          >
+            <SearchIcon size={15} color={colors.textTertiary} />
+            <TextInput
+              value={ruleSearchQuery}
+              onChangeText={setRuleSearchQuery}
+              placeholder="Search merchant or category"
+              placeholderTextColor={colors.textTertiary}
+              returnKeyType="search"
+              style={[styles.ruleSearchInput, { color: colors.text }]}
+            />
+            {ruleSearchQuery.length > 0 ? (
+              <Pressable
+                onPress={() => setRuleSearchQuery("")}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                hitSlop={8}
+              >
+                <CloseIcon size={14} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
 
         {activeTab === "manage" ? (
           <SegmentedControl
@@ -1685,5 +1784,31 @@ const styles = StyleSheet.create({
   emptyCategoriesCard: {
     gap: 12,
     alignItems: "flex-start",
+  },
+  ruleSearchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 12,
+    marginBottom: 12,
+  },
+  ruleSearchInput: {
+    flex: 1,
+    height: 44,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 15,
+    lineHeight: 20,
+    paddingVertical: 0,
+    textAlignVertical: "center",
+  },
+  emptySearchCard: {
+    alignItems: "center",
+    paddingVertical: 22,
+    gap: 8,
+  },
+  emptySearchBody: {
+    textAlign: "center",
+    marginBottom: 4,
   },
 });

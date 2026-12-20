@@ -7,6 +7,8 @@ import {
 import { useColorScheme } from "react-native";
 import { StatusBar } from "expo-status-bar";
 
+import { useTransactionStore } from "@/store/useTransactionStore";
+
 import {
   DARK_COLORS,
   FONT_FAMILY,
@@ -39,7 +41,11 @@ const ThemeContext = createContext<ThemeContextValue>(DEFAULT_THEME_VALUE);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
-  const isDark = systemScheme === "dark";
+  const themePreference = useTransactionStore((s) => s.themePreference);
+  const isDark =
+    themePreference === "system"
+      ? systemScheme === "dark"
+      : themePreference === "dark";
 
   const value = useMemo<ThemeContextValue>(
     () => ({

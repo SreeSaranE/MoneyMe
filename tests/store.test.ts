@@ -1102,4 +1102,145 @@ describe("useTransactionStore core", () => {
       ctx.close();
     }
   });
+
+  it("supports undo delete, categorize share toast actions, lastBackupAt, and themePreference persistence", async () => {
+    const ctx = createTestStore();
+    try {
+      ctx.store.getState().bootstrap();
+
+      // Actionable Categorize toast for uncategorized GPay share
+      const uncatOutcome = ctx.store.getState().handleIncomingShare(
+        makeShareIntent([
+          makeShareFile("1796369482 - 10.00 To K M STORES on Google Pay.png"),
+        ])
+      );
+      assert.equal(uncatOutcome.kind, "created");
+      assert.deepEqual(ctx.store.getState().toast?.action, {
+        label: "Categorize",
+        kind: "open_categories_rules",
+      });
+
+      const food = ctx.store
+        .getState()
+        .categories.find((c) => c.name === "Food & Dining" && c.direction === "debit");
+      assert.ok(food);
+      const kmStores = ctx.store.getState().uncategorizedRecipients[0];
+      assert.ok(kmStores);
+      ctx.store.getState().assignCategoryToRecipient(kmStores.id, food.id, "debit");
+
+      // Already-categorized repeat share should NOT attach Categorize action
+      const catOutcome = ctx.store.getState().handleIncomingShare(
+        makeShareIntent([
+          makeShareFile("1796369999 - 25.00 To K M STORES on Google Pay.png"),
+        ])
+      );
+      assert.equal(catOutcome.kind, "created");
+      assert.equal(ctx.store.getState().toast?.action, undefined);
+
+      // Manual transaction with description & products -> delete -> Undo restores all fields
+      const occurredAt = new Date(2026, 11, 10, 12, 0, 0).getTime();
+      assert.equal(
+        ctx.store.getState().addManualTransaction({
+          recipientDisplayName: "Bakery",
+          amountMinor: 15000,
+          direction: "debit",
+          occurredAt,
+          categoryId: food.id,
+          account: "Cash",
+          description: "Evening snacks",
+          products: [{ name: "Bun", amount: "150" }],
+        }),
+        true
+      );
+      const bakeryTx = ctx.store
+        .getState()
+        .transactions.find((t) => t.recipientDisplayName === "Bakery");
+      assert.ok(bakeryTx);
+      assert.equal(ctx.store.getState().removeTransaction(bakeryTx.id), true);
+      assert.deepEqual(ctx.store.getState().toast?.action, {
+        label: "Undo",
+        kind: "undo_delete",
+      });
+      assert.equal(ctx.store.getState().undoLastDelete(), true);
+      const restoredBakery = ctx.store
+        .getState()
+        .transactions.find((t) => t.recipientDisplayName === "Bakery");
+      assert.ok(restoredBakery);
+      assert.equal(restoredBakery.amountMinor, 15000);
+      assert.equal(restoredBakery.categoryId, food.id);
+      assert.equal(restoredBakery.account, "Cash");
+      assert.equal(restoredBakery.description, "Evening snacks");
+      assert.deepEqual(restoredBakery.products, [
+        { name: "Bun", amount: "150" },
+      ]);
+      assert.equal(ctx.store.getState().lastDeletedTransaction, null);
+      assert.equal(ctx.store.getState().undoLastDelete(), false);
+
+      // Self-transfer delete -> Undo restores transfer
+      assert.equal(
+        ctx.store.getState().addSelfTransfer({
+          amountMinor: 50000,
+          fromAccount: "GPay",
+          toAccount: "Cash",
+          occurredAt: occurredAt + 1000,
+          description: "ATM withdrawal",
+        }),
+        true
+      );
+      const transferTx = ctx.store
+        .getState()
+        .transactions.find((t) => t.direction === "transfer");
+      assert.ok(transferTx);
+      assert.equal(ctx.store.getState().removeTransaction(transferTx.id), true);
+      assert.equal(ctx.store.getState().undoLastDelete(), true);
+      const restoredTransfer = ctx.store
+        .getState()
+        .transactions.find((t) => t.direction === "transfer");
+      assert.ok(restoredTransfer);
+      assert.equal(restoredTransfer.amountMinor, 50000);
+      assert.equal(restoredTransfer.account, "GPay");
+      assert.equal(restoredTransfer.toAccount, "Cash");
+      assert.equal(restoredTransfer.description, "ATM withdrawal");
+
+      // Safe fallback to Uncategorized if the transaction's category was deleted before undo
+      assert.equal(ctx.store.getState().removeTransaction(restoredBakery.id), true);
+      assert.equal(ctx.store.getState().removeCategory(food.id), true);
+      assert.equal(ctx.store.getState().undoLastDelete(), true);
+      const restoredUncat = ctx.store
+        .getState()
+        .transactions.find((t) => t.recipientDisplayName === "Bakery");
+      assert.ok(restoredUncat);
+      assert.equal(restoredUncat.categoryId, null);
+
+      // lastBackupAt & themePreference persistence across relaunches
+      assert.equal(ctx.store.getState().lastBackupAt, null);
+      assert.equal(ctx.store.getState().themePreference, "system");
+      assert.equal(await ctx.store.getState().exportBackup(), true);
+      const savedBackupAt = ctx.store.getState().lastBackupAt;
+      assert.ok(typeof savedBackupAt === "number" && savedBackupAt > 0);
+
+      ctx.store.getState().setThemePreference("dark");
+      assert.equal(ctx.store.getState().themePreference, "dark");
+
+      const relaunched = createTransactionStore({
+        getDatabase: () => ctx.db,
+        exportBackupToFile: async () => ({
+          fileName: "moneyme-test.json",
+          uri: "file:///tmp/moneyme-test.json",
+        }),
+        notifyUncategorizedRecipients: async () => undefined,
+        clearUncategorizedNotification: async () => undefined,
+      });
+      relaunched.getState().bootstrap();
+      assert.equal(relaunched.getState().lastBackupAt, savedBackupAt);
+      assert.equal(relaunched.getState().themePreference, "dark");
+
+      relaunched.getState().setThemePreference("light");
+      assert.equal(relaunched.getState().themePreference, "light");
+      relaunched.getState().setThemePreference("system");
+      assert.equal(relaunched.getState().themePreference, "system");
+    } finally {
+      ctx.close();
+    }
+  });
 });

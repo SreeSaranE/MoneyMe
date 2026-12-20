@@ -34,9 +34,11 @@ import {
   EyeOffIcon,
   PillButton,
   SectionLabel,
+  SegmentedControl,
   SurfaceCard,
   UploadIcon,
   UserIcon,
+  type SegmentOption,
 } from "@/components/ui";
 import {
   pickBackupJsonFile,
@@ -44,9 +46,21 @@ import {
 } from "@/features/backup/backupFiles";
 import { MAX_USER_NAME_LENGTH } from "@/features/onboarding/userName";
 import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
-import { useTransactionStore } from "@/store/useTransactionStore";
+import {
+  useTransactionStore,
+  type ThemePreference,
+} from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { formatTransactionDate } from "@/utils/formatters";
+import {
+  formatBackupRecency,
+  formatTransactionDate,
+} from "@/utils/formatters";
+
+const THEME_OPTIONS: readonly SegmentOption<ThemePreference>[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 interface SettingsRowProps {
   icon: ReactNode;
@@ -426,6 +440,9 @@ export default function SettingsScreen() {
   const setHideBalanceOnStartup = useTransactionStore(
     (s) => s.setHideBalanceOnStartup
   );
+  const themePreference = useTransactionStore((s) => s.themePreference);
+  const setThemePreference = useTransactionStore((s) => s.setThemePreference);
+  const lastBackupAt = useTransactionStore((s) => s.lastBackupAt);
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
   const showToast = useTransactionStore((s) => s.showToast);
@@ -642,6 +659,13 @@ export default function SettingsScreen() {
           />
         </SurfaceCard>
 
+        <SectionLabel>Appearance</SectionLabel>
+        <SegmentedControl
+          options={THEME_OPTIONS}
+          value={themePreference}
+          onChange={setThemePreference}
+        />
+
         <SectionLabel>Privacy &amp; Data</SectionLabel>
         <SurfaceCard>
           <SettingsRow
@@ -665,7 +689,7 @@ export default function SettingsScreen() {
           <SettingsRow
             icon={<UploadIcon size={18} color={colors.text} />}
             title={busyOp === "export" ? "Exporting Backup..." : "Export Backup"}
-            subtitle="Save a copy of your data"
+            subtitle={formatBackupRecency(lastBackupAt)}
             disabled={isBusy}
             onPress={handleExport}
             right={
