@@ -115,6 +115,28 @@ export function TabsTopBar({
     [onHeightChange]
   );
 
+  const privacyToggle = (
+    <Pressable
+      onPress={toggleHideAmounts}
+      accessibilityRole="button"
+      accessibilityLabel={hideAmounts ? "Show amounts" : "Hide amounts"}
+      accessibilityState={{ selected: hideAmounts }}
+      style={({ pressed }) => [
+        styles.iconBtn,
+        {
+          borderRadius: radii.sm,
+          backgroundColor: pressed ? colors.surface : "transparent",
+        },
+      ]}
+    >
+      {hideAmounts ? (
+        <EyeOffIcon size={20} color={colors.textSecondary} />
+      ) : (
+        <EyeIcon size={20} color={colors.text} />
+      )}
+    </Pressable>
+  );
+
   let topBarContent: React.JSX.Element;
   switch (activeRouteName) {
     case "accounts":
@@ -123,9 +145,12 @@ export function TabsTopBar({
           variant="title"
           title="Accounts"
           right={
-            <Text style={[styles.metaLabel, { color: colors.textTertiary }]}>
-              {accountCount} active
-            </Text>
+            <>
+              <Text style={[styles.metaLabel, { color: colors.textTertiary }]}>
+                {accountCount} active
+              </Text>
+              {privacyToggle}
+            </>
           }
         />
       );
@@ -136,9 +161,12 @@ export function TabsTopBar({
           variant="title"
           title="Summary"
           right={
-            <Text style={[styles.metaLabel, { color: colors.textTertiary }]}>
-              INR
-            </Text>
+            <>
+              <Text style={[styles.metaLabel, { color: colors.textTertiary }]}>
+                INR
+              </Text>
+              {privacyToggle}
+            </>
           }
         />
       );
@@ -166,27 +194,7 @@ export function TabsTopBar({
                   }
                 />
               ) : null}
-              <Pressable
-                onPress={toggleHideAmounts}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  hideAmounts ? "Show amounts" : "Hide amounts"
-                }
-                accessibilityState={{ selected: hideAmounts }}
-                style={({ pressed }) => [
-                  styles.iconBtn,
-                  {
-                    borderRadius: radii.sm,
-                    backgroundColor: pressed ? colors.surface : "transparent",
-                  },
-                ]}
-              >
-                {hideAmounts ? (
-                  <EyeOffIcon size={20} color={colors.textSecondary} />
-                ) : (
-                  <EyeIcon size={20} color={colors.text} />
-                )}
-              </Pressable>
+              {privacyToggle}
             </>
           }
         />

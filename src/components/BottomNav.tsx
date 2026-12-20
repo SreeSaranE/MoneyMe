@@ -114,13 +114,13 @@ function isTabRouteName(name: string | undefined): name is TabRouteName {
 function renderTabIcon(routeName: TabRouteName, color: string) {
   switch (routeName) {
     case "index":
-      return <DashboardIcon size={20} color={color} />;
+      return <DashboardIcon size={18} color={color} />;
     case "accounts":
-      return <AccountsIcon size={20} color={color} />;
+      return <AccountsIcon size={18} color={color} />;
     case "summary":
-      return <SummaryIcon size={20} color={color} />;
+      return <SummaryIcon size={18} color={color} />;
     case "settings":
-      return <SettingsIcon size={20} color={color} />;
+      return <SettingsIcon size={18} color={color} />;
   }
 }
 
@@ -196,7 +196,7 @@ const NavTabItem = memo(function NavTabItem({
   const { combinedScale, activeLift } = useMemo(() => {
     const activeScale = activeProgress.interpolate({
       inputRange: [0, 1],
-      outputRange: [1, 1.08],
+      outputRange: [1, 1.04],
     });
     return {
       combinedScale: Animated.multiply(activeScale, pressScale),
@@ -218,11 +218,26 @@ const NavTabItem = memo(function NavTabItem({
       style={[styles.tab, { borderRadius: radii.pill }]}
     >
       <Animated.View
-        style={{
-          transform: [{ scale: combinedScale }, { translateY: activeLift }],
-        }}
+        style={[
+          styles.tabInner,
+          {
+            transform: [{ scale: combinedScale }, { translateY: activeLift }],
+          },
+        ]}
       >
         {renderTabIcon(routeName, iconColor)}
+        <Text
+          style={[
+            styles.tabLabel,
+            {
+              color: iconColor,
+              fontFamily: active ? FONT_FAMILY.semiBold : FONT_FAMILY.medium,
+            },
+          ]}
+          numberOfLines={1}
+        >
+          {label}
+        </Text>
       </Animated.View>
     </Pressable>
   );
@@ -835,7 +850,7 @@ export function BottomNav({
 
                 <NavTabItem
                   routeName="index"
-                  label="Dashboard"
+                  label="Home"
                   active={visualRouteName === "index"}
                   reduceMotion={reduceMotion}
                   onPress={handleTabPress}
@@ -955,6 +970,16 @@ const styles = StyleSheet.create({
     height: 48,
     alignItems: "center",
     justifyContent: "center",
+  },
+  tabInner: {
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+  },
+  tabLabel: {
+    fontSize: 9.5,
+    lineHeight: 12,
+    letterSpacing: -0.1,
   },
   fabButton: {
     width: FLOATING_NAV_HEIGHT,
