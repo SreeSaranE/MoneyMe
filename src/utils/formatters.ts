@@ -122,9 +122,10 @@ export function formatCompactInr(
 
   const absMinor = Math.abs(safeMinor);
   const absRupees = absMinor / 100;
+  const roundedRupees = Math.floor((absMinor + 50) / 100);
 
   let body: string;
-  if (absRupees >= threshold) {
+  if (absRupees >= threshold || (absMinor >= 100 && roundedRupees >= threshold)) {
     if (currency === "INR") {
       if (
         absRupees >= 10_000_000 ||
@@ -155,7 +156,7 @@ export function formatCompactInr(
   } else if (absMinor > 0 && absMinor < 100) {
     body = `0.${String(absMinor).padStart(2, "0")}`;
   } else {
-    const whole = Math.floor(absMinor / 100).toString();
+    const whole = roundedRupees.toString();
     body =
       currency === "INR"
         ? formatIndianInteger(whole)
@@ -230,6 +231,24 @@ export function formatShortTransactionDate(epochMs: number): string {
   const minutes = date.getMinutes().toString().padStart(2, "0");
 
   return `${day} ${month}, ${hours12}:${minutes} ${meridiem}`;
+}
+
+const DATE_KEY_REGEX = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * Formats a local calendar date key ("YYYY-MM-DD") as "15 Dec" without UTC parsing.
+ */
+export function formatDateKeyShort(dateKey: string): string {
+  const match = DATE_KEY_REGEX.exec(dateKey);
+  if (!match) {
+    return dateKey;
+  }
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) {
+    return dateKey;
+  }
+  return `${day} ${MONTHS[month - 1]}`;
 }
 
 function toValidDate(epochMs: number): Date {

@@ -216,12 +216,23 @@ function finalizeCategoryBreakdown(
     }));
 }
 
+export function getMsUntilNextLocalMidnight(nowMs: number = Date.now()): number {
+  const now = toValidDate(nowMs);
+  const nextMidnight = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + 1
+  ).getTime();
+  return Math.max(1000, nextMidnight - now.getTime() + 1000);
+}
+
 /**
  * Computes spending/income totals and per-category breakdowns for a given month.
  */
 export function computeMonthlySummary(
   transactions: readonly TransactionWithDetails[],
-  target: Pick<MonthBucket, "year" | "month">
+  target: Pick<MonthBucket, "year" | "month">,
+  options?: { sortedDesc?: boolean }
 ): MonthlySummary {
   const bucket = buildMonthBucket(target.year, target.month);
   const monthStartMs = new Date(target.year, target.month, 1).getTime();
@@ -236,12 +247,16 @@ export function computeMonthlySummary(
   const creditCategoryTotals = new Map<string, CategoryTotalAccumulator>();
 
   for (const tx of transactions) {
-    if (
-      !Number.isFinite(tx.occurredAt) ||
-      tx.occurredAt < monthStartMs ||
-      tx.occurredAt >= monthEndMs ||
-      tx.direction === "transfer"
-    ) {
+    if (!Number.isFinite(tx.occurredAt)) {
+      continue;
+    }
+    if (tx.occurredAt < monthStartMs) {
+      if (options?.sortedDesc === true) {
+        break;
+      }
+      continue;
+    }
+    if (tx.occurredAt >= monthEndMs || tx.direction === "transfer") {
       continue;
     }
 
@@ -285,7 +300,8 @@ export function computeMonthlySummary(
  */
 export function computeLast7DaysSpend(
   transactions: readonly TransactionWithDetails[],
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  options?: { sortedDesc?: boolean }
 ): Last7DaysSummary {
   const anchor = toValidDate(nowMs);
   const anchorYear = anchor.getFullYear();
@@ -317,12 +333,16 @@ export function computeLast7DaysSpend(
   ).getTime();
 
   for (const tx of transactions) {
-    if (
-      tx.direction !== "debit" ||
-      !Number.isFinite(tx.occurredAt) ||
-      tx.occurredAt < windowStartMs ||
-      tx.occurredAt >= windowEndMs
-    ) {
+    if (!Number.isFinite(tx.occurredAt)) {
+      continue;
+    }
+    if (tx.occurredAt < windowStartMs) {
+      if (options?.sortedDesc === true) {
+        break;
+      }
+      continue;
+    }
+    if (tx.direction !== "debit" || tx.occurredAt >= windowEndMs) {
       continue;
     }
 

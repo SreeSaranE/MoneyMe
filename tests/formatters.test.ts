@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 import {
   MASKED_AMOUNT_TEXT,
   formatCompactInr,
+  formatDateKeyShort,
   formatIndianInteger,
   formatMaskedCurrency,
   formatMaskedHeroAmount,
@@ -40,7 +41,14 @@ describe("formatters", () => {
   });
 
   it("formats compact INR, split currency, short dates, and greetings", () => {
-    assert.equal(formatCompactInr(428050), "₹4,280");
+    assert.equal(formatCompactInr(428050), "₹4,281");
+    assert.equal(formatCompactInr(428049), "₹4,280");
+    assert.equal(formatCompactInr(9999), "₹100");
+    assert.equal(formatCompactInr(999950), "₹10K");
+    assert.equal(
+      formatCompactInr(9_999_950, { compactThresholdRupees: 100000 }),
+      "₹1L"
+    );
     assert.equal(formatCompactInr(1250000), "₹12.5K");
     assert.equal(
       formatCompactInr(821950, { signed: true, compactThresholdRupees: 1000 }),
@@ -58,6 +66,12 @@ describe("formatters", () => {
     const afternoon = new Date(2026, 11, 4, 13, 1, 0).getTime();
     const evening = new Date(2026, 11, 4, 20, 0, 0).getTime();
     assert.equal(formatShortTransactionDate(afternoon), "4 Dec, 1:01 PM");
+    assert.equal(formatDateKeyShort("2026-12-15"), "15 Dec");
+    assert.equal(formatDateKeyShort("2026-01-04"), "4 Jan");
+    assert.equal(formatDateKeyShort("2026-13-01"), "2026-13-01");
+    assert.equal(formatDateKeyShort("2026-00-10"), "2026-00-10");
+    assert.equal(formatDateKeyShort("2026-05-32"), "2026-05-32");
+    assert.equal(formatDateKeyShort("invalid"), "invalid");
     assert.equal(getTimeOfDayGreeting(morning), "Good morning");
     assert.equal(getTimeOfDayGreeting(afternoon), "Good afternoon");
     assert.equal(getTimeOfDayGreeting(evening), "Good evening");
