@@ -9,7 +9,14 @@ import {
   View,
 } from "react-native";
 
-import { CloseIcon, PillButton, SearchIcon, SectionLabel } from "@/components/ui";
+import {
+  CheckIcon,
+  CloseIcon,
+  PillButton,
+  SearchIcon,
+  SectionLabel,
+  StatusDot,
+} from "@/components/ui";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import type { CashflowDirection } from "@/features/parser/types";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -50,6 +57,115 @@ interface PartyStepProps {
   onSelectCustomRecipient: (displayName: string) => void;
   onNext: () => void;
 }
+
+const PartyListRow = memo(function PartyListRow({
+  recipient,
+  direction,
+  active,
+  showTopDivider,
+  onPress,
+}: {
+  recipient: RecipientSummary;
+  direction: CashflowDirection;
+  active: boolean;
+  showTopDivider: boolean;
+  onPress: (recipient: RecipientSummary) => void;
+}) {
+  const { colors, radii } = useTheme();
+  const catName =
+    direction === "credit"
+      ? recipient.creditCategoryName
+      : recipient.categoryName;
+  const catColor =
+    direction === "credit"
+      ? recipient.creditCategoryColor
+      : recipient.categoryColor;
+
+  return (
+    <Pressable
+      onPress={() => onPress(recipient)}
+      accessibilityRole="button"
+      accessibilityLabel={recipient.displayName}
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => [
+        styles.partyListRow,
+        showTopDivider && {
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: colors.separator,
+        },
+        active
+          ? { backgroundColor: colors.accentSoft }
+          : pressed
+            ? { backgroundColor: colors.surface }
+            : undefined,
+      ]}
+    >
+      <View style={styles.partyListRowLeft}>
+        <View
+          style={[
+            styles.partyListAvatar,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: active ? colors.accent : colors.surface,
+              borderColor: active ? "transparent" : colors.separator,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.partyListAvatarText,
+              { color: active ? colors.onAccent : colors.text },
+            ]}
+          >
+            {(recipient.displayName[0] || "?").toUpperCase()}
+          </Text>
+        </View>
+        <View style={styles.partyListRowText}>
+          <Text
+            style={[styles.partyListRowName, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {recipient.displayName}
+          </Text>
+          <View style={styles.partyListRowMeta}>
+            {catName ? (
+              <>
+                <StatusDot size={6.5} color={catColor ?? colors.success} />
+                <Text
+                  style={[
+                    styles.partyListRowMetaText,
+                    { color: colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {catName}
+                </Text>
+              </>
+            ) : (
+              <Text
+                style={[
+                  styles.partyListRowMetaText,
+                  { color: colors.textTertiary },
+                ]}
+              >
+                Uncategorized
+              </Text>
+            )}
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.partyListRowRight}>
+        <Text
+          style={[styles.partyListRowCount, { color: colors.textTertiary }]}
+        >
+          {recipient.transactionCount}×
+        </Text>
+        {active ? <CheckIcon size={15} color={colors.accent} /> : null}
+      </View>
+    </Pressable>
+  );
+});
 
 export const PartyStep = memo(function PartyStep({
   step,
@@ -329,64 +445,26 @@ export const PartyStep = memo(function PartyStep({
                     ? "More"
                     : "All"}
               </SectionLabel>
-              <View style={sharedStyles.tagGrid}>
-                {otherRecipients.map((r) => {
-                  const active = isRecipientSelected(r);
-                  return (
-                    <Pressable
-                      key={r.id}
-                      onPress={() => onPickRecipientItem(r)}
-                      style={({ pressed }) => [
-                        sharedStyles.tagCard,
-                        {
-                          backgroundColor: active
-                            ? colors.accentSoft
-                            : pressed
-                              ? colors.surface
-                              : colors.card,
-                          borderColor: active
-                            ? colors.accent
-                            : colors.separator,
-                          borderRadius: radii.md,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          sharedStyles.tagAvatar,
-                          {
-                            borderRadius: radii.sm,
-                            backgroundColor: active
-                              ? colors.accent
-                              : colors.surface,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            sharedStyles.tagAvatarText,
-                            {
-                              color: active ? colors.onAccent : colors.text,
-                            },
-                          ]}
-                        >
-                          {(r.displayName[0] || "?").toUpperCase()}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[
-                          sharedStyles.tagLabel,
-                          {
-                            color: active ? colors.accent : colors.text,
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {r.displayName}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+              <View
+                style={[
+                  styles.partyListCard,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.separator,
+                    borderRadius: radii.md,
+                  },
+                ]}
+              >
+                {otherRecipients.map((r, idx) => (
+                  <PartyListRow
+                    key={r.id}
+                    recipient={r}
+                    direction={direction}
+                    active={isRecipientSelected(r)}
+                    showTopDivider={idx > 0}
+                    onPress={onPickRecipientItem}
+                  />
+                ))}
               </View>
             </View>
           ) : !trimmedPartyQuery && frequentRecipients.length === 0 ? (
@@ -551,5 +629,69 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
     fontSize: 13.5,
     paddingVertical: 12,
+  },
+  partyListCard: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderCurve: "continuous",
+    overflow: "hidden",
+  },
+  partyListRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 13,
+  },
+  partyListRowLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    flex: 1,
+    minWidth: 0,
+  },
+  partyListAvatar: {
+    width: 30,
+    height: 30,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  partyListAvatarText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11.5,
+  },
+  partyListRowText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  partyListRowName: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  partyListRowMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginTop: 1,
+  },
+  partyListRowMetaText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    flexShrink: 1,
+  },
+  partyListRowRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  partyListRowCount: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    fontVariant: ["tabular-nums"],
   },
 });
