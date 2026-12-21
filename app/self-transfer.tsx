@@ -460,8 +460,6 @@ export default function SelfTransferScreen() {
       if (step === "from") {
         Keyboard.dismiss();
         setStep(getNextSelfTransferStep("from", availableAccounts.length));
-      } else if (step === "details") {
-        setAccountModalField(null);
       }
     },
     [availableAccounts, step, toAccount]

@@ -111,14 +111,6 @@ export const GEIST_FONT_FAMILY = {
   bold: "Geist_700Bold",
 } as const;
 
-export const POPPINS_FONT_FAMILY = {
-  light: "Poppins_300Light",
-  regular: "Poppins_400Regular",
-  medium: "Poppins_500Medium",
-  semiBold: "Poppins_600SemiBold",
-  bold: "Poppins_700Bold",
-} as const;
-
 export const FONT_FAMILY = GEIST_FONT_FAMILY;
 
 export const TYPOGRAPHY: Record<
