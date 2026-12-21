@@ -26,6 +26,7 @@ import {
   CATEGORY_ICON_OPTIONS,
   DEFAULT_CATEGORY_ICON,
   getCategoryBadgePalette,
+  getCategoryIconOption,
   getContrastingIconColor,
   getGroupedCategoryIcons,
   getSuggestedCategoryIcons,
@@ -33,6 +34,12 @@ import {
   parseHexRgb,
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
+import {
+  buildCategoryUsageMap,
+  filterCategoriesByQuery,
+  getSuggestedCategoriesForMerchant,
+  rankCategoriesForMerchant,
+} from "@/features/categorization/categorySuggestions";
 import {
   CHANNEL_ID,
   createNotificationController,
@@ -963,5 +970,153 @@ describe("categoryIcons catalog", () => {
         borderColor: "transparent",
       }
     );
+
+    assert.equal(getCategoryIconOption("utensils")?.label, "Food & Dining");
+    assert.equal(getCategoryIconOption("tag")?.group, "shopping");
+  });
+});
+
+describe("categorySuggestions offline ranking", () => {
+  const sampleCategories = [
+    { id: 1, name: "Food & Dining", direction: "debit" as const, color: "#EA580C", icon: "utensils", isDefault: true, createdAt: 1 },
+    { id: 2, name: "Groceries", direction: "debit" as const, color: "#16A34A", icon: "shopping-basket", isDefault: true, createdAt: 1 },
+    { id: 3, name: "Transport", direction: "debit" as const, color: "#2563EB", icon: "car", isDefault: true, createdAt: 1 },
+    { id: 4, name: "Shopping", direction: "debit" as const, color: "#9333EA", icon: "shopping-bag", isDefault: true, createdAt: 1 },
+    { id: 5, name: "Bills & Utilities", direction: "debit" as const, color: "#CA8A04", icon: "zap", isDefault: true, createdAt: 1 },
+    { id: 6, name: "Health", direction: "debit" as const, color: "#DC2626", icon: "heart-pulse", isDefault: true, createdAt: 1 },
+    { id: 7, name: "Entertainment", direction: "debit" as const, color: "#DB2777", icon: "film", isDefault: true, createdAt: 1 },
+    { id: 8, name: "Other", direction: "debit" as const, color: "#64748B", icon: "tag", isDefault: true, createdAt: 1 },
+  ];
+
+  it("counts debit and credit usage separately while ignoring uncategorized and transfers", () => {
+    const txs = [
+      { categoryId: 1, direction: "debit" as const },
+      { categoryId: 1, direction: "debit" as const },
+      { categoryId: 2, direction: "debit" as const },
+      { categoryId: null, direction: "debit" as const },
+      { categoryId: null, direction: "transfer" as const },
+      { categoryId: 9, direction: "credit" as const },
+      { categoryId: 9, direction: "credit" as const },
+      { categoryId: 1, direction: "credit" as const },
+    ];
+
+    const debitUsage = buildCategoryUsageMap(txs, "debit");
+    assert.equal(debitUsage.get(1), 2);
+    assert.equal(debitUsage.get(2), 1);
+    assert.equal(debitUsage.get(9), undefined);
+
+    const creditUsage = buildCategoryUsageMap(txs, "credit");
+    assert.equal(creditUsage.get(9), 2);
+    assert.equal(creditUsage.get(1), 1);
+    assert.equal(creditUsage.get(2), undefined);
+
+    const allUsage = buildCategoryUsageMap(txs);
+    assert.equal(allUsage.get(1), 3);
+    assert.equal(allUsage.get(9), 2);
+  });
+
+  it("ranks keyword matches ahead of unrelated categories and skips generic tag icon keywords", () => {
+    const swiggy = getSuggestedCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "SWIGGY INSTAMART",
+    });
+    assert.ok(swiggy.some((c) => c.name === "Food & Dining"));
+    assert.ok(swiggy.some((c) => c.name === "Groceries"));
+
+    const uber = getSuggestedCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "UBER INDIA",
+    });
+    assert.equal(uber[0]?.name, "Transport");
+
+    const bms = getSuggestedCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "BOOKMYSHOW",
+    });
+    assert.equal(bms[0]?.name, "Entertainment");
+
+    const apollo = getSuggestedCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "APOLLO HOSPITAL",
+    });
+    assert.equal(apollo[0]?.name, "Health");
+
+    // "misc" / "general" are keywords on the "tag" icon; "Other" must not falsely match them.
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "GENERAL TRADERS",
+      }),
+      []
+    );
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "MISC TRADERS",
+      }),
+      []
+    );
+    // Explicit "other" still matches the category name itself.
+    assert.equal(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "OTHER PAYMENT",
+      })[0]?.name,
+      "Other"
+    );
+  });
+
+  it("falls back deterministically to usage count then name for unmatched merchants", () => {
+    const usage = new Map<number, number>([
+      [2, 5], // Groceries
+      [3, 5], // Transport
+      [1, 9], // Food & Dining
+    ]);
+
+    const ranked = rankCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "K M STORES",
+      usageByCategoryId: usage,
+    });
+
+    assert.equal(ranked[0]?.category.name, "Food & Dining");
+    assert.equal(ranked[1]?.category.name, "Groceries");
+    assert.equal(ranked[2]?.category.name, "Transport");
+    assert.equal(ranked[3]?.category.name, "Bills & Utilities");
+    assert.equal(ranked[0]?.matchScore, 0);
+  });
+
+  it("respects limit, handles empty/short queries, and filters case-insensitively", () => {
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({ categories: sampleCategories, merchantName: "" }),
+      []
+    );
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({ categories: sampleCategories, merchantName: "a" }),
+      []
+    );
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "SWIGGY INSTAMART",
+        limit: 0,
+      }),
+      []
+    );
+    assert.equal(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "SWIGGY INSTAMART",
+        limit: 1,
+      }).length,
+      1
+    );
+
+    const filtered = filterCategoriesByQuery(sampleCategories, "  in ");
+    assert.deepEqual(
+      filtered.map((c) => c.name),
+      ["Food & Dining", "Shopping", "Entertainment"]
+    );
+    assert.equal(filterCategoriesByQuery(sampleCategories, "").length, sampleCategories.length);
   });
 });

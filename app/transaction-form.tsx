@@ -22,7 +22,13 @@ import {
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AccountPickerModal } from "@/components/AccountPickerModal";
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
+import {
+  CategoryEditorSheet,
+  type CategoryEditorSheetSubmitPayload,
+} from "@/components/CategoryEditorSheet";
+import { CategoryPickerModal } from "@/components/CategoryPickerModal";
 import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import {
   RecipientPickerModal,
@@ -34,7 +40,6 @@ import {
   DetailsStep,
   PartyStep,
   type FormStep,
-  type OpenDrawer,
   type ProductDraft,
 } from "@/components/transaction-form";
 import { CloseIcon, KeyboardAwareView, PillButton, TopBar } from "@/components/ui";
@@ -44,6 +49,7 @@ import {
   type TransactionWithDetails,
 } from "@/data/db/types";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
+import { buildCategoryUsageMap } from "@/features/categorization/categorySuggestions";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
 import type { CashflowDirection } from "@/features/parser/types";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -122,6 +128,8 @@ export default function TransactionFormScreen() {
   );
   const editTransaction = useTransactionStore((s) => s.editTransaction);
   const removeTransaction = useTransactionStore((s) => s.removeTransaction);
+  const addCategory = useTransactionStore((s) => s.addCategory);
+  const dismissToast = useTransactionStore((s) => s.dismissToast);
   const clearPendingFallback = useTransactionStore(
     (s) => s.clearPendingFallback
   );
@@ -239,9 +247,14 @@ export default function TransactionFormScreen() {
   const productAmountRefs = useRef<Map<number, ComponentRef<typeof TextInput>>>(
     new Map()
   );
-  const [openDrawer, setOpenDrawer] = useState<OpenDrawer>(null);
+  const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
   const [numpadOpen, setNumpadOpen] = useState<boolean>(false);
   const [recipientModalOpen, setRecipientModalOpen] = useState<boolean>(false);
+  const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
+  const [categoryEditorOpen, setCategoryEditorOpen] = useState<boolean>(false);
+  const [categoryEditorInitialName, setCategoryEditorInitialName] =
+    useState<string>("");
+  const pendingCategoryCreateNameRef = useRef<string | null>(null);
   const [dtModalOpen, setDtModalOpen] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -276,9 +289,13 @@ export default function TransactionFormScreen() {
     setDescription("");
     setProducts([]);
     setAutoFocusProductId(null);
-    setOpenDrawer(null);
+    setAccountModalOpen(false);
     setNumpadOpen(false);
     setRecipientModalOpen(false);
+    setCategoryModalOpen(false);
+    setCategoryEditorOpen(false);
+    setCategoryEditorInitialName("");
+    pendingCategoryCreateNameRef.current = null;
     setDtModalOpen(false);
     setValidationError(null);
     isSubmittingRef.current = false;
@@ -324,9 +341,13 @@ export default function TransactionFormScreen() {
         }))
       );
       setAutoFocusProductId(null);
-      setOpenDrawer(null);
+      setAccountModalOpen(false);
       setNumpadOpen(false);
       setRecipientModalOpen(false);
+      setCategoryModalOpen(false);
+      setCategoryEditorOpen(false);
+      setCategoryEditorInitialName("");
+      pendingCategoryCreateNameRef.current = null;
       setDtModalOpen(false);
       setValidationError(null);
       isSubmittingRef.current = false;
@@ -353,6 +374,11 @@ export default function TransactionFormScreen() {
   const directionCategories = useMemo(
     () => categories.filter((c) => c.direction === direction),
     [categories, direction]
+  );
+
+  const directionUsageMap = useMemo(
+    () => buildCategoryUsageMap(transactions, direction),
+    [transactions, direction]
   );
 
   const selectedCategory = useMemo(
@@ -692,7 +718,7 @@ export default function TransactionFormScreen() {
       return;
     }
     if (step === "details") {
-      setOpenDrawer(null);
+      setAccountModalOpen(false);
     }
     setStep(prevStep);
   }, [
@@ -733,9 +759,11 @@ export default function TransactionFormScreen() {
     setDirection(nextDir);
     setValidationError(null);
     setPartyQuery("");
-    if (openDrawer === "account" || openDrawer === "category") {
-      setOpenDrawer(null);
-    }
+    setAccountModalOpen(false);
+    setCategoryModalOpen(false);
+    setCategoryEditorOpen(false);
+    setCategoryEditorInitialName("");
+    pendingCategoryCreateNameRef.current = null;
 
     if (isEditMode) {
       setSelectedCategoryId(
@@ -823,7 +851,7 @@ export default function TransactionFormScreen() {
   const handleSelectAccount = useCallback((src: string) => {
     setAccount(src);
     setValidationError(null);
-    setOpenDrawer(null);
+    setAccountModalOpen(false);
   }, []);
 
   const handlePickAccountInStep = useCallback(
@@ -915,9 +943,43 @@ export default function TransactionFormScreen() {
     isCredit,
   ]);
 
-  const handleToggleDrawer = useCallback((drawer: "account" | "category") => {
+  const handleOpenAccountModal = useCallback(() => {
     Keyboard.dismiss();
-    setOpenDrawer((prev) => (prev === drawer ? null : drawer));
+    setAccountModalOpen(true);
+  }, []);
+
+  const handleOpenCategoryModal = useCallback(() => {
+    Keyboard.dismiss();
+    setAccountModalOpen(false);
+    setCategoryModalOpen(true);
+  }, []);
+
+  const handleCloseCategoryModal = useCallback(() => {
+    Keyboard.dismiss();
+    setCategoryModalOpen(false);
+  }, []);
+
+  const handleRequestCreateCategory = useCallback((initialName: string) => {
+    pendingCategoryCreateNameRef.current = initialName;
+    setCategoryModalOpen(false);
+  }, []);
+
+  const handleCategoryModalDismissed = useCallback(() => {
+    const pendingName = pendingCategoryCreateNameRef.current;
+    pendingCategoryCreateNameRef.current = null;
+    if (pendingName !== null) {
+      setCategoryEditorInitialName(pendingName);
+      setCategoryEditorOpen(true);
+    }
+  }, []);
+
+  const handleCloseCategoryEditor = useCallback(() => {
+    Keyboard.dismiss();
+    setCategoryEditorOpen(false);
+  }, []);
+
+  const handleCategoryEditorDismissed = useCallback(() => {
+    setCategoryEditorInitialName("");
   }, []);
 
   const handleChangeRememberForRecipient = useCallback((value: boolean) => {
@@ -936,9 +998,58 @@ export default function TransactionFormScreen() {
           !getRecipientCategoryId(matchedRecipient, direction)
         );
       }
-      setOpenDrawer(null);
+      setCategoryModalOpen(false);
     },
     [matchedRecipient, direction]
+  );
+
+  const handleSubmitNewCategory = useCallback(
+    (payload: CategoryEditorSheetSubmitPayload): string | null => {
+      const trimmed = payload.name.trim();
+      if (!trimmed) {
+        return "Category name cannot be empty.";
+      }
+
+      const lower = trimmed.toLocaleLowerCase();
+      const isDuplicate = useTransactionStore
+        .getState()
+        .categories.some(
+          (c) =>
+            c.direction === payload.direction &&
+            c.name.trim().toLocaleLowerCase() === lower
+        );
+      if (isDuplicate) {
+        return `Category "${trimmed}" already exists.`;
+      }
+
+      const ok = addCategory({
+        name: trimmed,
+        direction: payload.direction,
+        color: payload.color,
+        icon: payload.icon,
+      });
+
+      if (ok) {
+        const created = useTransactionStore
+          .getState()
+          .categories.find(
+            (c) =>
+              c.direction === payload.direction &&
+              c.name.trim().toLocaleLowerCase() === lower
+          );
+        if (created) {
+          handleSelectCategory(created.id);
+        }
+        return null;
+      }
+
+      const message =
+        useTransactionStore.getState().toast?.message ??
+        "Could not save category.";
+      dismissToast();
+      return message;
+    },
+    [addCategory, dismissToast, handleSelectCategory]
   );
 
   const handleOpenNumpad = useCallback(() => {
@@ -1421,11 +1532,8 @@ export default function TransactionFormScreen() {
               amountMinor={amountMinor}
               currency={currency}
               account={account}
-              availableAccounts={availableAccounts}
               counterparty={counterparty}
               monogram={monogram}
-              openDrawer={openDrawer}
-              categories={directionCategories}
               selectedCategory={selectedCategory}
               validCategoryId={validCategoryId}
               categoryAutoApplied={categoryAutoApplied}
@@ -1435,10 +1543,9 @@ export default function TransactionFormScreen() {
               products={products}
               validationError={validationError}
               onOpenNumpad={handleOpenNumpad}
-              onToggleDrawer={handleToggleDrawer}
-              onSelectAccount={handleSelectAccount}
+              onOpenAccountModal={handleOpenAccountModal}
               onOpenRecipientModal={handleOpenRecipientModal}
-              onSelectCategory={handleSelectCategory}
+              onOpenCategoryModal={handleOpenCategoryModal}
               onChangeRememberForRecipient={handleChangeRememberForRecipient}
               onOpenDateTimeModal={handleOpenDateTimeModal}
               onChangeDescription={setDescription}
@@ -1469,12 +1576,55 @@ export default function TransactionFormScreen() {
         onClose={() => setNumpadOpen(false)}
       />
 
+      <AccountPickerModal
+        visible={accountModalOpen}
+        title={isCredit ? "To Account" : "From Account"}
+        subtitle="Select an account"
+        accounts={availableAccounts}
+        selectedAccount={account}
+        onSelect={handleSelectAccount}
+        onClose={() => setAccountModalOpen(false)}
+      />
+
       <RecipientPickerModal
         visible={recipientModalOpen}
         direction={direction}
         recipients={recipients}
         onSelect={handleSelectRecipient}
         onClose={() => setRecipientModalOpen(false)}
+      />
+
+      <CategoryPickerModal
+        visible={categoryModalOpen}
+        title="Choose Category"
+        subtitle={
+          counterparty.trim()
+            ? `For ${counterparty.trim()}`
+            : direction === "credit"
+              ? "Income category"
+              : "Expense category"
+        }
+        direction={direction}
+        categories={directionCategories}
+        selectedCategoryId={validCategoryId}
+        merchantName={counterparty.trim() || null}
+        usageByCategoryId={directionUsageMap}
+        allowUncategorized
+        onSelect={handleSelectCategory}
+        onRequestCreate={handleRequestCreateCategory}
+        onClose={handleCloseCategoryModal}
+        onDismissed={handleCategoryModalDismissed}
+      />
+
+      <CategoryEditorSheet
+        visible={categoryEditorOpen}
+        editingCategory={null}
+        initialDirection={direction}
+        initialName={categoryEditorInitialName}
+        lockDirection
+        onClose={handleCloseCategoryEditor}
+        onDismissed={handleCategoryEditorDismissed}
+        onSubmit={handleSubmitNewCategory}
       />
 
       <DateTimePickerModal

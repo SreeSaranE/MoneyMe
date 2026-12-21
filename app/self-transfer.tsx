@@ -22,6 +22,7 @@ import {
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AccountPickerModal } from "@/components/AccountPickerModal";
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
 import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import { AmountStep } from "@/components/transaction-form";
@@ -58,7 +59,7 @@ import {
 } from "@/utils/wizardStepFlow";
 
 type TransferStep = "amount" | "from" | "to" | "details";
-type OpenTransferDrawer = "from" | "to" | null;
+type AccountModalField = "from" | "to" | null;
 
 const STEP_ORDER: Record<TransferStep, number> = {
   amount: 0,
@@ -166,7 +167,14 @@ export default function SelfTransferScreen() {
   const [description, setDescription] = useState<string>(
     existingTx?.description ?? ""
   );
-  const [openDrawer, setOpenDrawer] = useState<OpenTransferDrawer>(null);
+  const [accountModalField, setAccountModalField] =
+    useState<AccountModalField>(null);
+  const lastAccountModalFieldRef = useRef<"from" | "to">("from");
+  if (accountModalField !== null) {
+    lastAccountModalFieldRef.current = accountModalField;
+  }
+  const activeAccountModalField =
+    accountModalField ?? lastAccountModalFieldRef.current;
   const [numpadOpen, setNumpadOpen] = useState(false);
   const [dtModalOpen, setDtModalOpen] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -191,7 +199,7 @@ export default function SelfTransferScreen() {
     setToAccount(defaultToAccount);
     setOccurredAt(Date.now());
     setDescription("");
-    setOpenDrawer(null);
+    setAccountModalField(null);
     setNumpadOpen(false);
     setDtModalOpen(false);
     setValidationError(null);
@@ -210,7 +218,7 @@ export default function SelfTransferScreen() {
       setToAccount(existingTx.toAccount ?? defaultToAccount);
       setOccurredAt(existingTx.occurredAt);
       setDescription(existingTx.description ?? "");
-      setOpenDrawer(null);
+      setAccountModalField(null);
       setNumpadOpen(false);
       setDtModalOpen(false);
       setValidationError(null);
@@ -310,7 +318,7 @@ export default function SelfTransferScreen() {
       return;
     }
     if (step === "details") {
-      setOpenDrawer(null);
+      setAccountModalField(null);
     }
     setStep(prevStep);
   }, [
@@ -453,7 +461,7 @@ export default function SelfTransferScreen() {
         Keyboard.dismiss();
         setStep(getNextSelfTransferStep("from", availableAccounts.length));
       } else if (step === "details") {
-        setOpenDrawer(null);
+        setAccountModalField(null);
       }
     },
     [availableAccounts, step, toAccount]
@@ -470,7 +478,7 @@ export default function SelfTransferScreen() {
         Keyboard.dismiss();
         setStep(getNextSelfTransferStep("to", availableAccounts.length));
       } else if (step === "details") {
-        setOpenDrawer(null);
+        setAccountModalField(null);
       }
     },
     [availableAccounts.length, fromAccount, step, toAccount]
@@ -483,7 +491,7 @@ export default function SelfTransferScreen() {
         setToAccount(fromAccount);
       }
       setFromAccount(selected);
-      setOpenDrawer(null);
+      setAccountModalField(null);
     },
     [fromAccount, toAccount]
   );
@@ -1016,8 +1024,10 @@ export default function SelfTransferScreen() {
                   <Pressable
                     onPress={() => {
                       Keyboard.dismiss();
-                      setOpenDrawer((prev) => (prev === "from" ? null : "from"));
+                      setAccountModalField("from");
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`From account: ${fromAccount}. Choose account`}
                     style={({ pressed }) => [
                       styles.partyTrigger,
                       {
@@ -1035,55 +1045,10 @@ export default function SelfTransferScreen() {
                     <ChevronIcon
                       size={12}
                       color={colors.textTertiary}
-                      direction="down"
+                      direction="right"
                     />
                   </Pressable>
                 </View>
-
-                {openDrawer === "from" ? (
-                  <View
-                    style={[
-                      styles.inlineDrawer,
-                      {
-                        backgroundColor: colors.surface,
-                        borderRadius: radii.md,
-                      },
-                    ]}
-                  >
-                    <View style={styles.chipWrap}>
-                      {availableAccounts.map((src) => {
-                        const active =
-                          src.toLowerCase() === fromAccount.toLowerCase();
-                        return (
-                          <PillButton
-                            key={src}
-                            label={src}
-                            variant={active ? "primary" : "card"}
-                            size="sm"
-                            leading={
-                              <AccountLogo
-                                name={src}
-                                size={18}
-                                shape="circle"
-                                selected={active}
-                              />
-                            }
-                            style={
-                              active
-                                ? undefined
-                                : {
-                                    backgroundColor: colors.card,
-                                    borderWidth: 1,
-                                    borderColor: colors.separator,
-                                  }
-                            }
-                            onPress={() => handleSelectFromInDetails(src)}
-                          />
-                        );
-                      })}
-                    </View>
-                  </View>
-                ) : null}
 
                 <View style={styles.swapDividerRow}>
                   <View
@@ -1133,8 +1098,10 @@ export default function SelfTransferScreen() {
                   <Pressable
                     onPress={() => {
                       Keyboard.dismiss();
-                      setOpenDrawer((prev) => (prev === "to" ? null : "to"));
+                      setAccountModalField("to");
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`To account: ${toAccount}. Choose account`}
                     style={({ pressed }) => [
                       styles.partyTrigger,
                       {
@@ -1152,55 +1119,10 @@ export default function SelfTransferScreen() {
                     <ChevronIcon
                       size={12}
                       color={colors.textTertiary}
-                      direction="down"
+                      direction="right"
                     />
                   </Pressable>
                 </View>
-
-                {openDrawer === "to" ? (
-                  <View
-                    style={[
-                      styles.inlineDrawer,
-                      {
-                        backgroundColor: colors.surface,
-                        borderRadius: radii.md,
-                      },
-                    ]}
-                  >
-                    <View style={styles.chipWrap}>
-                      {availableAccounts.map((dst) => {
-                        const active =
-                          dst.toLowerCase() === toAccount.toLowerCase();
-                        return (
-                          <PillButton
-                            key={dst}
-                            label={dst}
-                            variant={active ? "primary" : "card"}
-                            size="sm"
-                            leading={
-                              <AccountLogo
-                                name={dst}
-                                size={18}
-                                shape="circle"
-                                selected={active}
-                              />
-                            }
-                            style={
-                              active
-                                ? undefined
-                                : {
-                                    backgroundColor: colors.card,
-                                    borderWidth: 1,
-                                    borderColor: colors.separator,
-                                  }
-                            }
-                            onPress={() => handleSelectTo(dst)}
-                          />
-                        );
-                      })}
-                    </View>
-                  </View>
-                ) : null}
               </View>
 
               <View
@@ -1323,6 +1245,24 @@ export default function SelfTransferScreen() {
           setNumpadOpen(false);
         }}
         onClose={() => setNumpadOpen(false)}
+      />
+
+      <AccountPickerModal
+        visible={accountModalField !== null}
+        title={activeAccountModalField === "to" ? "To Account" : "From Account"}
+        subtitle="Select an account"
+        accounts={availableAccounts}
+        selectedAccount={
+          activeAccountModalField === "to" ? toAccount : fromAccount
+        }
+        onSelect={(chosen) => {
+          if (activeAccountModalField === "to") {
+            handleSelectTo(chosen);
+          } else {
+            handleSelectFromInDetails(chosen);
+          }
+        }}
+        onClose={() => setAccountModalField(null)}
       />
 
       <DateTimePickerModal
@@ -1472,15 +1412,6 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     alignItems: "center",
     justifyContent: "center",
-  },
-  inlineDrawer: {
-    padding: 10,
-    marginBottom: 8,
-  },
-  chipWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
   },
   detailList: {
     borderWidth: 1,

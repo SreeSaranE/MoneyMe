@@ -7,7 +7,6 @@ import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import { formatMinorCurrency } from "@/utils/formatters";
 
-export type OpenDrawer = "account" | "category" | null;
 export type FormStep = "amount" | "from" | "to" | "details";
 
 export interface ProductDraft {

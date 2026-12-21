@@ -1353,6 +1353,16 @@ const VALID_ICON_KEYS = new Set<string>(
   CATEGORY_ICON_OPTIONS.map((option) => option.key)
 );
 
+const ICON_OPTION_BY_KEY = new Map<CategoryIconKey, CategoryIconOption>(
+  CATEGORY_ICON_OPTIONS.map((option) => [option.key, option])
+);
+
+export function getCategoryIconOption(
+  key: CategoryIconKey
+): CategoryIconOption | undefined {
+  return ICON_OPTION_BY_KEY.get(key);
+}
+
 export interface GroupedCategoryIcons {
   group: CategoryIconGroup;
   icons: readonly CategoryIconOption[];
