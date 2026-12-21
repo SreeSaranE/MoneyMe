@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AppState,
   Pressable,
@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { router, useIsFocused } from "expo-router";
+import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { getFloatingNavBottomPadding } from "@/components/BottomNav";
@@ -77,23 +77,10 @@ export default function SummaryScreen() {
   const [breakdownDirection, setBreakdownDirection] =
     useState<CashflowDirection>("debit");
 
-  const isFocused = useIsFocused();
-  const latestMonthKeyRef = useRef(months[0]?.key ?? "");
-  latestMonthKeyRef.current = months[0]?.key ?? "";
-
-  useEffect(() => {
-    if (!isFocused) {
-      return;
-    }
-    if (latestMonthKeyRef.current) {
-      setSelectedKey(latestMonthKeyRef.current);
-    }
-    setScrollResetKey((k) => k + 1);
-  }, [isFocused]);
-
   useEffect(() => {
     if (months.length > 0 && !months.some((m) => m.key === selectedKey)) {
       setSelectedKey(months[0].key);
+      setScrollResetKey((k) => k + 1);
     }
   }, [months, selectedKey]);
 
