@@ -19,11 +19,16 @@ import {
 import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import {
+  TransactionFilterModal,
+  type TransactionFilterDraft,
+} from "@/components/TransactionFilterModal";
 import { TransactionRow } from "@/components/TransactionRow";
 import {
   AccountLogo,
   CategoryBadge,
   CloseIcon,
+  FilterIcon,
   PillButton,
   SearchIcon,
   SectionLabel,
@@ -36,7 +41,10 @@ import {
   type SegmentOption,
 } from "@/components/ui";
 import type { TransactionWithDetails } from "@/data/db/types";
-import { groupTransactionsByMonth } from "@/features/analytics/summaryService";
+import {
+  getAvailableMonths,
+  groupTransactionsByMonth,
+} from "@/features/analytics/summaryService";
 import {
   computeFilteredTransactionsSummary,
   filterTransactions,
@@ -96,6 +104,7 @@ export default function TransactionsScreen() {
   }>();
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
+  const storeAccounts = useTransactionStore((s) => s.accounts);
   const uncategorizedCount = useTransactionStore((s) => s.uncategorizedCount);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const refresh = useTransactionStore((s) => s.refresh);
@@ -138,6 +147,7 @@ export default function TransactionsScreen() {
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>(
     () => normalizedDirectionParam
   );
+  const [filterModalOpen, setFilterModalOpen] = useState(false);
 
   useEffect(() => {
     setAccountFilter(normalizedAccountParam);
@@ -198,6 +208,60 @@ export default function TransactionsScreen() {
 
   const hasFacetChip = Boolean(
     accountFilter || categoryFilter || monthFilter || dateFilter
+  );
+
+  const activeFacetCount =
+    (accountFilter ? 1 : 0) +
+    (categoryFilter ? 1 : 0) +
+    (monthFilter ? 1 : 0) +
+    (dateFilter ? 1 : 0);
+
+  const filterAccountOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: string[] = [];
+    const add = (raw: string | null | undefined) => {
+      const trimmed = raw?.trim();
+      if (!trimmed) {
+        return;
+      }
+      const key = trimmed.toLowerCase();
+      if (seen.has(key)) {
+        return;
+      }
+      seen.add(key);
+      options.push(trimmed);
+    };
+    for (const acc of storeAccounts) {
+      add(acc);
+    }
+    for (const tx of transactions) {
+      add(tx.account);
+      if (tx.toAccount) {
+        add(tx.toAccount);
+      }
+    }
+    return options;
+  }, [storeAccounts, transactions]);
+
+  const availableMonths = useMemo(
+    () => getAvailableMonths(transactions),
+    [transactions]
+  );
+
+  const handleApplyFilters = useCallback(
+    (next: TransactionFilterDraft) => {
+      setAccountFilter(next.account);
+      setCategoryFilter(next.category);
+      setMonthFilter(next.month);
+      if (
+        next.month !== null &&
+        dateFilter !== null &&
+        !dateFilter.startsWith(`${next.month}-`)
+      ) {
+        setDateFilter(null);
+      }
+    },
+    [dateFilter]
   );
 
   const filteredSummary = useMemo(
@@ -380,34 +444,83 @@ export default function TransactionsScreen() {
           Transactions
         </Text>
 
-        <View
-          style={[
-            styles.searchBox,
-            {
-              backgroundColor: colors.surface,
-              borderRadius: radii.sm,
-              borderCurve: "continuous",
-            },
-          ]}
-        >
-          <SearchIcon size={15} color={colors.textTertiary} />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search recipient, category, or note"
-            placeholderTextColor={colors.textTertiary}
-            returnKeyType="search"
-            style={[styles.searchInput, { color: colors.text }]}
-          />
-          {searchQuery.length > 0 ? (
-            <Pressable
-              onPress={() => setSearchQuery("")}
-              accessibilityLabel="Clear search"
-              hitSlop={8}
-            >
-              <CloseIcon size={14} color={colors.textSecondary} />
-            </Pressable>
-          ) : null}
+        <View style={styles.searchRow}>
+          <View
+            style={[
+              styles.searchBox,
+              {
+                backgroundColor: colors.surface,
+                borderRadius: radii.sm,
+                borderCurve: "continuous",
+              },
+            ]}
+          >
+            <SearchIcon size={15} color={colors.textTertiary} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search recipient, category, or note"
+              placeholderTextColor={colors.textTertiary}
+              returnKeyType="search"
+              style={[styles.searchInput, { color: colors.text }]}
+            />
+            {searchQuery.length > 0 ? (
+              <Pressable
+                onPress={() => setSearchQuery("")}
+                accessibilityLabel="Clear search"
+                hitSlop={8}
+              >
+                <CloseIcon size={14} color={colors.textSecondary} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Pressable
+            onPress={() => {
+              Keyboard.dismiss();
+              setFilterModalOpen(true);
+            }}
+            accessibilityRole="button"
+            accessibilityLabel={
+              activeFacetCount > 0
+                ? `Filter transactions (${activeFacetCount} active)`
+                : "Filter transactions"
+            }
+            style={({ pressed }) => [
+              styles.filterBtn,
+              {
+                backgroundColor:
+                  activeFacetCount > 0 ? colors.accentSoft : colors.surface,
+                borderColor:
+                  activeFacetCount > 0 ? colors.accent : "transparent",
+                borderRadius: radii.sm,
+                borderCurve: "continuous",
+                opacity: pressed ? 0.72 : 1,
+              },
+            ]}
+          >
+            <FilterIcon
+              size={18}
+              color={activeFacetCount > 0 ? colors.accent : colors.text}
+            />
+            {activeFacetCount > 0 ? (
+              <View
+                style={[
+                  styles.filterCountBadge,
+                  { backgroundColor: colors.accent },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.filterCountText,
+                    { color: colors.onAccent },
+                  ]}
+                >
+                  {activeFacetCount}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
         </View>
 
         <SegmentedControl
@@ -648,6 +761,19 @@ export default function TransactionsScreen() {
           )
         }
       />
+
+      <TransactionFilterModal
+        visible={filterModalOpen}
+        accounts={filterAccountOptions}
+        categories={categories}
+        months={availableMonths}
+        directionFilter={directionFilter}
+        initialAccount={accountFilter}
+        initialCategory={categoryFilter}
+        initialMonth={monthFilter}
+        onApply={handleApplyFilters}
+        onClose={() => setFilterModalOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -672,14 +798,45 @@ const styles = StyleSheet.create({
   heroTitle: {
     marginBottom: 12,
   },
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginTop: 4,
+    marginBottom: 12,
+  },
   searchBox: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     minHeight: 44,
     paddingHorizontal: 12,
-    marginTop: 4,
-    marginBottom: 12,
+  },
+  filterBtn: {
+    width: 44,
+    height: 44,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  filterCountBadge: {
+    position: "absolute",
+    top: 4,
+    right: 4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 999,
+    paddingHorizontal: 4,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  filterCountText: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 10,
+    lineHeight: 12,
+    fontVariant: ["tabular-nums"],
   },
   searchInput: {
     flex: 1,

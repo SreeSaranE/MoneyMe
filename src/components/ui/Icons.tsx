@@ -669,3 +669,41 @@ export function CheckIcon({
     </Svg>
   );
 }
+
+export function FilterIcon({
+  size = 18,
+  color,
+  strokeWidth = 2,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Line
+        x1="4"
+        y1="6"
+        x2="20"
+        y2="6"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <Line
+        x1="7"
+        y1="12"
+        x2="17"
+        y2="12"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+      <Line
+        x1="10"
+        y1="18"
+        x2="14"
+        y2="18"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+      />
+    </Svg>
+  );
+}
