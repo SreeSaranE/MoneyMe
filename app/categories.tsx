@@ -47,7 +47,11 @@ import type {
   LearnedRecipientSummary,
   UncategorizedRecipientSummary,
 } from "@/data/repositories/recipientRepository";
-import { buildCategoryUsageMap } from "@/features/categorization/categorySuggestions";
+import {
+  buildCategoryUsageMap,
+  formatCategoryDeleteMessage,
+  formatCategoryUsageSubtitle,
+} from "@/features/categorization/categorySuggestions";
 import type { CashflowDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -354,18 +358,24 @@ const LearnedRuleRow = memo(function LearnedRuleRow({
 
 const ManageCategoryRow = memo(function ManageCategoryRow({
   category,
+  entryCount,
+  ruleCount,
   isFirst,
   isLast,
   onEdit,
   onDelete,
 }: {
   category: CategoryRecord;
+  entryCount: number;
+  ruleCount: number;
   isFirst: boolean;
   isLast: boolean;
   onEdit: (category: CategoryRecord) => void;
   onDelete: (category: CategoryRecord) => void;
 }) {
   const { colors, radii, spacing, typography } = useTheme();
+  const isUnused = entryCount === 0 && ruleCount === 0;
+  const usageSubtitle = formatCategoryUsageSubtitle(entryCount, ruleCount);
   const sliceStyle = buildCardSliceStyle(
     isFirst,
     isLast,
@@ -402,6 +412,16 @@ const ManageCategoryRow = memo(function ManageCategoryRow({
               numberOfLines={1}
             >
               {category.name}
+            </Text>
+            <Text
+              style={[
+                typography.rowSub,
+                styles.rowSubGap,
+                { color: isUnused ? colors.textTertiary : colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {usageSubtitle}
             </Text>
           </View>
         </View>
@@ -491,6 +511,17 @@ export default function CategoriesScreen() {
     () => buildCategoryUsageMap(transactions, "credit"),
     [transactions]
   );
+
+  const ruleCountByCategoryId = useMemo(() => {
+    const counts = new Map<number, number>();
+    for (const rule of learnedRecipients) {
+      counts.set(
+        rule.learnedCategoryId,
+        (counts.get(rule.learnedCategoryId) ?? 0) + 1
+      );
+    }
+    return counts;
+  }, [learnedRecipients]);
 
   useEffect(() => {
     if (params.tab === "manage") {
@@ -672,9 +703,14 @@ export default function CategoriesScreen() {
 
   const handleConfirmDelete = useCallback(
     (category: CategoryRecord) => {
+      const entryCount =
+        category.direction === "credit"
+          ? (creditUsageMap.get(category.id) ?? 0)
+          : (debitUsageMap.get(category.id) ?? 0);
+      const ruleCount = ruleCountByCategoryId.get(category.id) ?? 0;
       Alert.alert(
         `Delete "${category.name}"?`,
-        "Existing transactions and learned recipients using this category will become Uncategorized.",
+        formatCategoryDeleteMessage(entryCount, ruleCount),
         [
           { text: "Cancel", style: "cancel" },
           {
@@ -692,7 +728,7 @@ export default function CategoriesScreen() {
         ]
       );
     },
-    [removeCategory, closeSheet]
+    [creditUsageMap, debitUsageMap, ruleCountByCategoryId, removeCategory, closeSheet]
   );
 
   const handleDeleteRule = useCallback(
@@ -924,20 +960,31 @@ export default function CategoriesScreen() {
               />
             </SurfaceCard>
           );
-        case "category":
+        case "category": {
+          const entryCount =
+            item.category.direction === "credit"
+              ? (creditUsageMap.get(item.category.id) ?? 0)
+              : (debitUsageMap.get(item.category.id) ?? 0);
+          const ruleCount = ruleCountByCategoryId.get(item.category.id) ?? 0;
           return (
             <ManageCategoryRow
               category={item.category}
+              entryCount={entryCount}
+              ruleCount={ruleCount}
               isFirst={item.isFirst}
               isLast={item.isLast}
               onEdit={handleOpenEdit}
               onDelete={handleConfirmDelete}
             />
           );
+        }
       }
     },
     [
       manageDirection,
+      creditUsageMap,
+      debitUsageMap,
+      ruleCountByCategoryId,
       colors.text,
       colors.textSecondary,
       handleConfirmDelete,
@@ -1130,6 +1177,18 @@ export default function CategoriesScreen() {
         initialDirection={sheetInitialDirection}
         initialName={sheetInitialName}
         lockDirection={sheetLockDirection}
+        affectedEntryCount={
+          editingCategory
+            ? editingCategory.direction === "credit"
+              ? (creditUsageMap.get(editingCategory.id) ?? 0)
+              : (debitUsageMap.get(editingCategory.id) ?? 0)
+            : 0
+        }
+        affectedRuleCount={
+          editingCategory
+            ? (ruleCountByCategoryId.get(editingCategory.id) ?? 0)
+            : 0
+        }
         onClose={closeSheet}
         onDismissed={handleSheetDismissed}
         onSubmit={handleSubmitCategory}

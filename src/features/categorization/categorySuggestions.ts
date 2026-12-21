@@ -194,3 +194,67 @@ export function filterCategoriesByQuery(
     category.name.toLowerCase().includes(trimmed)
   );
 }
+
+/**
+ * Formats a concise usage subtitle for category management rows.
+ */
+export function formatCategoryUsageSubtitle(
+  entryCount: number,
+  ruleCount: number
+): string {
+  if (entryCount <= 0 && ruleCount <= 0) {
+    return "Unused";
+  }
+  const parts: string[] = [];
+  if (entryCount > 0) {
+    parts.push(`${entryCount} ${entryCount === 1 ? "entry" : "entries"}`);
+  }
+  if (ruleCount > 0) {
+    parts.push(`${ruleCount} ${ruleCount === 1 ? "rule" : "rules"}`);
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * Formats an exact impact message for the category delete confirmation dialog.
+ */
+export function formatCategoryDeleteMessage(
+  entryCount: number,
+  ruleCount: number
+): string {
+  if (entryCount <= 0 && ruleCount <= 0) {
+    return "This category is not used by any transactions or learned rules.";
+  }
+  if (entryCount > 0 && ruleCount > 0) {
+    return `${entryCount} ${entryCount === 1 ? "transaction" : "transactions"} and ${ruleCount} learned ${ruleCount === 1 ? "rule" : "rules"} will become Uncategorized.`;
+  }
+  if (entryCount > 0) {
+    return `${entryCount} ${entryCount === 1 ? "transaction" : "transactions"} will become Uncategorized.`;
+  }
+  return `${ruleCount} learned ${ruleCount === 1 ? "rule" : "rules"} will be cleared.`;
+}
+
+/**
+ * Formats an inline warning shown when flipping an existing category's direction.
+ */
+export function formatDirectionFlipWarning(
+  nextDirection: CashflowDirection,
+  entryCount: number,
+  ruleCount: number
+): string | null {
+  if (entryCount <= 0 && ruleCount <= 0) {
+    return null;
+  }
+  const nextLabel = nextDirection === "credit" ? "Income" : "Expense";
+  const prevWord = nextDirection === "credit" ? "expense" : "income";
+  const parts: string[] = [];
+  if (ruleCount > 0) {
+    parts.push(`${ruleCount} learned ${ruleCount === 1 ? "rule" : "rules"}`);
+  }
+  if (entryCount > 0) {
+    parts.push(
+      `${entryCount} ${prevWord} ${entryCount === 1 ? "entry" : "entries"}`
+    );
+  }
+  return `Switching to ${nextLabel} will unassign ${parts.join(" and ")}.`;
+}

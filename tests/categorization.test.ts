@@ -37,6 +37,9 @@ import {
 import {
   buildCategoryUsageMap,
   filterCategoriesByQuery,
+  formatCategoryDeleteMessage,
+  formatCategoryUsageSubtitle,
+  formatDirectionFlipWarning,
   getSuggestedCategoriesForMerchant,
   rankCategoriesForMerchant,
 } from "@/features/categorization/categorySuggestions";
@@ -1118,5 +1121,57 @@ describe("categorySuggestions offline ranking", () => {
       ["Food & Dining", "Shopping", "Entertainment"]
     );
     assert.equal(filterCategoriesByQuery(sampleCategories, "").length, sampleCategories.length);
+  });
+
+  it("formats usage subtitles, delete messages, and direction-flip warnings accurately", () => {
+    assert.equal(formatCategoryUsageSubtitle(0, 0), "Unused");
+    assert.equal(formatCategoryUsageSubtitle(1, 0), "1 entry");
+    assert.equal(formatCategoryUsageSubtitle(4, 0), "4 entries");
+    assert.equal(formatCategoryUsageSubtitle(0, 1), "1 rule");
+    assert.equal(formatCategoryUsageSubtitle(0, 3), "3 rules");
+    assert.equal(formatCategoryUsageSubtitle(18, 3), "18 entries · 3 rules");
+
+    assert.equal(
+      formatCategoryDeleteMessage(0, 0),
+      "This category is not used by any transactions or learned rules."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(1, 0),
+      "1 transaction will become Uncategorized."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(5, 0),
+      "5 transactions will become Uncategorized."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(0, 1),
+      "1 learned rule will be cleared."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(0, 2),
+      "2 learned rules will be cleared."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(18, 3),
+      "18 transactions and 3 learned rules will become Uncategorized."
+    );
+
+    assert.equal(formatDirectionFlipWarning("credit", 0, 0), null);
+    assert.equal(
+      formatDirectionFlipWarning("credit", 18, 3),
+      "Switching to Income will unassign 3 learned rules and 18 expense entries."
+    );
+    assert.equal(
+      formatDirectionFlipWarning("debit", 1, 1),
+      "Switching to Expense will unassign 1 learned rule and 1 income entry."
+    );
+    assert.equal(
+      formatDirectionFlipWarning("credit", 2, 0),
+      "Switching to Income will unassign 2 expense entries."
+    );
+    assert.equal(
+      formatDirectionFlipWarning("debit", 0, 2),
+      "Switching to Expense will unassign 2 learned rules."
+    );
   });
 });

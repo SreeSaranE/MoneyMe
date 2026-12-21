@@ -40,11 +40,12 @@ import {
   type CategoryIconOption,
   type GroupedCategoryIcons,
 } from "@/features/categorization/categoryIcons";
+import { formatDirectionFlipWarning } from "@/features/categorization/categorySuggestions";
 import type { CashflowDirection } from "@/features/parser/types";
 import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
-export const COLOR_SWATCHES = [
+const COLOR_SWATCHES = [
   "#EA580C",
   "#16A34A",
   "#2563EB",
@@ -76,6 +77,8 @@ export interface CategoryEditorSheetProps {
   initialDirection: CashflowDirection;
   initialName?: string;
   lockDirection?: boolean;
+  affectedEntryCount?: number;
+  affectedRuleCount?: number;
   onClose: () => void;
   onDismissed: () => void;
   onSubmit: (payload: CategoryEditorSheetSubmitPayload) => string | null;
@@ -261,6 +264,8 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
   initialDirection,
   initialName = "",
   lockDirection = false,
+  affectedEntryCount = 0,
+  affectedRuleCount = 0,
   onClose,
   onDismissed,
   onSubmit,
@@ -406,6 +411,14 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
   ]);
 
   const showDirectionToggle = !lockDirection || editingCategory !== null;
+  const directionFlipWarning =
+    editingCategory !== null && selectedDirection !== editingCategory.direction
+      ? formatDirectionFlipWarning(
+          selectedDirection,
+          affectedEntryCount,
+          affectedRuleCount
+        )
+      : null;
 
   return (
     <BottomSheetModal
@@ -480,6 +493,24 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
             }}
             style={styles.sheetDirectionSegment}
           />
+          {directionFlipWarning ? (
+            <View
+              style={[
+                styles.directionWarningBox,
+                {
+                  backgroundColor: colors.warningSoft,
+                  borderColor: colors.warningBorder,
+                  borderRadius: radii.sm,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.directionWarningText, { color: colors.warning }]}
+              >
+                {directionFlipWarning}
+              </Text>
+            </View>
+          ) : null}
         </>
       ) : null}
 
@@ -606,6 +637,18 @@ const styles = StyleSheet.create({
   },
   sheetDirectionSegment: {
     marginBottom: 12,
+  },
+  directionWarningBox: {
+    borderWidth: StyleSheet.hairlineWidth,
+    borderCurve: "continuous",
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  directionWarningText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 12,
+    lineHeight: 17,
   },
   textInput: {
     width: "100%",
