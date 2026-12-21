@@ -103,6 +103,14 @@ export const RADII = {
   pill: 9999,
 } as const;
 
+export const GEIST_FONT_FAMILY = {
+  light: "Geist_300Light",
+  regular: "Geist_400Regular",
+  medium: "Geist_500Medium",
+  semiBold: "Geist_600SemiBold",
+  bold: "Geist_700Bold",
+} as const;
+
 export const POPPINS_FONT_FAMILY = {
   light: "Poppins_300Light",
   regular: "Poppins_400Regular",
@@ -111,7 +119,7 @@ export const POPPINS_FONT_FAMILY = {
   bold: "Poppins_700Bold",
 } as const;
 
-export const FONT_FAMILY = POPPINS_FONT_FAMILY;
+export const FONT_FAMILY = GEIST_FONT_FAMILY;
 
 export const TYPOGRAPHY: Record<
   | "heroKpi"
