@@ -35,6 +35,7 @@ import {
   PillButton,
   SectionLabel,
   SegmentedControl,
+  StatusPill,
   SurfaceCard,
   UploadIcon,
   UserIcon,
@@ -443,6 +444,9 @@ export default function SettingsScreen() {
   const themePreference = useTransactionStore((s) => s.themePreference);
   const setThemePreference = useTransactionStore((s) => s.setThemePreference);
   const lastBackupAt = useTransactionStore((s) => s.lastBackupAt);
+  const pendingRecipientCount = useTransactionStore(
+    (s) => s.pendingRecipientCount
+  );
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
   const showToast = useTransactionStore((s) => s.showToast);
@@ -654,6 +658,21 @@ export default function SettingsScreen() {
             }
             title="Categories & Rules"
             onPress={() => router.push("/categories")}
+            right={
+              pendingRecipientCount > 0 ? (
+                <View style={styles.pendingRight}>
+                  <StatusPill
+                    label={`${pendingRecipientCount} pending`}
+                    tone="warning"
+                  />
+                  <ChevronIcon
+                    size={13}
+                    color={colors.textTertiary}
+                    direction="right"
+                  />
+                </View>
+              ) : undefined
+            }
             showTopDivider
             isLast
           />
@@ -806,6 +825,11 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     flexShrink: 0,
+  },
+  pendingRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   footerText: {
     fontFamily: FONT_FAMILY.regular,

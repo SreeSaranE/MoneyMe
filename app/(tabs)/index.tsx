@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AppState,
+  Keyboard,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,6 +15,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { getFloatingNavBottomPadding } from "@/components/BottomNav";
 import { useTabsHeaderHeight } from "@/components/TabsTopBar";
 
+import {
+  CategoryEditorSheet,
+  type CategoryEditorSheetSubmitPayload,
+} from "@/components/CategoryEditorSheet";
+import { CategoryPickerModal } from "@/components/CategoryPickerModal";
 import { SevenDayChart } from "@/components/SevenDayChart";
 import { TransactionRow } from "@/components/TransactionRow";
 import {
@@ -29,6 +35,8 @@ import {
   computeMonthlySummary,
   getMsUntilNextLocalMidnight,
 } from "@/features/analytics/summaryService";
+import { buildCategoryUsageMap } from "@/features/categorization/categorySuggestions";
+import type { CashflowDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { useTheme } from "@/theme";
 import {
@@ -45,9 +53,45 @@ export default function DashboardScreen() {
   const initialized = useTransactionStore((s) => s.initialized);
   const initError = useTransactionStore((s) => s.initError);
   const transactions = useTransactionStore((s) => s.transactions);
+  const categories = useTransactionStore((s) => s.categories);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const bootstrap = useTransactionStore((s) => s.bootstrap);
   const refresh = useTransactionStore((s) => s.refresh);
+  const assignCategoryToRecipient = useTransactionStore(
+    (s) => s.assignCategoryToRecipient
+  );
+  const addCategory = useTransactionStore((s) => s.addCategory);
+  const dismissToast = useTransactionStore((s) => s.dismissToast);
+
+  const [quickTriageTx, setQuickTriageTx] =
+    useState<TransactionWithDetails | null>(null);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const pendingCreateRef = useRef<{
+    tx: TransactionWithDetails;
+    initialName: string;
+  } | null>(null);
+  const autoAssignTxRef = useRef<TransactionWithDetails | null>(null);
+  const [editorVisible, setEditorVisible] = useState(false);
+  const [editorDirection, setEditorDirection] =
+    useState<CashflowDirection>("debit");
+  const [editorInitialName, setEditorInitialName] = useState("");
+
+  const debitCategories = useMemo(
+    () => categories.filter((c) => c.direction === "debit"),
+    [categories]
+  );
+  const creditCategories = useMemo(
+    () => categories.filter((c) => c.direction === "credit"),
+    [categories]
+  );
+  const debitUsageMap = useMemo(
+    () => buildCategoryUsageMap(transactions, "debit"),
+    [transactions]
+  );
+  const creditUsageMap = useMemo(
+    () => buildCategoryUsageMap(transactions, "credit"),
+    [transactions]
+  );
 
   const [clockTick, setClockTick] = useState(() => Date.now());
   const [refreshing, setRefreshing] = useState(false);
@@ -139,6 +183,134 @@ export default function DashboardScreen() {
       params: { date: dateKey, direction: "debit" },
     });
   }, []);
+
+  const handleQuickCategorize = useCallback((tx: TransactionWithDetails) => {
+    if (tx.direction === "transfer" || tx.recipientId === null) {
+      return;
+    }
+    pendingCreateRef.current = null;
+    setQuickTriageTx(tx);
+    setPickerVisible(true);
+  }, []);
+
+  const handleClosePicker = useCallback(() => {
+    Keyboard.dismiss();
+    setPickerVisible(false);
+  }, []);
+
+  const handlePickerSelect = useCallback(
+    (categoryId: number | null) => {
+      if (
+        categoryId !== null &&
+        quickTriageTx !== null &&
+        quickTriageTx.recipientId !== null &&
+        quickTriageTx.direction !== "transfer"
+      ) {
+        assignCategoryToRecipient(
+          quickTriageTx.recipientId,
+          categoryId,
+          quickTriageTx.direction
+        );
+      }
+      setPickerVisible(false);
+    },
+    [quickTriageTx, assignCategoryToRecipient]
+  );
+
+  const handlePickerRequestCreate = useCallback(
+    (initialName: string) => {
+      if (quickTriageTx) {
+        pendingCreateRef.current = { tx: quickTriageTx, initialName };
+      }
+      setPickerVisible(false);
+    },
+    [quickTriageTx]
+  );
+
+  const handlePickerDismissed = useCallback(() => {
+    const pending = pendingCreateRef.current;
+    pendingCreateRef.current = null;
+    setQuickTriageTx(null);
+
+    if (pending) {
+      autoAssignTxRef.current = pending.tx;
+      setEditorDirection(
+        pending.tx.direction === "credit" ? "credit" : "debit"
+      );
+      setEditorInitialName(pending.initialName);
+      setEditorVisible(true);
+    }
+  }, []);
+
+  const handleCloseEditor = useCallback(() => {
+    Keyboard.dismiss();
+    setEditorVisible(false);
+  }, []);
+
+  const handleEditorDismissed = useCallback(() => {
+    setEditorInitialName("");
+    autoAssignTxRef.current = null;
+  }, []);
+
+  const handleSubmitNewCategory = useCallback(
+    (payload: CategoryEditorSheetSubmitPayload): string | null => {
+      const trimmed = payload.name.trim();
+      if (!trimmed) {
+        return "Category name cannot be empty.";
+      }
+      const lower = trimmed.toLocaleLowerCase();
+      const isDuplicate = useTransactionStore
+        .getState()
+        .categories.some(
+          (c) =>
+            c.direction === payload.direction &&
+            c.name.trim().toLocaleLowerCase() === lower
+        );
+      if (isDuplicate) {
+        return `Category "${trimmed}" already exists.`;
+      }
+
+      const ok = addCategory({
+        name: trimmed,
+        direction: payload.direction,
+        color: payload.color,
+        icon: payload.icon,
+      });
+
+      if (ok) {
+        const target = autoAssignTxRef.current;
+        autoAssignTxRef.current = null;
+        if (
+          target &&
+          target.recipientId !== null &&
+          target.direction !== "transfer"
+        ) {
+          const created = useTransactionStore
+            .getState()
+            .categories.find(
+              (c) =>
+                c.direction === payload.direction &&
+                c.name.trim().toLocaleLowerCase() === lower
+            );
+          if (created) {
+            assignCategoryToRecipient(
+              target.recipientId,
+              created.id,
+              target.direction
+            );
+          }
+        }
+        return null;
+      }
+
+      const message =
+        useTransactionStore.getState().toast?.message ??
+        "Could not save category.";
+      dismissToast();
+      return message;
+    },
+    [addCategory, assignCategoryToRecipient, dismissToast]
+  );
 
   const receivedFormatted = useMemo(
     () =>
@@ -351,6 +523,7 @@ export default function DashboardScreen() {
                     key={tx.id}
                     transaction={tx}
                     onPress={handleOpenEdit}
+                    onPressUncategorizedBadge={handleQuickCategorize}
                     hideAmounts={hideAmounts}
                     debitRed
                     showTopDivider={idx > 0}
@@ -363,6 +536,48 @@ export default function DashboardScreen() {
           </>
         )}
       </ScrollView>
+
+      <CategoryPickerModal
+        visible={pickerVisible}
+        title="Choose Category"
+        subtitle={
+          quickTriageTx
+            ? `${quickTriageTx.recipientDisplayName} · ${formatMaskedCurrency(
+                formatMinorCurrency(quickTriageTx.amountMinor),
+                hideAmounts
+              )}`
+            : null
+        }
+        direction={
+          quickTriageTx?.direction === "credit" ? "credit" : "debit"
+        }
+        categories={
+          quickTriageTx?.direction === "credit"
+            ? creditCategories
+            : debitCategories
+        }
+        merchantName={quickTriageTx?.recipientDisplayName ?? null}
+        usageByCategoryId={
+          quickTriageTx?.direction === "credit"
+            ? creditUsageMap
+            : debitUsageMap
+        }
+        onSelect={handlePickerSelect}
+        onRequestCreate={handlePickerRequestCreate}
+        onClose={handleClosePicker}
+        onDismissed={handlePickerDismissed}
+      />
+
+      <CategoryEditorSheet
+        visible={editorVisible}
+        editingCategory={null}
+        initialDirection={editorDirection}
+        initialName={editorInitialName}
+        lockDirection
+        onClose={handleCloseEditor}
+        onDismissed={handleEditorDismissed}
+        onSubmit={handleSubmitNewCategory}
+      />
     </View>
   );
 }

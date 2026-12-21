@@ -107,6 +107,12 @@ export function AccountSelectorGrid({
               onPress={onToggleAccount}
             />
           ))}
+        </View>
+      </View>
+
+      <View style={styles.section}>
+        <SectionLabel tight>Custom</SectionLabel>
+        <View style={styles.grid}>
           {customAccounts.map((label) => (
             <AccountChip
               key={label}

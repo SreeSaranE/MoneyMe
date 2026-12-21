@@ -14,6 +14,7 @@ import {
 interface TransactionRowProps {
   transaction: TransactionWithDetails;
   onPress: (transaction: TransactionWithDetails) => void;
+  onPressUncategorizedBadge?: (transaction: TransactionWithDetails) => void;
   hideAmounts?: boolean;
   debitRed?: boolean;
   showTopDivider?: boolean;
@@ -24,6 +25,7 @@ interface TransactionRowProps {
 export const TransactionRow = memo(function TransactionRow({
   transaction,
   onPress,
+  onPressUncategorizedBadge,
   hideAmounts = false,
   debitRed = false,
   showTopDivider = false,
@@ -88,6 +90,24 @@ export const TransactionRow = memo(function TransactionRow({
           >
             <TransferIcon size={19} color={colors.accent} />
           </View>
+        ) : isUncategorized && onPressUncategorizedBadge ? (
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              onPressUncategorizedBadge(transaction);
+            }}
+            hitSlop={6}
+            accessibilityRole="button"
+            accessibilityLabel={`Quick categorize ${transaction.recipientDisplayName}`}
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+          >
+            <CategoryBadge
+              icon={transaction.categoryIcon}
+              color={transaction.categoryColor}
+              size={36}
+              uncategorized
+            />
+          </Pressable>
         ) : (
           <CategoryBadge
             icon={transaction.categoryIcon}
