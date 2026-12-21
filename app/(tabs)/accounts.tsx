@@ -65,9 +65,7 @@ export default function AccountsScreen() {
     [transactions, clockTick]
   );
 
-  const [selectedPeriodKey, setSelectedPeriodKey] = useState<string>(
-    () => months[0]?.key ?? "all"
-  );
+  const [selectedPeriodKey, setSelectedPeriodKey] = useState<string>("all");
 
   useEffect(() => {
     if (
@@ -75,14 +73,14 @@ export default function AccountsScreen() {
       months.length > 0 &&
       !months.some((m) => m.key === selectedPeriodKey)
     ) {
-      setSelectedPeriodKey(months[0].key);
+      setSelectedPeriodKey("all");
     }
   }, [months, selectedPeriodKey]);
 
   const periodOptions = useMemo<readonly SegmentOption<string>[]>(
     () => [
-      { value: "all", label: "All Time" },
       ...[...months].reverse().map((m) => ({ value: m.key, label: m.label })),
+      { value: "all", label: "All Time" },
     ],
     [months]
   );
@@ -91,7 +89,7 @@ export default function AccountsScreen() {
     if (selectedPeriodKey === "all") {
       return null;
     }
-    return months.find((m) => m.key === selectedPeriodKey) ?? months[0] ?? null;
+    return months.find((m) => m.key === selectedPeriodKey) ?? null;
   }, [months, selectedPeriodKey]);
 
   const activePeriodValue =
