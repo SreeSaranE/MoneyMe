@@ -1058,7 +1058,7 @@ export const CategoryBadge = memo(function CategoryBadge({
   const { colors, isDark } = useTheme();
   const palette = uncategorized
     ? {
-        fg: isDark ? "#FBBF24" : "#B45309",
+        fg: colors.warning,
         bg: colors.warningSoft,
         borderColor: colors.warningBorder,
       }

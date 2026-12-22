@@ -40,7 +40,7 @@ export function StepShell({
   const insets = useSafeAreaInsets();
 
   return (
-    <View style={[styles.flex, { backgroundColor: colors.bg }]}>
+    <View style={[styles.flex, { backgroundColor: colors.canvas }]}>
       <OnboardingIllustration step={step} />
 
       <SafeAreaView style={styles.flex} edges={["bottom", "left", "right"]}>
@@ -93,7 +93,7 @@ export function PrimaryButton({
   disabled,
   loading,
 }: ButtonProps) {
-  const { colors, radii } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const inactive = disabled || loading;
 
   return (
@@ -106,16 +106,18 @@ export function PrimaryButton({
       style={({ pressed }) => [
         styles.primary,
         {
-          backgroundColor: colors.text,
-          borderRadius: radii.md,
-          opacity: inactive ? 0.35 : pressed ? 0.85 : 1,
+          backgroundColor: colors.inkIsland,
+          borderColor: colors.inkIslandBorder,
+          borderWidth: isDark ? 1 : 0,
+          borderRadius: radii.pill,
+          opacity: inactive ? 0.4 : pressed ? 0.82 : 1,
         },
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={colors.bg} />
+        <ActivityIndicator color={colors.inkIslandText} />
       ) : (
-        <Text style={[styles.primaryLabel, { color: colors.bg }]}>
+        <Text style={[styles.primaryLabel, { color: colors.inkIslandText }]}>
           {label}
         </Text>
       )}
@@ -172,7 +174,6 @@ const styles = StyleSheet.create({
   },
   primary: {
     height: 52,
-    borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
     width: "100%",

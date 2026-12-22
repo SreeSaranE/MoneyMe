@@ -8,15 +8,13 @@ import {
 } from "@/data/repositories/categoryRepository";
 import {
   getRecipientByNormalizedName,
-  listLearnedRecipients,
-  listUncategorizedRecipients,
+  getRecipientStatsSnapshot,
 } from "@/data/repositories/recipientRepository";
 import {
   getSetting,
   setSetting,
 } from "@/data/repositories/settingsRepository";
 import {
-  countUncategorizedTransactions,
   listTransactions,
   recordTransaction,
   recordTransfer,
@@ -98,7 +96,7 @@ describe("offline JSON backup and restore", () => {
 
       assert.equal(listTransactions(target.db).length, 3);
       assert.ok(getCategoryByName(target.db, "Coffee"));
-      const learned = listLearnedRecipients(target.db);
+      const learned = getRecipientStatsSnapshot(target.db).learnedRecipients;
       assert.equal(learned.length, 1);
       assert.equal(learned[0].displayName, "Blue Tokai");
       assert.equal(learned[0].categoryName, "Coffee");
@@ -397,8 +395,9 @@ describe("offline JSON backup and restore", () => {
       assert.equal(res.transactionsSkipped, 1); // Duplicate fp within backup skipped
 
       // Local uncategorized tx was backfilled when recipient learned "Café" from backup.
-      assert.equal(countUncategorizedTransactions(db), 0);
-      assert.equal(listUncategorizedRecipients(db).length, 0);
+      const snap = getRecipientStatsSnapshot(db);
+      assert.equal(snap.pendingTransactionCount, 0);
+      assert.equal(snap.uncategorizedRecipients.length, 0);
 
       // Newer local display name and timestamp were preserved over older backup.
       const rec = getRecipientByNormalizedName(db, "k m stores");

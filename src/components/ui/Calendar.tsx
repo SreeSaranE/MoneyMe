@@ -616,7 +616,7 @@ export function Calendar(props: CalendarProps) {
                               <View
                                 style={[
                                   styles.eventDot,
-                                  { backgroundColor: colors.accent },
+                                  { backgroundColor: colors.textSecondary },
                                 ]}
                               />
                             ) : null}

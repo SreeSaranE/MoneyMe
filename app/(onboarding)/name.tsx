@@ -17,7 +17,7 @@ import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
 
 export default function NameScreen() {
   const router = useRouter();
-  const { colors, radii } = useTheme();
+  const { colors, isDark } = useTheme();
   const reduceMotion = useReduceMotion();
   const { userName, savedUserName, setUserName } = useOnboarding();
   const [focused, setFocused] = useState(false);
@@ -112,10 +112,11 @@ export default function NameScreen() {
           }}
           style={[
             styles.input,
+            !isDark && styles.lightCardShadow,
             {
-              backgroundColor: colors.surface,
-              borderColor: focused ? colors.text : colors.separator,
-              borderRadius: radii.md,
+              backgroundColor: colors.card,
+              borderColor: focused ? colors.text : colors.cardBorderSoft,
+              borderWidth: focused ? 1.5 : 1,
               color: colors.text,
             },
           ]}
@@ -129,10 +130,14 @@ const styles = StyleSheet.create({
   inputContainer: {
     marginTop: SPACING.xs,
   },
+  lightCardShadow: {
+    boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
+  },
   input: {
-    height: 52,
-    borderWidth: 1.5,
-    paddingHorizontal: 16,
+    height: 54,
+    borderRadius: 18,
+    borderCurve: "continuous",
+    paddingHorizontal: 18,
     fontFamily: FONT_FAMILY.medium,
     fontSize: 16,
     textAlignVertical: "center",

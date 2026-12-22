@@ -12,12 +12,14 @@ export function sanitizeUserName(raw: string | null | undefined): string {
 }
 
 /**
- * Formats the Home screen top bar greeting when a user name is set,
- * or returns null when unset so the UI falls back to the app brand.
+ * Returns the uppercased first character of the sanitized user name,
+ * or "M" when unset.
  */
-export function formatHomeGreeting(
-  userName: string | null | undefined
-): string | null {
+export function getUserInitial(userName: string | null | undefined): string {
   const clean = sanitizeUserName(userName);
-  return clean.length > 0 ? `Hi! ${clean}` : null;
+  if (!clean) {
+    return "M";
+  }
+  const firstChar = Array.from(clean)[0];
+  return firstChar ? firstChar.toLocaleUpperCase() : "M";
 }

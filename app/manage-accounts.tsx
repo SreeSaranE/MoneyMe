@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Keyboard,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -10,7 +11,7 @@ import { router } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { AccountSelectorGrid } from "@/components/AccountSelectorGrid";
-import { KeyboardAwareView, PillButton, TopBar } from "@/components/ui";
+import { ArrowLeftIcon, KeyboardAwareView } from "@/components/ui";
 import {
   addCustomAccount,
   sanitizeAccountList,
@@ -20,7 +21,7 @@ import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
 export default function ManageAccountsScreen() {
-  const { colors, spacing, typography } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const initialized = useTransactionStore((s) => s.initialized);
   const accounts = useTransactionStore((s) => s.accounts);
   const updateAccounts = useTransactionStore((s) => s.updateAccounts);
@@ -90,53 +91,74 @@ export default function ManageAccountsScreen() {
     }
   }, [handleBack, updateAccounts]);
 
+  const saveDisabled = draftAccounts.length === 0 || !hasChanges;
+
   return (
     <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.bg }]}
       edges={["top", "bottom"]}
+      style={[styles.safeArea, { backgroundColor: colors.canvas }]}
     >
-      <TopBar
-        variant="back"
-        onBack={handleBack}
-        right={
-          <Text style={[styles.countLabel, { color: colors.textTertiary }]}>
-            {draftAccounts.length} selected
+      {/* Centered Header Bar */}
+      <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+        <Pressable
+          onPress={handleBack}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={({ pressed }) => [
+            styles.topBarBtn,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: pressed ? colors.surface : "transparent",
+            },
+          ]}
+        >
+          <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+        </Pressable>
+
+        <View style={styles.topBarCenter}>
+          <Text
+            style={[styles.topBarTitle, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            Manage accounts
           </Text>
-        }
-      />
+        </View>
+
+        <View style={styles.topBarRight}>
+          <View
+            accessible
+            accessibilityLabel={`${draftAccounts.length} selected`}
+            style={[
+              styles.countPill,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorderSoft,
+                borderRadius: radii.pill,
+              },
+            ]}
+          >
+            <Text
+              style={[styles.countPillText, { color: colors.textSecondary }]}
+              numberOfLines={1}
+            >
+              {`${draftAccounts.length}`}
+            </Text>
+          </View>
+        </View>
+      </View>
 
       <KeyboardAwareView style={styles.flex}>
         <ScrollView
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[
-            styles.content,
-            {
-              paddingHorizontal: spacing.screenX,
-              paddingBottom: spacing.xl,
-            },
-          ]}
+          contentContainerStyle={styles.content}
         >
-          <Text
-            style={[
-              typography.heroTitle,
-              styles.heroTitle,
-              { color: colors.text },
-            ]}
-          >
-            Manage Accounts
-          </Text>
-          <Text
-            style={[
-              typography.body,
-              styles.subtitle,
-              { color: colors.textSecondary },
-            ]}
-          >
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
             Choose the payment apps and banks you use. Past transactions from
             removed accounts are kept.
           </Text>
 
           <AccountSelectorGrid
+            variant="cards"
             selectedAccounts={draftAccounts}
             onToggleAccount={handleToggleAccount}
             onAddCustom={handleAddCustom}
@@ -147,9 +169,8 @@ export default function ManageAccountsScreen() {
           style={[
             styles.footer,
             {
-              backgroundColor: colors.bg,
-              borderTopColor: colors.separator,
-              paddingHorizontal: spacing.screenX,
+              backgroundColor: colors.canvas,
+              borderTopColor: colors.cardBorderSoft,
             },
           ]}
         >
@@ -161,14 +182,29 @@ export default function ManageAccountsScreen() {
               Select at least one account
             </Text>
           ) : null}
-          <PillButton
-            label="Save Changes"
-            variant="primary"
-            size="lg"
-            fullWidth
-            disabled={draftAccounts.length === 0 || !hasChanges}
+          <Pressable
             onPress={handleSave}
-          />
+            disabled={saveDisabled}
+            accessibilityRole="button"
+            accessibilityLabel="Save Changes"
+            accessibilityState={{ disabled: saveDisabled }}
+            style={({ pressed }) => [
+              styles.saveBtn,
+              {
+                backgroundColor: colors.inkIsland,
+                borderColor: colors.inkIslandBorder,
+                borderWidth: isDark ? 1 : 0,
+                borderRadius: radii.pill,
+                opacity: saveDisabled ? 0.4 : pressed ? 0.82 : 1,
+              },
+            ]}
+          >
+            <Text
+              style={[styles.saveBtnText, { color: colors.inkIslandText }]}
+            >
+              Save Changes
+            </Text>
+          </Pressable>
         </View>
       </KeyboardAwareView>
     </SafeAreaView>
@@ -182,22 +218,66 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
   },
-  countLabel: {
+  topBar: {
+    minHeight: 54,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  topBarBtn: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  topBarCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  topBarTitle: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12.5,
-    lineHeight: 17,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
+  topBarRight: {
+    width: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  countPill: {
+    minWidth: 30,
+    height: 26,
+    paddingHorizontal: 8,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  countPillText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
   },
   content: {
+    paddingHorizontal: 18,
     paddingTop: 4,
-  },
-  heroTitle: {
-    marginBottom: 6,
+    paddingBottom: 24,
   },
   subtitle: {
-    marginBottom: 16,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
+    marginBottom: 14,
+    paddingHorizontal: 2,
   },
   footer: {
     borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 18,
     paddingVertical: 12,
     gap: 8,
   },
@@ -205,5 +285,15 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.medium,
     fontSize: 12.5,
     textAlign: "center",
+  },
+  saveBtn: {
+    height: 50,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  saveBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    lineHeight: 20,
   },
 });

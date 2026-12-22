@@ -39,8 +39,6 @@ export const TRANSACTION_ACCOUNTS = [
   "Card",
 ] as const;
 
-export type TransactionAccount = (typeof TRANSACTION_ACCOUNTS)[number];
-
 export interface CategoryRecord {
   id: number;
   name: string;

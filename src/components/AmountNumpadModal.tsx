@@ -13,14 +13,6 @@ import {
   parseNumpadBufferToMinor,
 } from "@/utils/numpadUtils";
 
-export {
-  NUMPAD_KEYS,
-  applyNumpadKey,
-  formatNumpadBuffer,
-  minorToNumpadBuffer,
-  parseNumpadBufferToMinor,
-};
-
 export interface AmountNumpadModalProps {
   visible: boolean;
   initialAmountMinor: number;
@@ -90,7 +82,7 @@ function AmountNumpadContent({
           minimumFontScale={0.55}
           style={[
             styles.display,
-            { color: direction === "credit" ? colors.success : colors.text },
+            { color: direction === "credit" ? colors.accentGreen : colors.text },
           ]}
         >
           {prefix}

@@ -30,12 +30,13 @@ export default function OnboardingLayout() {
       initialAccounts={initialAccounts}
       initialUserName={userName}
     >
-      <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <View style={{ flex: 1, backgroundColor: colors.canvas }}>
         <Stack
           screenOptions={{
             headerShown: false,
-            animation: reduceMotion ? "none" : "slide_from_right",
-            contentStyle: { backgroundColor: colors.bg },
+            animation: reduceMotion ? "none" : "ios_from_right",
+            ...(reduceMotion ? null : { animationDuration: 260 }),
+            contentStyle: { backgroundColor: colors.canvas },
           }}
         />
         <OnboardingTopBar />

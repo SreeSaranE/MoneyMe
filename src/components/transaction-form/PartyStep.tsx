@@ -9,7 +9,12 @@ import {
   View,
 } from "react-native";
 
-import { CloseIcon, PillButton, SearchIcon, SectionLabel } from "@/components/ui";
+import {
+  CheckIcon,
+  CloseIcon,
+  SearchIcon,
+  StatusDot,
+} from "@/components/ui";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import type { CashflowDirection } from "@/features/parser/types";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -42,7 +47,7 @@ interface PartyStepProps {
   hasExactPartyMatch: boolean;
   validationError: string | null;
   onGoToAmount: () => void;
-  onGoToFrom: () => void;
+  onGoToFrom?: () => void;
   onChangePartyQuery: (text: string) => void;
   onClearPartyQuery: () => void;
   onClearCustomCounterparty: () => void;
@@ -50,6 +55,111 @@ interface PartyStepProps {
   onSelectCustomRecipient: (displayName: string) => void;
   onNext: () => void;
 }
+
+const PartyListRow = memo(function PartyListRow({
+  recipient,
+  direction,
+  active,
+  showTopDivider,
+  onPress,
+}: {
+  recipient: RecipientSummary;
+  direction: CashflowDirection;
+  active: boolean;
+  showTopDivider: boolean;
+  onPress: (recipient: RecipientSummary) => void;
+}) {
+  const { colors, radii } = useTheme();
+  const catName =
+    direction === "credit"
+      ? recipient.creditCategoryName
+      : recipient.categoryName;
+  const catColor =
+    direction === "credit"
+      ? recipient.creditCategoryColor
+      : recipient.categoryColor;
+
+  return (
+    <Pressable
+      onPress={() => onPress(recipient)}
+      accessibilityRole="button"
+      accessibilityLabel={recipient.displayName}
+      accessibilityState={{ selected: active }}
+      style={({ pressed }) => [
+        styles.partyListRow,
+        showTopDivider && {
+          borderTopWidth: StyleSheet.hairlineWidth,
+          borderTopColor: colors.separator,
+        },
+        active || pressed ? { backgroundColor: colors.surface } : undefined,
+      ]}
+    >
+      <View style={styles.partyListRowLeft}>
+        <View
+          style={[
+            styles.partyListAvatar,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: active ? colors.text : colors.surface,
+              borderColor: active ? "transparent" : colors.separator,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.partyListAvatarText,
+              { color: active ? colors.bg : colors.text },
+            ]}
+          >
+            {(recipient.displayName[0] || "?").toUpperCase()}
+          </Text>
+        </View>
+        <View style={styles.partyListRowText}>
+          <Text
+            style={[styles.partyListRowName, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            {recipient.displayName}
+          </Text>
+          <View style={styles.partyListRowMeta}>
+            {catName ? (
+              <>
+                <StatusDot size={6.5} color={catColor ?? colors.accentGreen} />
+                <Text
+                  style={[
+                    styles.partyListRowMetaText,
+                    { color: colors.textSecondary },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {catName}
+                </Text>
+              </>
+            ) : (
+              <Text
+                style={[
+                  styles.partyListRowMetaText,
+                  { color: colors.textTertiary },
+                ]}
+              >
+                Uncategorized
+              </Text>
+            )}
+          </View>
+        </View>
+      </View>
+
+      <View style={styles.partyListRowRight}>
+        <Text
+          style={[styles.partyListRowCount, { color: colors.textTertiary }]}
+        >
+          {recipient.transactionCount}×
+        </Text>
+        {active ? <CheckIcon size={15} color={colors.text} /> : null}
+      </View>
+    </Pressable>
+  );
+});
 
 export const PartyStep = memo(function PartyStep({
   step,
@@ -80,7 +190,8 @@ export const PartyStep = memo(function PartyStep({
   onSelectCustomRecipient,
   onNext,
 }: PartyStepProps) {
-  const { colors, radii, spacing } = useTheme();
+  const { colors, isDark, radii } = useTheme();
+  const cardShadow = isDark ? undefined : sharedStyles.lightCardShadow;
   const reduceMotion = useReduceMotion();
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const fallbackHeightRef = useRef(0);
@@ -141,15 +252,7 @@ export const PartyStep = memo(function PartyStep({
       : counterparty.trim().toLowerCase() === r.displayName.toLowerCase();
 
   return (
-    <View
-      style={[
-        sharedStyles.stepContainer,
-        {
-          paddingHorizontal: spacing.screenX,
-          paddingBottom: 18,
-        },
-      ]}
-    >
+    <View style={[sharedStyles.stepContainer, styles.root]}>
       <ScrollView
         ref={scrollRef}
         style={styles.partyListScrollView}
@@ -190,10 +293,11 @@ export const PartyStep = memo(function PartyStep({
         <View
           style={[
             styles.partySearchBox,
+            cardShadow,
             {
               backgroundColor: colors.card,
-              borderColor: colors.separator,
-              borderRadius: radii.md,
+              borderColor: colors.cardBorderSoft,
+              borderRadius: radii.pill,
             },
           ]}
         >
@@ -250,18 +354,28 @@ export const PartyStep = memo(function PartyStep({
 
         <View style={styles.partyResultsWrap}>
           {isCustomCounterparty ? (
-            <View style={styles.partySection}>
-              <SectionLabel tight>Selected</SectionLabel>
+            <View
+              style={[
+                sharedStyles.bottomPickerTray,
+                cardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
+                Selected
+              </Text>
               <View style={sharedStyles.tagGrid}>
                 <Pressable
                   onPress={onClearCustomCounterparty}
                   style={({ pressed }) => [
                     sharedStyles.tagCard,
                     {
-                      backgroundColor: colors.accentSoft,
-                      borderColor: colors.accent,
-                      borderRadius: radii.md,
-                      opacity: pressed ? 0.85 : 1,
+                      backgroundColor: colors.text,
+                      borderRadius: radii.pill,
+                      opacity: pressed ? 0.8 : 1,
                     },
                   ]}
                 >
@@ -269,27 +383,27 @@ export const PartyStep = memo(function PartyStep({
                     style={[
                       sharedStyles.tagAvatar,
                       {
-                        borderRadius: radii.sm,
-                        backgroundColor: colors.accent,
+                        borderRadius: radii.pill,
+                        backgroundColor: colors.bg,
                       },
                     ]}
                   >
                     <Text
                       style={[
                         sharedStyles.tagAvatarText,
-                        { color: colors.onAccent },
+                        { color: colors.text },
                       ]}
                     >
                       {monogram}
                     </Text>
                   </View>
                   <Text
-                    style={[sharedStyles.tagLabel, { color: colors.accent }]}
+                    style={[sharedStyles.tagLabel, { color: colors.bg }]}
                     numberOfLines={1}
                   >
                     {counterparty.trim()}
                   </Text>
-                  <CloseIcon size={10} color={colors.accent} />
+                  <CloseIcon size={10} color={colors.bg} />
                 </Pressable>
               </View>
             </View>
@@ -300,94 +414,73 @@ export const PartyStep = memo(function PartyStep({
               onPress={() => onSelectCustomRecipient(trimmedPartyQuery)}
               style={({ pressed }) => [
                 styles.createPartyRow,
+                cardShadow,
                 {
-                  backgroundColor: colors.accentSoft,
-                  borderColor: colors.accent,
-                  borderRadius: radii.md,
-                  opacity: pressed ? 0.85 : 1,
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                  opacity: pressed ? 0.78 : 1,
                 },
               ]}
             >
               <Text
-                style={[styles.createPartyText, { color: colors.accent }]}
+                style={[styles.createPartyText, { color: colors.text }]}
                 numberOfLines={1}
               >
                 + Add "{trimmedPartyQuery}"
               </Text>
-              <Text style={[styles.createPartyBadge, { color: colors.accent }]}>
-                New
-              </Text>
+              <View
+                style={[
+                  styles.newBadge,
+                  {
+                    backgroundColor: colors.inkIsland,
+                    borderColor: colors.inkIslandBorder,
+                    borderWidth: isDark ? 1 : 0,
+                    borderRadius: radii.pill,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.createPartyBadge,
+                    { color: colors.inkIslandText },
+                  ]}
+                >
+                  New
+                </Text>
+              </View>
             </Pressable>
           ) : null}
 
           {otherRecipients.length > 0 ? (
-            <View style={styles.partySection}>
-              <SectionLabel tight>
-                {trimmedPartyQuery
-                  ? "Matches"
-                  : frequentRecipients.length > 0
-                    ? "More"
-                    : "All"}
-              </SectionLabel>
-              <View style={sharedStyles.tagGrid}>
-                {otherRecipients.map((r) => {
-                  const active = isRecipientSelected(r);
-                  return (
-                    <Pressable
-                      key={r.id}
-                      onPress={() => onPickRecipientItem(r)}
-                      style={({ pressed }) => [
-                        sharedStyles.tagCard,
-                        {
-                          backgroundColor: active
-                            ? colors.accentSoft
-                            : pressed
-                              ? colors.surface
-                              : colors.card,
-                          borderColor: active
-                            ? colors.accent
-                            : colors.separator,
-                          borderRadius: radii.md,
-                        },
-                      ]}
-                    >
-                      <View
-                        style={[
-                          sharedStyles.tagAvatar,
-                          {
-                            borderRadius: radii.sm,
-                            backgroundColor: active
-                              ? colors.accent
-                              : colors.surface,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            sharedStyles.tagAvatarText,
-                            {
-                              color: active ? colors.onAccent : colors.text,
-                            },
-                          ]}
-                        >
-                          {(r.displayName[0] || "?").toUpperCase()}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[
-                          sharedStyles.tagLabel,
-                          {
-                            color: active ? colors.accent : colors.text,
-                          },
-                        ]}
-                        numberOfLines={1}
-                      >
-                        {r.displayName}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
+            <View
+              style={[
+                styles.partyListCard,
+                cardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <View style={styles.partyListCardHead}>
+                <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
+                  {trimmedPartyQuery
+                    ? "Matches"
+                    : frequentRecipients.length > 0
+                      ? "More"
+                      : "All"}
+                </Text>
               </View>
+              {otherRecipients.map((r, idx) => (
+                <PartyListRow
+                  key={r.id}
+                  recipient={r}
+                  direction={direction}
+                  active={isRecipientSelected(r)}
+                  showTopDivider={idx > 0}
+                  onPress={onPickRecipientItem}
+                />
+              ))}
             </View>
           ) : !trimmedPartyQuery && frequentRecipients.length === 0 ? (
             <Text
@@ -404,16 +497,16 @@ export const PartyStep = memo(function PartyStep({
             style={[
               sharedStyles.bottomPickerTray,
               styles.frequentBottomSection,
+              cardShadow,
               {
-                backgroundColor: colors.surface,
-                borderColor: colors.borderStrong,
-                borderRadius: radii.card,
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorderSoft,
               },
             ]}
           >
-            <SectionLabel tight style={sharedStyles.trayLabel}>
-              Frequently Used
-            </SectionLabel>
+            <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
+              Frequently used
+            </Text>
             <View style={sharedStyles.tagGrid}>
               {frequentRecipients.map((r) => {
                 const active = isRecipientSelected(r);
@@ -424,13 +517,9 @@ export const PartyStep = memo(function PartyStep({
                     style={({ pressed }) => [
                       sharedStyles.tagCard,
                       {
-                        backgroundColor: active
-                          ? colors.accentSoft
-                          : pressed
-                            ? colors.bg
-                            : colors.card,
-                        borderColor: active ? colors.accent : colors.separator,
-                        borderRadius: radii.md,
+                        backgroundColor: active ? colors.text : colors.surface,
+                        borderRadius: radii.pill,
+                        opacity: pressed ? 0.76 : 1,
                       },
                     ]}
                   >
@@ -438,10 +527,8 @@ export const PartyStep = memo(function PartyStep({
                       style={[
                         sharedStyles.tagAvatar,
                         {
-                          borderRadius: radii.sm,
-                          backgroundColor: active
-                            ? colors.accent
-                            : colors.surface,
+                          borderRadius: radii.pill,
+                          backgroundColor: active ? colors.bg : colors.card,
                         },
                       ]}
                     >
@@ -449,7 +536,7 @@ export const PartyStep = memo(function PartyStep({
                         style={[
                           sharedStyles.tagAvatarText,
                           {
-                            color: active ? colors.onAccent : colors.text,
+                            color: colors.text,
                           },
                         ]}
                       >
@@ -460,7 +547,7 @@ export const PartyStep = memo(function PartyStep({
                       style={[
                         sharedStyles.tagLabel,
                         {
-                          color: active ? colors.accent : colors.text,
+                          color: active ? colors.bg : colors.text,
                         },
                       ]}
                       numberOfLines={1}
@@ -481,33 +568,54 @@ export const PartyStep = memo(function PartyStep({
             {validationError}
           </Text>
         ) : null}
-        <PillButton
-          label="Next"
-          variant="primary"
-          size="lg"
-          fullWidth
+        <Pressable
           onPress={onNext}
-        />
+          accessibilityRole="button"
+          accessibilityLabel="Next"
+          style={({ pressed }) => [
+            sharedStyles.primaryBtn,
+            {
+              backgroundColor: colors.inkIsland,
+              borderColor: colors.inkIslandBorder,
+              borderWidth: isDark ? 1 : 0,
+              borderRadius: radii.pill,
+              opacity: pressed ? 0.82 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              sharedStyles.primaryBtnText,
+              { color: colors.inkIslandText },
+            ]}
+          >
+            Next
+          </Text>
+        </Pressable>
       </View>
     </View>
   );
 });
 
 const styles = StyleSheet.create({
+  root: {
+    paddingHorizontal: 18,
+    paddingBottom: 18,
+  },
   partySearchBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
     borderWidth: 1,
     height: 44,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     marginBottom: 14,
   },
   partySearchInput: {
     flex: 1,
     height: 42,
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 14,
+    fontSize: 14.5,
     paddingVertical: 0,
     textAlignVertical: "center",
   },
@@ -519,11 +627,8 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   partyResultsWrap: {
-    gap: 14,
+    gap: 12,
     paddingBottom: 14,
-  },
-  partySection: {
-    gap: 8,
   },
   frequentBottomSection: {
     marginTop: "auto",
@@ -532,24 +637,101 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 10,
+    borderRadius: 18,
+    borderCurve: "continuous",
     borderWidth: 1,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
+    paddingVertical: 13,
+    paddingHorizontal: 16,
   },
   createPartyText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 14,
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 14.5,
     flex: 1,
+  },
+  newBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    flexShrink: 0,
   },
   createPartyBadge: {
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 11,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
   },
   emptyPartyHint: {
     fontFamily: FONT_FAMILY.regular,
     fontSize: 13.5,
     paddingVertical: 12,
+  },
+  partyListCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    overflow: "hidden",
+    paddingBottom: 6,
+  },
+  partyListCardHead: {
+    paddingTop: 18,
+    paddingHorizontal: 18,
+    paddingBottom: 6,
+  },
+  partyListRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    paddingVertical: 11,
+    paddingHorizontal: 18,
+  },
+  partyListRowLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    flex: 1,
+    minWidth: 0,
+  },
+  partyListAvatar: {
+    width: 30,
+    height: 30,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  partyListAvatarText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 11.5,
+  },
+  partyListRowText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  partyListRowName: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  partyListRowMeta: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    marginTop: 1,
+  },
+  partyListRowMetaText: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    lineHeight: 16,
+    flexShrink: 1,
+  },
+  partyListRowRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    flexShrink: 0,
+  },
+  partyListRowCount: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    fontVariant: ["tabular-nums"],
   },
 });

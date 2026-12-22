@@ -2,7 +2,6 @@ import { Platform } from "react-native";
 import * as Notifications from "expo-notifications";
 
 import {
-  buildUncategorizedNotificationBody,
   createNotificationController,
   SHARE_RESULT_CHANNEL_ID,
 } from "./notificationController";
@@ -63,8 +62,6 @@ const controller = createNotificationController({
     });
   },
 });
-
-export { buildUncategorizedNotificationBody };
 
 export function configureLocalNotifications(): Promise<void> {
   return controller.configureLocalNotifications();

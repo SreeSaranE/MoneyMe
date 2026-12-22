@@ -1,15 +1,8 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ComponentRef,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Alert,
   Keyboard,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -20,21 +13,15 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { getFloatingNavBottomPadding } from "@/components/BottomNav";
-import { useTabsHeaderHeight } from "@/components/TabsTopBar";
 import {
-  AccountsIcon,
+  ArrowLeftIcon,
   BottomSheetModal,
-  CategoryIcon,
   ChevronIcon,
   CloseIcon,
   DownloadIcon,
   EyeOffIcon,
-  PillButton,
-  SectionLabel,
-  SurfaceCard,
   UploadIcon,
   UserIcon,
 } from "@/components/ui";
@@ -43,10 +30,21 @@ import {
   type PickedBackupFile,
 } from "@/features/backup/backupFiles";
 import { MAX_USER_NAME_LENGTH } from "@/features/onboarding/userName";
-import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
-import { useTransactionStore } from "@/store/useTransactionStore";
+import {
+  useTransactionStore,
+  type ThemePreference,
+} from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { formatTransactionDate } from "@/utils/formatters";
+import {
+  formatBackupRecency,
+  formatTransactionDate,
+} from "@/utils/formatters";
+
+const THEME_OPTIONS: readonly { value: ThemePreference; label: string }[] = [
+  { value: "system", label: "System" },
+  { value: "light", label: "Light" },
+  { value: "dark", label: "Dark" },
+];
 
 interface SettingsRowProps {
   icon: ReactNode;
@@ -71,7 +69,7 @@ function SettingsRow({
   isFirst = false,
   isLast = false,
 }: SettingsRowProps) {
-  const { colors, radii, typography } = useTheme();
+  const { colors, radii } = useTheme();
 
   const content = (
     <View
@@ -88,8 +86,8 @@ function SettingsRow({
     >
       <View
         style={[
-          styles.iconTile,
-          { backgroundColor: colors.surface, borderRadius: 10 },
+          styles.iconCircle,
+          { backgroundColor: colors.surface, borderRadius: radii.pill },
         ]}
       >
         {icon}
@@ -97,7 +95,7 @@ function SettingsRow({
 
       <View style={styles.rowText}>
         <Text
-          style={[typography.rowTitle, styles.rowTitle, { color: colors.text }]}
+          style={[styles.rowTitle, { color: colors.text }]}
           numberOfLines={1}
         >
           {title}
@@ -135,8 +133,7 @@ function SettingsRow({
         accessibilityState={{ disabled }}
         style={({ pressed }) => [
           {
-            borderRadius: radii.sm,
-            opacity: pressed && !disabled ? 0.65 : 1,
+            opacity: pressed && !disabled ? 0.72 : 1,
           },
         ]}
       >
@@ -161,15 +158,7 @@ function EditNameSheet({
   onClose,
   onSave,
 }: EditNameSheetProps) {
-  const { colors, radii, typography } = useTheme();
-  const insets = useSafeAreaInsets();
-  const backdropRef = useRef<ComponentRef<typeof View> | null>(null);
-  const {
-    overlap,
-    keyboardVisible,
-    onLayout: handleBackdropLayout,
-  } = useAndroidKeyboardOverlap(backdropRef, visible);
-
+  const { colors, isDark, radii } = useTheme();
   const [draft, setDraft] = useState(initialName);
 
   useEffect(() => {
@@ -190,19 +179,12 @@ function EditNameSheet({
     }
   };
 
-  const sheetBottomPadding =
-    Platform.OS !== "ios" && keyboardVisible
-      ? overlap + 16
-      : Math.max(insets.bottom, 22);
-
   return (
     <BottomSheetModal
       visible={visible}
       onClose={handleClose}
       backdropAccessibilityLabel="Close display name editor"
-      backdropRef={backdropRef}
-      onBackdropLayout={handleBackdropLayout}
-      avoidKeyboardOnIos
+      avoidKeyboard
       sheetStyle={[
         styles.sheet,
         {
@@ -211,12 +193,11 @@ function EditNameSheet({
           borderTopRightRadius: radii.sheet,
           borderTopWidth: StyleSheet.hairlineWidth,
           borderColor: colors.separator,
-          paddingBottom: sheetBottomPadding,
         },
       ]}
     >
       <View style={styles.sheetHeader}>
-        <Text style={[typography.headline, { color: colors.text }]}>
+        <Text style={[styles.sheetTitle, { color: colors.text }]}>
           Display Name
         </Text>
         <Pressable
@@ -228,6 +209,7 @@ function EditNameSheet({
             styles.closeBtn,
             {
               backgroundColor: colors.surface,
+              borderRadius: radii.pill,
               opacity: pressed ? 0.65 : 1,
             },
           ]}
@@ -262,20 +244,42 @@ function EditNameSheet({
       />
 
       <View style={styles.sheetActions}>
-        <PillButton
-          label="Save"
-          variant="primary"
-          size="md"
-          fullWidth
+        <Pressable
           onPress={handleSave}
-        />
-        <PillButton
-          label="Cancel"
-          variant="ghost"
-          size="sm"
-          fullWidth
+          accessibilityRole="button"
+          accessibilityLabel="Save"
+          style={({ pressed }) => [
+            styles.sheetPrimaryBtn,
+            {
+              backgroundColor: colors.inkIsland,
+              borderColor: colors.inkIslandBorder,
+              borderWidth: isDark ? 1 : 0,
+              borderRadius: radii.pill,
+              opacity: pressed ? 0.82 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.sheetPrimaryText, { color: colors.inkIslandText }]}
+          >
+            Save
+          </Text>
+        </Pressable>
+        <Pressable
           onPress={handleClose}
-        />
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+          style={({ pressed }) => [
+            styles.sheetGhostBtn,
+            { opacity: pressed ? 0.65 : 1 },
+          ]}
+        >
+          <Text
+            style={[styles.sheetGhostText, { color: colors.textSecondary }]}
+          >
+            Cancel
+          </Text>
+        </Pressable>
       </View>
     </BottomSheetModal>
   );
@@ -304,7 +308,7 @@ function RestoreBackupSheet({
   onMerge,
   onReplace,
 }: RestoreBackupSheetProps) {
-  const { colors, radii, typography } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const insets = useSafeAreaInsets();
   const lastRestoreRef = useRef<PickedBackupFile | null>(pendingRestore);
   if (pendingRestore) {
@@ -338,7 +342,7 @@ function RestoreBackupSheet({
       ]}
     >
       <View style={styles.sheetHeader}>
-        <Text style={[typography.headline, { color: colors.text }]}>
+        <Text style={[styles.sheetTitle, { color: colors.text }]}>
           Restore Backup
         </Text>
         <Pressable
@@ -351,6 +355,7 @@ function RestoreBackupSheet({
             styles.closeBtn,
             {
               backgroundColor: colors.surface,
+              borderRadius: radii.pill,
               opacity: isBusy ? 0.45 : pressed ? 0.65 : 1,
             },
           ]}
@@ -360,7 +365,12 @@ function RestoreBackupSheet({
       </View>
 
       {active ? (
-        <SurfaceCard soft style={styles.restoreSummaryCard}>
+        <View
+          style={[
+            styles.restoreSummaryCard,
+            { backgroundColor: colors.surface },
+          ]}
+        >
           <Text
             style={[styles.restoreFileName, { color: colors.text }]}
             numberOfLines={1}
@@ -368,55 +378,93 @@ function RestoreBackupSheet({
           >
             {active.fileName}
           </Text>
-          <Text
-            style={[styles.restoreMeta, { color: colors.textSecondary }]}
-          >
+          <Text style={[styles.restoreMeta, { color: colors.textSecondary }]}>
             {formatBackupTimestamp(active.backup.exportedAt)}
           </Text>
-          <Text
-            style={[styles.restoreMeta, { color: colors.textSecondary }]}
-          >
+          <Text style={[styles.restoreMeta, { color: colors.textSecondary }]}>
             {txCount} {txCount === 1 ? "transaction" : "transactions"} ·{" "}
             {catCount} {catCount === 1 ? "category" : "categories"}
           </Text>
-        </SurfaceCard>
+        </View>
       ) : null}
 
       <View style={styles.sheetActions}>
-        <PillButton
-          label="Merge with Existing Data"
-          variant="primary"
-          size="md"
-          fullWidth
-          disabled={isBusy}
+        <Pressable
           onPress={onMerge}
-        />
-        <PillButton
-          label="Replace All Data"
-          variant="danger"
-          size="md"
-          fullWidth
           disabled={isBusy}
+          accessibilityRole="button"
+          accessibilityLabel="Merge with Existing Data"
+          accessibilityState={{ disabled: isBusy }}
+          style={({ pressed }) => [
+            styles.sheetPrimaryBtn,
+            {
+              backgroundColor: colors.inkIsland,
+              borderColor: colors.inkIslandBorder,
+              borderWidth: isDark ? 1 : 0,
+              borderRadius: radii.pill,
+              opacity: isBusy ? 0.45 : pressed ? 0.82 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[styles.sheetPrimaryText, { color: colors.inkIslandText }]}
+          >
+            Merge with Existing Data
+          </Text>
+        </Pressable>
+        <Pressable
           onPress={onReplace}
-        />
-        <PillButton
-          label="Cancel"
-          variant="ghost"
-          size="sm"
-          fullWidth
           disabled={isBusy}
+          accessibilityRole="button"
+          accessibilityLabel="Replace All Data"
+          accessibilityState={{ disabled: isBusy }}
+          style={({ pressed }) => [
+            styles.sheetDangerBtn,
+            {
+              backgroundColor: colors.dangerSoft,
+              borderRadius: radii.pill,
+              opacity: isBusy ? 0.45 : pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <Text style={[styles.sheetDangerText, { color: colors.danger }]}>
+            Replace All Data
+          </Text>
+        </Pressable>
+        <Pressable
           onPress={onClose}
-        />
+          disabled={isBusy}
+          accessibilityRole="button"
+          accessibilityLabel="Cancel"
+          accessibilityState={{ disabled: isBusy }}
+          style={({ pressed }) => [
+            styles.sheetGhostBtn,
+            { opacity: isBusy ? 0.45 : pressed ? 0.65 : 1 },
+          ]}
+        >
+          <Text
+            style={[styles.sheetGhostText, { color: colors.textSecondary }]}
+          >
+            Cancel
+          </Text>
+        </Pressable>
       </View>
     </BottomSheetModal>
   );
 }
 
 export default function SettingsScreen() {
-  const { colors, radii, spacing, typography } = useTheme();
-  const insets = useSafeAreaInsets();
-  const headerHeight = useTabsHeaderHeight();
+  const { colors, isDark, radii } = useTheme();
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
+
+  const handleBack = useCallback(() => {
+    Keyboard.dismiss();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  }, []);
 
   const userName = useTransactionStore((s) => s.userName);
   const updateUserName = useTransactionStore((s) => s.updateUserName);
@@ -426,6 +474,9 @@ export default function SettingsScreen() {
   const setHideBalanceOnStartup = useTransactionStore(
     (s) => s.setHideBalanceOnStartup
   );
+  const themePreference = useTransactionStore((s) => s.themePreference);
+  const setThemePreference = useTransactionStore((s) => s.setThemePreference);
+  const lastBackupAt = useTransactionStore((s) => s.lastBackupAt);
   const exportBackup = useTransactionStore((s) => s.exportBackup);
   const restoreBackup = useTransactionStore((s) => s.restoreBackup);
   const showToast = useTransactionStore((s) => s.showToast);
@@ -441,7 +492,9 @@ export default function SettingsScreen() {
   const isBusy = busyOp !== null;
 
   const trimmedName = userName.trim();
-  const avatarInitial = trimmedName.length > 0 ? trimmedName[0].toUpperCase() : "";
+  const avatarInitial =
+    trimmedName.length > 0 ? trimmedName[0].toUpperCase() : "";
+  const cardShadow = isDark ? undefined : styles.lightCardShadow;
 
   const handleExport = async () => {
     if (isBusyRef.current) {
@@ -542,111 +595,189 @@ export default function SettingsScreen() {
   };
 
   return (
-    <View
-      style={[
-        styles.safeArea,
-        { backgroundColor: colors.bg, paddingTop: headerHeight },
-      ]}
+    <SafeAreaView
+      edges={["top", "bottom"]}
+      style={[styles.root, { backgroundColor: colors.canvas }]}
     >
+      {/* Centered Header Bar */}
+      <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+        <Pressable
+          onPress={handleBack}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={({ pressed }) => [
+            styles.topBarBtn,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: pressed ? colors.surface : "transparent",
+            },
+          ]}
+        >
+          <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+        </Pressable>
+
+        <View style={styles.topBarCenter}>
+          <Text
+            style={[styles.topBarTitle, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            Settings
+          </Text>
+        </View>
+
+        <View style={styles.topBarSpacer} />
+      </View>
+
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={[
-          styles.content,
-          {
-            paddingHorizontal: spacing.screenX,
-            paddingBottom: Math.max(
-              spacing.screenBottom,
-              getFloatingNavBottomPadding(insets.bottom)
-            ),
-          },
-        ]}
+        contentContainerStyle={styles.content}
       >
-        <SurfaceCard style={styles.profileCard}>
-          <Pressable
-            onPress={() => setNameSheetVisible(true)}
-            accessibilityRole="button"
-            accessibilityLabel={
-              trimmedName ? `${trimmedName}, edit display name` : "Add your name"
-            }
-            style={({ pressed }) => [
-              styles.profileRow,
+        {/* Profile Card */}
+        <Pressable
+          onPress={() => setNameSheetVisible(true)}
+          accessibilityRole="button"
+          accessibilityLabel={
+            trimmedName ? `${trimmedName}, edit display name` : "Add your name"
+          }
+          style={({ pressed }) => [
+            styles.profileCard,
+            cardShadow,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.cardBorderSoft,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.avatar,
+              { backgroundColor: colors.avatarBg, borderRadius: radii.pill },
+            ]}
+          >
+            {avatarInitial ? (
+              <Text style={[styles.avatarInitial, { color: colors.avatarFg }]}>
+                {avatarInitial}
+              </Text>
+            ) : (
+              <UserIcon size={20} color={colors.avatarFg} />
+            )}
+          </View>
+
+          <View style={styles.rowText}>
+            <Text
+              style={[styles.profileName, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {trimmedName || "Add your name"}
+            </Text>
+            <Text
+              style={[styles.rowSub, { color: colors.textSecondary }]}
+              numberOfLines={1}
+            >
+              {trimmedName
+                ? "Edit display name"
+                : "Shown in your home greeting"}
+            </Text>
+          </View>
+
+          <ChevronIcon
+            size={13}
+            color={colors.textTertiary}
+            direction="right"
+          />
+        </Pressable>
+
+        {/* Appearance Card */}
+        <View
+          style={[
+            styles.card,
+            cardShadow,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.cardBorderSoft,
+            },
+          ]}
+        >
+          <Text style={[styles.cardTitle, { color: colors.text }]}>
+            Appearance
+          </Text>
+          <View
+            style={[
+              styles.themeTrack,
               {
-                borderRadius: radii.sm,
-                opacity: pressed ? 0.65 : 1,
+                backgroundColor: colors.surface,
+                borderRadius: radii.pill,
               },
             ]}
           >
-            <View
-              style={[
-                styles.avatar,
-                { backgroundColor: colors.accentSoft },
-              ]}
-            >
-              {avatarInitial ? (
-                <Text
-                  style={[styles.avatarInitial, { color: colors.accent }]}
+            {THEME_OPTIONS.map((opt) => {
+              const active = themePreference === opt.value;
+              return (
+                <Pressable
+                  key={opt.value}
+                  onPress={() => setThemePreference(opt.value)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  accessibilityLabel={opt.label}
+                  style={({ pressed }) => [
+                    styles.themePill,
+                    {
+                      borderRadius: radii.pill,
+                      backgroundColor: active
+                        ? colors.inkIsland
+                        : "transparent",
+                      borderWidth: active && isDark ? 1 : 0,
+                      borderColor: colors.inkIslandBorder,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
                 >
-                  {avatarInitial}
-                </Text>
-              ) : (
-                <UserIcon size={20} color={colors.accent} />
-              )}
-            </View>
+                  <Text
+                    style={[
+                      styles.themePillText,
+                      {
+                        color: active
+                          ? colors.inkIslandText
+                          : colors.textSecondary,
+                        fontFamily: active
+                          ? FONT_FAMILY.semiBold
+                          : FONT_FAMILY.medium,
+                      },
+                    ]}
+                  >
+                    {opt.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
 
-            <View style={styles.rowText}>
-              <Text
-                style={[typography.rowTitle, { color: colors.text }]}
-                numberOfLines={1}
-              >
-                {trimmedName || "Add your name"}
-              </Text>
-              <Text
-                style={[styles.rowSub, { color: colors.textSecondary }]}
-                numberOfLines={1}
-              >
-                {trimmedName
-                  ? "Edit display name"
-                  : "Shown in your home greeting"}
-              </Text>
-            </View>
+        {/* Privacy & Data Card */}
+        <View
+          style={[
+            styles.sectionCard,
+            cardShadow,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.cardBorderSoft,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              styles.cardTitle,
+              styles.sectionCardTitle,
+              { color: colors.text },
+            ]}
+          >
+            Privacy &amp; data
+          </Text>
 
-            <ChevronIcon
-              size={13}
-              color={colors.textTertiary}
-              direction="right"
-            />
-          </Pressable>
-        </SurfaceCard>
-
-        <SectionLabel>Manage</SectionLabel>
-        <SurfaceCard>
           <SettingsRow
-            icon={<AccountsIcon size={18} color={colors.text} />}
-            title="Accounts"
-            onPress={() => router.push("/manage-accounts")}
-            isFirst
-          />
-          <SettingsRow
-            icon={
-              <CategoryIcon
-                name="tag"
-                size={17}
-                color={colors.text}
-                strokeWidth={1.9}
-              />
-            }
-            title="Categories & Rules"
-            onPress={() => router.push("/categories")}
-            showTopDivider
-            isLast
-          />
-        </SurfaceCard>
-
-        <SectionLabel>Privacy &amp; Data</SectionLabel>
-        <SurfaceCard>
-          <SettingsRow
-            icon={<EyeOffIcon size={18} color={colors.text} />}
-            title="Hide Balance on Startup"
+            icon={<EyeOffIcon size={17} color={colors.text} />}
+            title="Hide balance on startup"
             subtitle="Mask amounts when opening"
             isFirst
             right={
@@ -655,41 +786,41 @@ export default function SettingsScreen() {
                 onValueChange={setHideBalanceOnStartup}
                 accessibilityLabel="Hide balance on startup"
                 trackColor={{
-                  false: colors.separator,
-                  true: colors.accent,
+                  false: colors.borderStrong,
+                  true: colors.accentGreen,
                 }}
                 thumbColor="#FFFFFF"
               />
             }
           />
           <SettingsRow
-            icon={<UploadIcon size={18} color={colors.text} />}
-            title={busyOp === "export" ? "Exporting Backup..." : "Export Backup"}
-            subtitle="Save a copy of your data"
+            icon={<UploadIcon size={17} color={colors.text} />}
+            title={busyOp === "export" ? "Exporting backup..." : "Export backup"}
+            subtitle={formatBackupRecency(lastBackupAt)}
             disabled={isBusy}
             onPress={handleExport}
             right={
               busyOp === "export" ? (
-                <ActivityIndicator size="small" color={colors.accent} />
+                <ActivityIndicator size="small" color={colors.textSecondary} />
               ) : undefined
             }
             showTopDivider
           />
           <SettingsRow
-            icon={<DownloadIcon size={18} color={colors.text} />}
-            title={busyOp === "pick" ? "Opening File..." : "Restore Backup"}
+            icon={<DownloadIcon size={17} color={colors.text} />}
+            title={busyOp === "pick" ? "Opening file..." : "Restore backup"}
             subtitle="Import from a saved backup file"
             disabled={isBusy}
             onPress={handlePickRestoreFile}
             right={
               busyOp === "pick" ? (
-                <ActivityIndicator size="small" color={colors.accent} />
+                <ActivityIndicator size="small" color={colors.textSecondary} />
               ) : undefined
             }
             showTopDivider
             isLast
           />
-        </SurfaceCard>
+        </View>
 
         <Text style={[styles.footerText, { color: colors.textTertiary }]}>
           MoneyMe v{appVersion} · Offline
@@ -710,21 +841,59 @@ export default function SettingsScreen() {
         onMerge={handleRestoreMerge}
         onReplace={handleRestoreReplace}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  root: {
     flex: 1,
   },
+  topBar: {
+    minHeight: 54,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  topBarBtn: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  topBarSpacer: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
+  },
+  topBarCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  topBarTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
   content: {
-    paddingTop: 8,
+    paddingHorizontal: 18,
+    paddingTop: 6,
+    paddingBottom: 28,
+  },
+  lightCardShadow: {
+    boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
   },
   profileCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
     paddingVertical: 14,
-  },
-  profileRow: {
+    paddingHorizontal: 18,
+    marginBottom: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
@@ -732,15 +901,62 @@ const styles = StyleSheet.create({
   avatar: {
     width: 44,
     height: 44,
-    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
   },
   avatarInitial: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 17,
+    lineHeight: 21,
+  },
+  profileName: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 18,
-    lineHeight: 22,
+    fontSize: 15.5,
+    lineHeight: 20,
+    letterSpacing: -0.2,
+  },
+  card: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    padding: 18,
+    marginBottom: 12,
+    gap: 12,
+  },
+  sectionCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    paddingTop: 18,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
+    marginBottom: 12,
+  },
+  cardTitle: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 15.5,
+    lineHeight: 21,
+    letterSpacing: -0.2,
+  },
+  sectionCardTitle: {
+    marginBottom: 8,
+  },
+  themeTrack: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 4,
+    gap: 4,
+  },
+  themePill: {
+    flex: 1,
+    height: 36,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  themePillText: {
+    fontSize: 13.5,
+    lineHeight: 18,
   },
   rowInner: {
     flexDirection: "row",
@@ -750,17 +966,17 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   firstRow: {
-    paddingTop: 2,
+    paddingTop: 4,
   },
   lastRow: {
-    paddingBottom: 2,
+    paddingBottom: 6,
   },
   rowDisabled: {
     opacity: 0.6,
   },
-  iconTile: {
-    width: 34,
-    height: 34,
+  iconCircle: {
+    width: 36,
+    height: 36,
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -771,12 +987,15 @@ const styles = StyleSheet.create({
   },
   rowTitle: {
     fontFamily: FONT_FAMILY.medium,
+    fontSize: 14.5,
+    lineHeight: 20,
+    letterSpacing: -0.15,
   },
   rowSub: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 12.5,
-    lineHeight: 17,
-    marginTop: 1,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
   },
   rowRight: {
     flexDirection: "row",
@@ -788,7 +1007,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     textAlign: "center",
-    marginTop: 16,
+    marginTop: 8,
   },
   sheet: {
     paddingHorizontal: 20,
@@ -801,10 +1020,15 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
+  sheetTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 18,
+    lineHeight: 24,
+    letterSpacing: -0.3,
+  },
   closeBtn: {
     width: 32,
     height: 32,
-    borderRadius: 16,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -822,7 +1046,9 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   restoreSummaryCard: {
-    marginBottom: 0,
+    borderRadius: 16,
+    borderCurve: "continuous",
+    padding: 14,
     gap: 3,
   },
   restoreFileName: {
@@ -838,5 +1064,35 @@ const styles = StyleSheet.create({
   sheetActions: {
     gap: 8,
     marginTop: 2,
+  },
+  sheetPrimaryBtn: {
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheetPrimaryText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  sheetDangerBtn: {
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheetDangerText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  sheetGhostBtn: {
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheetGhostText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 14,
+    lineHeight: 18,
   },
 });

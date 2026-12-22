@@ -10,6 +10,10 @@ const ONBOARDING_COMPLETED_KEY = "onboarding_completed";
 const SELECTED_ACCOUNTS_KEY = "selected_accounts";
 const USER_NAME_KEY = "user_name";
 const HIDE_BALANCE_ON_STARTUP_KEY = "hide_amounts";
+const LAST_BACKUP_AT_KEY = "last_backup_at";
+const THEME_PREFERENCE_KEY = "theme_preference";
+
+export type ThemePreference = "system" | "light" | "dark";
 
 export interface OnboardingPersistenceState {
   onboardingCompleted: boolean;
@@ -105,4 +109,47 @@ export function saveHideBalanceOnStartup(
 ): boolean {
   setSetting(db, HIDE_BALANCE_ON_STARTUP_KEY, enabled ? "1" : "0");
   return enabled;
+}
+
+export function getLastBackupAt(db: SqliteExecutor): number | null {
+  const raw = getSetting(db, LAST_BACKUP_AT_KEY);
+  if (!raw) {
+    return null;
+  }
+  const parsed = Number(raw);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : null;
+}
+
+export function saveLastBackupAt(
+  db: SqliteExecutor,
+  epochMs: number = Date.now()
+): number {
+  const safeMs =
+    Number.isFinite(epochMs) && epochMs > 0
+      ? Math.trunc(epochMs)
+      : Math.trunc(Date.now());
+  setSetting(db, LAST_BACKUP_AT_KEY, String(safeMs));
+  return safeMs;
+}
+
+export function parseThemePreference(
+  raw: string | null | undefined
+): ThemePreference {
+  if (raw === "light" || raw === "dark") {
+    return raw;
+  }
+  return "system";
+}
+
+export function getThemePreference(db: SqliteExecutor): ThemePreference {
+  return parseThemePreference(getSetting(db, THEME_PREFERENCE_KEY));
+}
+
+export function saveThemePreference(
+  db: SqliteExecutor,
+  preference: ThemePreference
+): ThemePreference {
+  const sanitized = parseThemePreference(preference);
+  setSetting(db, THEME_PREFERENCE_KEY, sanitized);
+  return sanitized;
 }

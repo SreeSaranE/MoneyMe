@@ -20,6 +20,9 @@ export const NUMPAD_KEYS = [
 ] as const;
 
 export const MAX_NUMPAD_INTEGER_DIGITS = 8;
+export const QUICK_AMOUNT_PRESETS = [50, 100, 200, 500] as const;
+
+const MAX_NUMPAD_MINOR = (10 ** MAX_NUMPAD_INTEGER_DIGITS - 1) * 100 + 99;
 
 export function minorToNumpadBuffer(amountMinor: number): string {
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) {
@@ -96,4 +99,19 @@ export function sanitizeProductAmountInput(raw: string): string {
     .replace(/\./g, "")
     .slice(0, 2);
   return `${whole}.${frac}`;
+}
+
+export function applyQuickAmountPreset(
+  prevBuf: string,
+  addRupees: number
+): string {
+  if (!Number.isSafeInteger(addRupees) || addRupees <= 0) {
+    return prevBuf;
+  }
+  const currentMinor = parseNumpadBufferToMinor(prevBuf) ?? 0;
+  const nextMinor = currentMinor + addRupees * 100;
+  if (!Number.isSafeInteger(nextMinor) || nextMinor > MAX_NUMPAD_MINOR) {
+    return prevBuf;
+  }
+  return minorToNumpadBuffer(nextMinor);
 }

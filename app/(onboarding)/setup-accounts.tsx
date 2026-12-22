@@ -53,6 +53,7 @@ export default function AccountsScreen() {
       }
     >
       <AccountSelectorGrid
+        variant="cards"
         selectedAccounts={selectedAccounts}
         onToggleAccount={toggleAccount}
         onAddCustom={addCustom}

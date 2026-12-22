@@ -5,7 +5,7 @@ import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTheme } from "@/theme";
 
 export function ProgressDots({ step, total }: { step: number; total: number }) {
-  const { colors, isDark, spacing } = useTheme();
+  const { colors, spacing } = useTheme();
   const reduceMotion = useReduceMotion();
 
   const [anims] = useState(() =>
@@ -53,11 +53,11 @@ export function ProgressDots({ step, total }: { step: number; total: number }) {
               { width },
               isActive && { backgroundColor: colors.text },
               isCompleted && {
-                backgroundColor: isDark ? "#71717A" : "#A1A1AA",
+                backgroundColor: colors.textTertiary,
               },
               !isActive &&
                 !isCompleted && {
-                  backgroundColor: isDark ? "#27272A" : "#E4E4E7",
+                  backgroundColor: colors.separator,
                 },
             ]}
           />

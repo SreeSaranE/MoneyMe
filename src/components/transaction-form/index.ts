@@ -5,6 +5,5 @@ export { PartyStep } from "./PartyStep";
 export {
   formatBigAmount,
   type FormStep,
-  type OpenDrawer,
   type ProductDraft,
 } from "./shared";

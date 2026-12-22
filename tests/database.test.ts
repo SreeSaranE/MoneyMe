@@ -18,8 +18,7 @@ import {
 import {
   assignRecipientCategory,
   getRecipientByNormalizedName,
-  listRecipientsWithStats,
-  listUncategorizedRecipients,
+  getRecipientStatsSnapshot,
   upsertRecipient,
 } from "@/data/repositories/recipientRepository";
 import {
@@ -27,7 +26,6 @@ import {
   setSetting,
 } from "@/data/repositories/settingsRepository";
 import {
-  countUncategorizedTransactions,
   deleteTransaction,
   findTransactionByFingerprint,
   listTransactions,
@@ -35,11 +33,9 @@ import {
   recordTransfer,
   updateTransaction,
 } from "@/data/repositories/transactionRepository";
-import {
-  learnRecipientCategory,
-  resolveLearnedCategoryId,
-} from "@/features/categorization/categorizationService";
+import { learnRecipientCategory } from "@/features/categorization/categorizationService";
 import { parseGPayTitle } from "@/features/parser/gpayParser";
+import { normalizeRecipientName } from "@/features/parser/normalizer";
 import { createTestDatabase } from "./sqliteTestHelper";
 
 describe("SQLite migrations and seeding", () => {
@@ -384,8 +380,9 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
       assert.equal(tx3.status, "created");
       if (tx1.status !== "created" || tx3.status !== "created") return;
 
-      assert.equal(countUncategorizedTransactions(db), 2);
-      const pendingRecipients = listUncategorizedRecipients(db);
+      const beforeStats = getRecipientStatsSnapshot(db);
+      assert.equal(beforeStats.pendingTransactionCount, 2);
+      const pendingRecipients = beforeStats.uncategorizedRecipients;
       assert.equal(pendingRecipients.length, 1);
       assert.equal(pendingRecipients[0].transactionCount, 2);
       assert.equal(pendingRecipients[0].totalAmountMinor, 5500);
@@ -398,8 +395,9 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
       );
       assert.equal(learned.recipient?.categoryId, groceries.id);
       assert.equal(learned.backfilledCount, 2);
-      assert.equal(countUncategorizedTransactions(db), 0);
-      assert.equal(listUncategorizedRecipients(db).length, 0);
+      const afterLearnStats = getRecipientStatsSnapshot(db);
+      assert.equal(afterLearnStats.pendingTransactionCount, 0);
+      assert.equal(afterLearnStats.uncategorizedRecipients.length, 0);
 
       // Verify manual override on tx3 stayed "Other".
       const allAfterLearn = listTransactions(db);
@@ -704,9 +702,10 @@ describe("transactions, deduplication, and recipient auto-categorization", () =>
       assert.equal(explicitUncat.status, "created");
       if (explicitUncat.status !== "created") return;
       assert.equal(explicitUncat.transaction.categoryId, null);
-      assert.equal(countUncategorizedTransactions(db), 1);
-      assert.equal(listUncategorizedRecipients(db).length, 1);
-      assert.equal(listUncategorizedRecipients(db)[0].id, newer.id);
+      const uncatSnap = getRecipientStatsSnapshot(db);
+      assert.equal(uncatSnap.pendingTransactionCount, 1);
+      assert.equal(uncatSnap.uncategorizedRecipients.length, 1);
+      assert.equal(uncatSnap.uncategorizedRecipients[0].id, newer.id);
     } finally {
       close();
     }
@@ -797,7 +796,7 @@ describe("settings repository", () => {
   });
 });
 
-describe("listRecipientsWithStats", () => {
+describe("getRecipientStatsSnapshot", () => {
   it("returns recipients with transaction counts, recency order, and learned category metadata", () => {
     const { db, close } = createTestDatabase();
     try {
@@ -823,7 +822,7 @@ describe("listRecipientsWithStats", () => {
 
       const food = getCategoryByName(db, "Food & Dining");
       assert.ok(food);
-      const before = listRecipientsWithStats(db);
+      const before = getRecipientStatsSnapshot(db).recipients;
       assert.equal(before.length, 2);
       assert.equal(before[0].displayName, "K M STORES");
       assert.equal(before[0].transactionCount, 1);
@@ -832,7 +831,7 @@ describe("listRecipientsWithStats", () => {
       assert.equal(before[1].transactionCount, 2);
 
       assignRecipientCategory(db, before[1].id, food.id);
-      const after = listRecipientsWithStats(db);
+      const after = getRecipientStatsSnapshot(db).recipients;
       const zomato = after.find((r) => r.displayName === "Zomato");
       assert.equal(zomato?.categoryId, food.id);
       assert.equal(zomato?.categoryName, "Food & Dining");
@@ -887,10 +886,11 @@ describe("self transfers repository", () => {
       );
 
       // Excluded from uncategorized counts & recipient queues.
-      assert.equal(countUncategorizedTransactions(db), 0);
+      const transferSnap = getRecipientStatsSnapshot(db);
+      assert.equal(transferSnap.pendingTransactionCount, 0);
       assert.equal(listTransactions(db, { uncategorizedOnly: true }).length, 0);
-      assert.equal(listUncategorizedRecipients(db).length, 0);
-      assert.equal(listRecipientsWithStats(db).length, 0);
+      assert.equal(transferSnap.uncategorizedRecipients.length, 0);
+      assert.equal(transferSnap.recipients.length, 0);
 
       // Second distinct transfer to test fingerprint collision on update.
       const second = recordTransfer(db, {
@@ -930,7 +930,7 @@ describe("self transfers repository", () => {
       // Delete transfer without touching recipients.
       assert.equal(deleteTransaction(db, first.transaction.id), true);
       assert.equal(listTransactions(db).length, 1);
-      assert.equal(listRecipientsWithStats(db).length, 0);
+      assert.equal(getRecipientStatsSnapshot(db).recipients.length, 0);
     } finally {
       close();
     }
@@ -988,15 +988,15 @@ describe("self transfers repository", () => {
         direction: "debit",
       });
       assert.equal(
-        resolveLearnedCategoryId(db, "  from   scratch bakery ", "debit"),
+        getRecipientByNormalizedName(db, normalizeRecipientName("  from   scratch bakery "))?.categoryId ?? null,
         food.id
       );
       assert.equal(
-        resolveLearnedCategoryId(db, "From Scratch Bakery", "debit"),
+        getRecipientByNormalizedName(db, normalizeRecipientName("From Scratch Bakery"))?.categoryId ?? null,
         food.id
       );
       assert.equal(
-        resolveLearnedCategoryId(db, "Scratch Bakery", "debit"),
+        getRecipientByNormalizedName(db, normalizeRecipientName("Scratch Bakery"))?.categoryId ?? null,
         null
       );
 

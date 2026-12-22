@@ -4,43 +4,61 @@ import { describe, it } from "node:test";
 import { ALL_DEFAULT_CATEGORIES } from "@/data/db/seed";
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
+  getRecipientByNormalizedName,
   getRecipientStatsSnapshot,
-  listLearnedRecipients,
-  listRecipientsWithStats,
-  listUncategorizedRecipients,
   upsertRecipient,
 } from "@/data/repositories/recipientRepository";
 import {
-  countUncategorizedTransactions,
   listTransactions,
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
 import {
   forgetRecipientCategory,
-  getCategorizationQueue,
   learnRecipientCategory,
-  resolveLearnedCategoryId,
 } from "@/features/categorization/categorizationService";
 import {
   CATEGORY_ICON_GROUPS,
   CATEGORY_ICON_OPTIONS,
+  DEFAULT_CATEGORY_COLOR,
   DEFAULT_CATEGORY_ICON,
   getCategoryBadgePalette,
+  getCategoryIconColor,
+  getCategoryIconOption,
   getContrastingIconColor,
   getGroupedCategoryIcons,
   getSuggestedCategoryIcons,
-  isValidCategoryIconKey,
   parseHexRgb,
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
+import {
+  buildCategoryUsageMap,
+  filterCategoriesByQuery,
+  formatCategoryDeleteMessage,
+  formatCategoryUsageSubtitle,
+  formatDirectionFlipWarning,
+  getSuggestedCategoriesForMerchant,
+  rankCategoriesForMerchant,
+} from "@/features/categorization/categorySuggestions";
 import {
   CHANNEL_ID,
   createNotificationController,
   SHARE_RESULT_CHANNEL_ID,
   type NotificationPlatformAdapter,
 } from "@/features/categorization/notificationController";
+import { normalizeRecipientName } from "@/features/parser/normalizer";
+import type { CashflowDirection } from "@/features/parser/types";
 import { processIncomingShareIntent } from "@/features/share-intake/processShareIntent";
 import { createTestDatabase } from "./sqliteTestHelper";
+
+function getLearnedCategoryId(
+  db: Parameters<typeof getRecipientByNormalizedName>[0],
+  name: string,
+  direction: CashflowDirection = "debit"
+): number | null {
+  const rec = getRecipientByNormalizedName(db, normalizeRecipientName(name));
+  if (!rec) return null;
+  return direction === "credit" ? rec.creditCategoryId : rec.categoryId;
+}
 
 describe("smart memory-based auto-categorization", () => {
   it("completes the full 5-step learn and auto-categorize loop across repeat GPay shares", () => {
@@ -71,11 +89,11 @@ describe("smart memory-based auto-categorization", () => {
       if (first.kind !== "created") return;
       assert.equal(first.needsCategorization, true);
 
-      const queueBefore = getCategorizationQueue(db);
+      const queueBefore = getRecipientStatsSnapshot(db);
       assert.equal(queueBefore.pendingRecipientCount, 1);
       assert.equal(queueBefore.pendingTransactionCount, 1);
       assert.equal(queueBefore.learnedRecipients.length, 0);
-      assert.equal(resolveLearnedCategoryId(db, "K M STORES"), null);
+      assert.equal(getLearnedCategoryId(db, "K M STORES"), null);
 
       // Step 3 & 4: User assigns category -> learn locally + backfill.
       const learned = learnRecipientCategory(db, {
@@ -84,9 +102,9 @@ describe("smart memory-based auto-categorization", () => {
       });
       assert.equal(learned.categoryName, "Groceries");
       assert.equal(learned.backfilledCount, 1);
-      assert.equal(resolveLearnedCategoryId(db, "  k m  stores "), groceries.id);
+      assert.equal(getLearnedCategoryId(db, "  k m  stores "), groceries.id);
 
-      const queueAfter = getCategorizationQueue(db);
+      const queueAfter = getRecipientStatsSnapshot(db);
       assert.equal(queueAfter.pendingRecipientCount, 0);
       assert.equal(queueAfter.pendingTransactionCount, 0);
       assert.equal(queueAfter.learnedRecipients.length, 1);
@@ -115,7 +133,7 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(repeat.needsCategorization, false);
       assert.equal(repeat.transaction.categoryId, groceries.id);
       assert.equal(repeat.transaction.categoryName, "Groceries");
-      assert.equal(getCategorizationQueue(db).pendingRecipientCount, 0);
+      assert.equal(getRecipientStatsSnapshot(db).pendingRecipientCount, 0);
     } finally {
       close();
     }
@@ -143,7 +161,7 @@ describe("smart memory-based auto-categorization", () => {
 
       const forgotten = forgetRecipientCategory(db, tx1.recipient.id);
       assert.equal(forgotten?.categoryId, null);
-      assert.equal(getCategorizationQueue(db).learnedRecipients.length, 0);
+      assert.equal(getRecipientStatsSnapshot(db).learnedRecipients.length, 0);
 
       // Historical transaction retains its assigned category.
       const history = listTransactions(db);
@@ -159,7 +177,7 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(tx2.status, "created");
       if (tx2.status !== "created") return;
       assert.equal(tx2.needsCategorization, true);
-      assert.equal(getCategorizationQueue(db).pendingRecipientCount, 1);
+      assert.equal(getRecipientStatsSnapshot(db).pendingRecipientCount, 1);
     } finally {
       close();
     }
@@ -220,7 +238,7 @@ describe("smart memory-based auto-categorization", () => {
     }
   });
 
-  it("matches single-query getRecipientStatsSnapshot against individual recipient queries", () => {
+  it("computes accurate recipient stats, uncategorized queues, and learned rules via getRecipientStatsSnapshot", () => {
     const { db, close } = createTestDatabase();
     try {
       const emptySnap = getRecipientStatsSnapshot(db);
@@ -335,17 +353,25 @@ describe("smart memory-based auto-categorization", () => {
       });
 
       const snap = getRecipientStatsSnapshot(db);
-      assert.deepEqual(snap.recipients, listRecipientsWithStats(db));
+      assert.equal(snap.recipients.length, 6);
       assert.deepEqual(
-        snap.uncategorizedRecipients,
-        listUncategorizedRecipients(db)
+        snap.uncategorizedRecipients.map((r) => [r.displayName, r.direction, r.transactionCount, r.totalAmountMinor]),
+        [
+          ["Friend Payback", "credit", 1, 8000],
+          ["Swiggy", "debit", 2, 7500],
+          ["K M STORES", "debit", 1, 2500],
+        ]
       );
-      assert.deepEqual(snap.learnedRecipients, listLearnedRecipients(db));
+      assert.deepEqual(
+        snap.learnedRecipients.map((r) => [r.displayName, r.direction, r.categoryName, r.transactionCount]),
+        [
+          ["Zerodha", "debit", "Other", 1],
+          ["Zerodha", "credit", "Dividend", 1],
+          ["Uber", "debit", "Transport", 1],
+          ["K M STORES", "debit", "Groceries", 2],
+        ]
+      );
       assert.equal(snap.pendingRecipientCount, snap.uncategorizedRecipients.length);
-      assert.equal(
-        snap.pendingTransactionCount,
-        countUncategorizedTransactions(db)
-      );
       assert.equal(snap.pendingTransactionCount, 4);
     } finally {
       close();
@@ -375,7 +401,7 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(credit1.status, "created");
       if (debit1.status !== "created" || credit1.status !== "created") return;
 
-      const queueBefore = getCategorizationQueue(db);
+      const queueBefore = getRecipientStatsSnapshot(db);
       assert.equal(queueBefore.pendingRecipientCount, 2);
       assert.equal(queueBefore.pendingTransactionCount, 2);
 
@@ -399,11 +425,11 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(learnedDebit.backfilledCount, 1);
       assert.equal(learnedDebit.direction, "debit");
       assert.equal(
-        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "debit"),
+        getLearnedCategoryId(db, "Zerodha Broking Ltd", "debit"),
         otherDebit.id
       );
       assert.equal(
-        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
+        getLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
         null
       );
 
@@ -416,7 +442,7 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(learnedCredit.backfilledCount, 1);
       assert.equal(learnedCredit.direction, "credit");
       assert.equal(
-        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
+        getLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
         dividend.id
       );
 
@@ -447,7 +473,7 @@ describe("smart memory-based auto-categorization", () => {
       );
       assert.equal(afterForgetCredit?.categoryId, otherDebit.id);
       assert.equal(afterForgetCredit?.creditCategoryId, null);
-      assert.equal(getCategorizationQueue(db).learnedRecipients.length, 1);
+      assert.equal(getRecipientStatsSnapshot(db).learnedRecipients.length, 1);
     } finally {
       close();
     }
@@ -860,7 +886,7 @@ describe("categoryIcons catalog", () => {
   it("covers all default seed icons and resolves fallbacks safely", () => {
     for (const seed of ALL_DEFAULT_CATEGORIES) {
       assert.equal(
-        isValidCategoryIconKey(seed.icon),
+        CATEGORY_ICON_OPTIONS.some((o) => o.key === seed.icon),
         true,
         `Missing catalog icon for ${seed.name}: ${seed.icon}`
       );
@@ -876,14 +902,23 @@ describe("categoryIcons catalog", () => {
       seenKeys.add(opt.key);
       assert.equal(groupKeys.has(opt.group), true);
       assert.ok(opt.keywords.length > 0);
+      assert.match(opt.color, /^#[0-9A-F]{6}$/i);
+      assert.notEqual(parseHexRgb(opt.color), null);
     }
+    assert.equal(getCategoryIconColor("utensils"), "#EA580C");
+    assert.equal(getCategoryIconColor("shopping-basket"), "#16A34A");
+    assert.equal(getCategoryIconColor("  CAR "), "#2563EB");
+    assert.equal(getCategoryIconColor("heart-pulse"), "#DC2626");
+    assert.equal(getCategoryIconColor("tag"), "#64748B");
+    assert.equal(getCategoryIconColor("unknown-icon"), DEFAULT_CATEGORY_COLOR);
+    assert.equal(getCategoryIconColor(""), DEFAULT_CATEGORY_COLOR);
+    assert.equal(getCategoryIconColor(null), DEFAULT_CATEGORY_COLOR);
+    assert.equal(getCategoryIconColor(undefined), DEFAULT_CATEGORY_COLOR);
     assert.equal(resolveCategoryIconKey("  WIFI "), "wifi");
     assert.equal(resolveCategoryIconKey("unknown-icon"), DEFAULT_CATEGORY_ICON);
     assert.equal(resolveCategoryIconKey(""), DEFAULT_CATEGORY_ICON);
     assert.equal(resolveCategoryIconKey(null), DEFAULT_CATEGORY_ICON);
     assert.equal(resolveCategoryIconKey(undefined), DEFAULT_CATEGORY_ICON);
-    assert.equal(isValidCategoryIconKey("not-a-key"), false);
-    assert.equal(isValidCategoryIconKey(null), false);
   });
 
   it("groups all icons and suggests relevant icons by category name", () => {
@@ -962,6 +997,206 @@ describe("categoryIcons catalog", () => {
         bg: "#F4F4F5",
         borderColor: "transparent",
       }
+    );
+
+    assert.equal(getCategoryIconOption("utensils")?.label, "Food & Dining");
+    assert.equal(getCategoryIconOption("tag")?.group, "shopping");
+  });
+});
+
+describe("categorySuggestions offline ranking", () => {
+  const sampleCategories = [
+    { id: 1, name: "Food & Dining", direction: "debit" as const, color: "#EA580C", icon: "utensils", isDefault: true, createdAt: 1 },
+    { id: 2, name: "Groceries", direction: "debit" as const, color: "#16A34A", icon: "shopping-basket", isDefault: true, createdAt: 1 },
+    { id: 3, name: "Transport", direction: "debit" as const, color: "#2563EB", icon: "car", isDefault: true, createdAt: 1 },
+    { id: 4, name: "Shopping", direction: "debit" as const, color: "#9333EA", icon: "shopping-bag", isDefault: true, createdAt: 1 },
+    { id: 5, name: "Bills & Utilities", direction: "debit" as const, color: "#CA8A04", icon: "zap", isDefault: true, createdAt: 1 },
+    { id: 6, name: "Health", direction: "debit" as const, color: "#DC2626", icon: "heart-pulse", isDefault: true, createdAt: 1 },
+    { id: 7, name: "Entertainment", direction: "debit" as const, color: "#DB2777", icon: "film", isDefault: true, createdAt: 1 },
+    { id: 8, name: "Other", direction: "debit" as const, color: "#64748B", icon: "tag", isDefault: true, createdAt: 1 },
+  ];
+
+  it("counts debit and credit usage separately while ignoring uncategorized and transfers", () => {
+    const txs = [
+      { categoryId: 1, direction: "debit" as const },
+      { categoryId: 1, direction: "debit" as const },
+      { categoryId: 2, direction: "debit" as const },
+      { categoryId: null, direction: "debit" as const },
+      { categoryId: null, direction: "transfer" as const },
+      { categoryId: 9, direction: "credit" as const },
+      { categoryId: 9, direction: "credit" as const },
+      { categoryId: 1, direction: "credit" as const },
+    ];
+
+    const debitUsage = buildCategoryUsageMap(txs, "debit");
+    assert.equal(debitUsage.get(1), 2);
+    assert.equal(debitUsage.get(2), 1);
+    assert.equal(debitUsage.get(9), undefined);
+
+    const creditUsage = buildCategoryUsageMap(txs, "credit");
+    assert.equal(creditUsage.get(9), 2);
+    assert.equal(creditUsage.get(1), 1);
+    assert.equal(creditUsage.get(2), undefined);
+
+    const allUsage = buildCategoryUsageMap(txs);
+    assert.equal(allUsage.get(1), 3);
+    assert.equal(allUsage.get(9), 2);
+  });
+
+  it("ranks keyword matches ahead of unrelated categories and skips generic tag icon keywords", () => {
+    const swiggy = getSuggestedCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "SWIGGY INSTAMART",
+    });
+    assert.ok(swiggy.some((c) => c.name === "Food & Dining"));
+    assert.ok(swiggy.some((c) => c.name === "Groceries"));
+
+    const uber = getSuggestedCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "UBER INDIA",
+    });
+    assert.equal(uber[0]?.name, "Transport");
+
+    const bms = getSuggestedCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "BOOKMYSHOW",
+    });
+    assert.equal(bms[0]?.name, "Entertainment");
+
+    const apollo = getSuggestedCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "APOLLO HOSPITAL",
+    });
+    assert.equal(apollo[0]?.name, "Health");
+
+    // "misc" / "general" are keywords on the "tag" icon; "Other" must not falsely match them.
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "GENERAL TRADERS",
+      }),
+      []
+    );
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "MISC TRADERS",
+      }),
+      []
+    );
+    // Explicit "other" still matches the category name itself.
+    assert.equal(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "OTHER PAYMENT",
+      })[0]?.name,
+      "Other"
+    );
+  });
+
+  it("falls back deterministically to usage count then name for unmatched merchants", () => {
+    const usage = new Map<number, number>([
+      [2, 5], // Groceries
+      [3, 5], // Transport
+      [1, 9], // Food & Dining
+    ]);
+
+    const ranked = rankCategoriesForMerchant({
+      categories: sampleCategories,
+      merchantName: "K M STORES",
+      usageByCategoryId: usage,
+    });
+
+    assert.equal(ranked[0]?.category.name, "Food & Dining");
+    assert.equal(ranked[1]?.category.name, "Groceries");
+    assert.equal(ranked[2]?.category.name, "Transport");
+    assert.equal(ranked[3]?.category.name, "Bills & Utilities");
+    assert.equal(ranked[0]?.matchScore, 0);
+  });
+
+  it("respects limit, handles empty/short queries, and filters case-insensitively", () => {
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({ categories: sampleCategories, merchantName: "" }),
+      []
+    );
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({ categories: sampleCategories, merchantName: "a" }),
+      []
+    );
+    assert.deepEqual(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "SWIGGY INSTAMART",
+        limit: 0,
+      }),
+      []
+    );
+    assert.equal(
+      getSuggestedCategoriesForMerchant({
+        categories: sampleCategories,
+        merchantName: "SWIGGY INSTAMART",
+        limit: 1,
+      }).length,
+      1
+    );
+
+    const filtered = filterCategoriesByQuery(sampleCategories, "  in ");
+    assert.deepEqual(
+      filtered.map((c) => c.name),
+      ["Food & Dining", "Shopping", "Entertainment"]
+    );
+    assert.equal(filterCategoriesByQuery(sampleCategories, "").length, sampleCategories.length);
+  });
+
+  it("formats usage subtitles, delete messages, and direction-flip warnings accurately", () => {
+    assert.equal(formatCategoryUsageSubtitle(0, 0), "Unused");
+    assert.equal(formatCategoryUsageSubtitle(1, 0), "1 entry");
+    assert.equal(formatCategoryUsageSubtitle(4, 0), "4 entries");
+    assert.equal(formatCategoryUsageSubtitle(0, 1), "1 rule");
+    assert.equal(formatCategoryUsageSubtitle(0, 3), "3 rules");
+    assert.equal(formatCategoryUsageSubtitle(18, 3), "18 entries · 3 rules");
+
+    assert.equal(
+      formatCategoryDeleteMessage(0, 0),
+      "This category is not used by any transactions or learned rules."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(1, 0),
+      "1 transaction will become Uncategorized."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(5, 0),
+      "5 transactions will become Uncategorized."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(0, 1),
+      "1 learned rule will be cleared."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(0, 2),
+      "2 learned rules will be cleared."
+    );
+    assert.equal(
+      formatCategoryDeleteMessage(18, 3),
+      "18 transactions and 3 learned rules will become Uncategorized."
+    );
+
+    assert.equal(formatDirectionFlipWarning("credit", 0, 0), null);
+    assert.equal(
+      formatDirectionFlipWarning("credit", 18, 3),
+      "Switching to Income will unassign 3 learned rules and 18 expense entries."
+    );
+    assert.equal(
+      formatDirectionFlipWarning("debit", 1, 1),
+      "Switching to Expense will unassign 1 learned rule and 1 income entry."
+    );
+    assert.equal(
+      formatDirectionFlipWarning("credit", 2, 0),
+      "Switching to Income will unassign 2 expense entries."
+    );
+    assert.equal(
+      formatDirectionFlipWarning("debit", 0, 2),
+      "Switching to Expense will unassign 2 learned rules."
     );
   });
 });

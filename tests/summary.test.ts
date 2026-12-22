@@ -13,6 +13,7 @@ import {
   computeLast7DaysSpend,
   computeMonthlySummary,
   getAvailableMonths,
+  getMsUntilNextLocalMidnight,
   groupTransactionsByMonth,
   matchesAccountFilter,
 } from "@/features/analytics/summaryService";
@@ -427,6 +428,110 @@ describe("monthly and category spending summaries", () => {
         summary.incomeCategoryBreakdown.map((item) => item.percentage),
         [50, 20, 20, 10]
       );
+    } finally {
+      close();
+    }
+  });
+
+  it("supports sortedDesc early-exit and computes ms until next local midnight", () => {
+    const { db, close } = createTestDatabase();
+    try {
+      const dec15 = new Date(2026, 11, 15, 12, 0, 0).getTime(); // future relative to Dec 9
+      const dec9 = new Date(2026, 11, 9, 18, 0, 0).getTime();
+      const dec5 = new Date(2026, 11, 5, 10, 0, 0).getTime();
+      const nov30 = new Date(2026, 10, 30, 23, 0, 0).getTime();
+      const oct15 = new Date(2026, 9, 15, 9, 0, 0).getTime();
+
+      recordTransaction(db, {
+        amountMinor: 5000,
+        direction: "debit",
+        recipientDisplayName: "Future Entry",
+        occurredAt: dec15,
+      });
+      recordTransaction(db, {
+        amountMinor: 1200,
+        direction: "debit",
+        recipientDisplayName: "Today",
+        occurredAt: dec9,
+      });
+      recordTransaction(db, {
+        amountMinor: 3400,
+        direction: "debit",
+        recipientDisplayName: "Recent",
+        occurredAt: dec5,
+      });
+      recordTransaction(db, {
+        amountMinor: 9900,
+        direction: "credit",
+        recipientDisplayName: "Old Credit",
+        occurredAt: nov30,
+      });
+      recordTransaction(db, {
+        amountMinor: 8800,
+        direction: "debit",
+        recipientDisplayName: "Older Debit",
+        occurredAt: oct15,
+      });
+
+      const txs = listTransactions(db);
+      assert.deepEqual(
+        computeMonthlySummary(txs, { year: 2026, month: 11 }, { sortedDesc: true }),
+        computeMonthlySummary(txs, { year: 2026, month: 11 })
+      );
+      assert.deepEqual(
+        computeLast7DaysSpend(txs, dec9, { sortedDesc: true }),
+        computeLast7DaysSpend(txs, dec9)
+      );
+
+      // Verify early-exit stops reading once an entry falls below the lower bound.
+      let monthlyReads = 0;
+      const monthlyProxy = new Proxy(txs, {
+        get(target, prop, receiver) {
+          if (typeof prop === "string" && /^\d+$/.test(prop)) {
+            monthlyReads += 1;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+      computeMonthlySummary(
+        monthlyProxy,
+        { year: 2026, month: 11 },
+        { sortedDesc: true }
+      );
+      assert.equal(monthlyReads, 4);
+
+      let sevenDayReads = 0;
+      const sevenDayProxy = new Proxy(txs, {
+        get(target, prop, receiver) {
+          if (typeof prop === "string" && /^\d+$/.test(prop)) {
+            sevenDayReads += 1;
+          }
+          return Reflect.get(target, prop, receiver);
+        },
+      });
+      computeLast7DaysSpend(sevenDayProxy, dec9, { sortedDesc: true });
+      assert.equal(sevenDayReads, 4);
+
+      // Local midnight rollover delay includes a 1s buffer.
+      const midday = new Date(2026, 11, 9, 12, 0, 0, 0).getTime();
+      const dec10Midnight = new Date(2026, 11, 10, 0, 0, 0, 0).getTime();
+      assert.equal(
+        getMsUntilNextLocalMidnight(midday),
+        dec10Midnight - midday + 1000
+      );
+
+      const oneMsBefore = dec10Midnight - 1;
+      assert.equal(getMsUntilNextLocalMidnight(oneMsBefore), 1001);
+
+      const exactMidnight = dec10Midnight;
+      const dec11Midnight = new Date(2026, 11, 11, 0, 0, 0, 0).getTime();
+      assert.equal(
+        getMsUntilNextLocalMidnight(exactMidnight),
+        dec11Midnight - exactMidnight + 1000
+      );
+
+      const fallbackDelay = getMsUntilNextLocalMidnight(Number.NaN);
+      assert.ok(fallbackDelay >= 1000 && fallbackDelay <= 25 * 60 * 60 * 1000);
     } finally {
       close();
     }

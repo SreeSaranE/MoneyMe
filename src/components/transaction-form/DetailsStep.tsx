@@ -12,23 +12,19 @@ import {
 import {
   AccountLogo,
   CategoryBadge,
-  CategoryIcon,
   ChevronIcon,
   CloseIcon,
-  PillButton,
   PlusIcon,
 } from "@/components/ui";
-import type { CategoryRecord } from "@/data/db/types";
 import type { CashflowDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
-import { getContrastingIconColor } from "@/features/categorization/categoryIcons";
 import { FONT_FAMILY, useTheme } from "@/theme";
+import type { CategoryRecord } from "@/data/db/types";
 import { formatTransactionDate } from "@/utils/formatters";
 import {
   FallbackPreviewCard,
   formatBigAmount,
   sharedStyles,
-  type OpenDrawer,
   type ProductDraft,
 } from "./shared";
 
@@ -138,11 +134,8 @@ interface DetailsStepProps {
   amountMinor: number;
   currency: string;
   account: string;
-  availableAccounts: readonly string[];
   counterparty: string;
   monogram: string;
-  openDrawer: OpenDrawer;
-  categories: readonly CategoryRecord[];
   selectedCategory: CategoryRecord | null;
   validCategoryId: number | null;
   categoryAutoApplied: boolean;
@@ -152,10 +145,9 @@ interface DetailsStepProps {
   products: readonly ProductDraft[];
   validationError: string | null;
   onOpenNumpad: () => void;
-  onToggleDrawer: (drawer: "account" | "category") => void;
-  onSelectAccount: (account: string) => void;
+  onOpenAccountModal: () => void;
   onOpenRecipientModal: () => void;
-  onSelectCategory: (categoryId: number | null) => void;
+  onOpenCategoryModal: () => void;
   onChangeRememberForRecipient: (value: boolean) => void;
   onOpenDateTimeModal: () => void;
   onChangeDescription: (text: string) => void;
@@ -186,11 +178,8 @@ export const DetailsStep = memo(function DetailsStep({
   amountMinor,
   currency,
   account,
-  availableAccounts,
   counterparty,
   monogram,
-  openDrawer,
-  categories,
   selectedCategory,
   validCategoryId,
   categoryAutoApplied,
@@ -200,10 +189,9 @@ export const DetailsStep = memo(function DetailsStep({
   products,
   validationError,
   onOpenNumpad,
-  onToggleDrawer,
-  onSelectAccount,
+  onOpenAccountModal,
   onOpenRecipientModal,
-  onSelectCategory,
+  onOpenCategoryModal,
   onChangeRememberForRecipient,
   onOpenDateTimeModal,
   onChangeDescription,
@@ -217,80 +205,38 @@ export const DetailsStep = memo(function DetailsStep({
   onSave,
   onDelete,
 }: DetailsStepProps) {
-  const { colors, isDark, radii, spacing } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const isCredit = direction === "credit";
+  const cardShadow = isDark ? undefined : sharedStyles.lightCardShadow;
+  const autoBadgeBg = colors.accentGreenSoft;
 
   const renderAccountRow = (label: string) => (
-    <View>
-      <View style={styles.transferRow}>
-        <Text style={[styles.transferLabel, { color: colors.textSecondary }]}>
-          {label}
+    <View style={styles.transferRow}>
+      <Text style={[styles.transferLabel, { color: colors.textSecondary }]}>
+        {label}
+      </Text>
+      <Pressable
+        onPress={onOpenAccountModal}
+        accessibilityRole="button"
+        accessibilityLabel={`${label} account: ${account}. Choose account`}
+        style={({ pressed }) => [
+          styles.partyTrigger,
+          {
+            borderRadius: radii.sm,
+            backgroundColor: pressed ? colors.surface : "transparent",
+          },
+        ]}
+      >
+        <AccountLogo name={account} size={26} shape="circle" />
+        <Text style={[styles.partyName, { color: colors.text }]}>
+          {account}
         </Text>
-        <Pressable
-          onPress={() => onToggleDrawer("account")}
-          style={({ pressed }) => [
-            styles.partyTrigger,
-            {
-              borderRadius: radii.sm,
-              backgroundColor: pressed ? colors.surface : "transparent",
-            },
-          ]}
-        >
-          <AccountLogo name={account} size={26} shape="circle" />
-          <Text style={[styles.partyName, { color: colors.text }]}>
-            {account}
-          </Text>
-          <ChevronIcon
-            size={12}
-            color={colors.textTertiary}
-            direction="down"
-          />
-        </Pressable>
-      </View>
-
-      {openDrawer === "account" ? (
-        <View
-          style={[
-            styles.inlineDrawer,
-            {
-              backgroundColor: colors.surface,
-              borderRadius: radii.md,
-            },
-          ]}
-        >
-          <View style={styles.chipWrap}>
-            {availableAccounts.map((src) => {
-              const active = src === account;
-              return (
-                <PillButton
-                  key={src}
-                  label={src}
-                  variant={active ? "primary" : "card"}
-                  size="sm"
-                  leading={
-                    <AccountLogo
-                      name={src}
-                      size={18}
-                      shape="circle"
-                      selected={active}
-                    />
-                  }
-                  style={
-                    active
-                      ? undefined
-                      : {
-                          backgroundColor: colors.card,
-                          borderWidth: 1,
-                          borderColor: colors.separator,
-                        }
-                  }
-                  onPress={() => onSelectAccount(src)}
-                />
-              );
-            })}
-          </View>
-        </View>
-      ) : null}
+        <ChevronIcon
+          size={12}
+          color={colors.textTertiary}
+          direction="right"
+        />
+      </Pressable>
     </View>
   );
 
@@ -378,13 +324,7 @@ export const DetailsStep = memo(function DetailsStep({
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={[
-        styles.scrollContent,
-        {
-          paddingHorizontal: spacing.screenX,
-          paddingBottom: 24,
-        },
-      ]}
+      contentContainerStyle={styles.scrollContent}
     >
       <FallbackPreviewCard
         fallback={fallback}
@@ -411,7 +351,7 @@ export const DetailsStep = memo(function DetailsStep({
             minimumFontScale={0.55}
             style={[
               styles.amountText,
-              { color: isCredit ? colors.success : colors.text },
+              { color: isCredit ? colors.accentGreen : colors.text },
             ]}
           >
             {formatBigAmount(amountMinor, direction, currency)}
@@ -422,13 +362,13 @@ export const DetailsStep = memo(function DetailsStep({
         </Text>
       </View>
 
-      {/* Taller Dashed From / To Card */}
+      {/* From / To Card */}
       <View
         style={[
           styles.transferCard,
+          cardShadow,
           {
-            borderColor: colors.borderStrong,
-            borderRadius: radii.md,
+            borderColor: colors.cardBorderSoft,
             backgroundColor: colors.card,
           },
         ]}
@@ -462,10 +402,10 @@ export const DetailsStep = memo(function DetailsStep({
       <View
         style={[
           styles.detailList,
+          cardShadow,
           {
             backgroundColor: colors.card,
-            borderColor: colors.separator,
-            borderRadius: radii.md,
+            borderColor: colors.cardBorderSoft,
           },
         ]}
       >
@@ -474,7 +414,9 @@ export const DetailsStep = memo(function DetailsStep({
             Category
           </Text>
           <Pressable
-            onPress={() => onToggleDrawer("category")}
+            onPress={onOpenCategoryModal}
+            accessibilityRole="button"
+            accessibilityLabel={`Category: ${selectedCategory?.name ?? "Uncategorized"}. Choose category`}
             style={({ pressed }) => [
               styles.detailValBtn,
               {
@@ -500,12 +442,14 @@ export const DetailsStep = memo(function DetailsStep({
                 style={[
                   styles.autoBadge,
                   {
-                    backgroundColor: colors.successSoft,
+                    backgroundColor: autoBadgeBg,
                     borderRadius: radii.pill,
                   },
                 ]}
               >
-                <Text style={[styles.autoBadgeText, { color: colors.success }]}>
+                <Text
+                  style={[styles.autoBadgeText, { color: colors.accentGreen }]}
+                >
                   Auto
                 </Text>
               </View>
@@ -517,82 +461,6 @@ export const DetailsStep = memo(function DetailsStep({
             />
           </Pressable>
         </View>
-
-        {openDrawer === "category" ? (
-          <View
-            style={[
-              styles.inlineDrawer,
-              {
-                backgroundColor: colors.surface,
-                borderRadius: radii.md,
-              },
-            ]}
-          >
-            <View style={styles.chipWrap}>
-              <PillButton
-                label="Uncategorized"
-                variant={validCategoryId === null ? "primary" : "card"}
-                size="sm"
-                style={
-                  validCategoryId === null
-                    ? undefined
-                    : {
-                        backgroundColor: colors.card,
-                        borderWidth: 1,
-                        borderColor: colors.separator,
-                      }
-                }
-                leading={
-                  <CategoryIcon
-                    name={null}
-                    size={16}
-                    color={
-                      validCategoryId === null ? colors.bg : colors.warning
-                    }
-                    uncategorized
-                  />
-                }
-                onPress={() => onSelectCategory(null)}
-              />
-              {categories.map((cat) => {
-                const active = validCategoryId === cat.id;
-                return (
-                  <PillButton
-                    key={cat.id}
-                    label={cat.name}
-                    variant={active ? "primary" : "card"}
-                    size="sm"
-                    style={
-                      active
-                        ? undefined
-                        : {
-                            backgroundColor: colors.card,
-                            borderWidth: 1,
-                            borderColor: colors.separator,
-                          }
-                    }
-                    leading={
-                      <CategoryIcon
-                        name={cat.icon}
-                        size={16}
-                        color={
-                          active
-                            ? colors.bg
-                            : getContrastingIconColor(
-                                cat.color,
-                                isDark,
-                                colors.text
-                              )
-                        }
-                      />
-                    }
-                    onPress={() => onSelectCategory(cat.id)}
-                  />
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
 
         {selectedCategory !== null && counterparty.trim().length > 0 ? (
           <View
@@ -614,8 +482,8 @@ export const DetailsStep = memo(function DetailsStep({
               value={rememberForRecipient}
               onValueChange={onChangeRememberForRecipient}
               trackColor={{
-                false: colors.separator,
-                true: colors.accent,
+                false: colors.borderStrong,
+                true: colors.accentGreen,
               }}
               thumbColor="#FFFFFF"
             />
@@ -626,7 +494,7 @@ export const DetailsStep = memo(function DetailsStep({
           style={[
             styles.detailRow,
             {
-              borderTopWidth: 1,
+              borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: colors.separator,
             },
           ]}
@@ -666,7 +534,7 @@ export const DetailsStep = memo(function DetailsStep({
           style={[
             styles.detailRow,
             {
-              borderTopWidth: 1,
+              borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: colors.separator,
             },
           ]}
@@ -694,7 +562,7 @@ export const DetailsStep = memo(function DetailsStep({
           style={[
             styles.detailRow,
             {
-              borderTopWidth: 1,
+              borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: colors.separator,
             },
           ]}
@@ -747,23 +615,45 @@ export const DetailsStep = memo(function DetailsStep({
           </Text>
         ) : null}
 
-        <PillButton
-          label={isEditMode ? "Save Changes" : "Confirm"}
-          variant="primary"
-          size="lg"
-          fullWidth
+        <Pressable
           onPress={onSave}
-        />
+          accessibilityRole="button"
+          accessibilityLabel={isEditMode ? "Save Changes" : "Confirm"}
+          style={({ pressed }) => [
+            sharedStyles.primaryBtn,
+            {
+              backgroundColor: colors.inkIsland,
+              borderColor: colors.inkIslandBorder,
+              borderWidth: isDark ? 1 : 0,
+              borderRadius: radii.pill,
+              opacity: pressed ? 0.82 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              sharedStyles.primaryBtnText,
+              { color: colors.inkIslandText },
+            ]}
+          >
+            {isEditMode ? "Save Changes" : "Confirm"}
+          </Text>
+        </Pressable>
 
         {isEditMode ? (
-          <PillButton
-            label="Delete Transaction"
-            variant="dangerText"
-            size="md"
-            fullWidth
+          <Pressable
             onPress={onDelete}
-            style={styles.deleteBtn}
-          />
+            accessibilityRole="button"
+            accessibilityLabel="Delete Transaction"
+            style={({ pressed }) => [
+              styles.deleteBtn,
+              pressed && { opacity: 0.65 },
+            ]}
+          >
+            <Text style={[styles.deleteBtnText, { color: colors.danger }]}>
+              Delete Transaction
+            </Text>
+          </Pressable>
         ) : null}
       </View>
     </ScrollView>
@@ -773,7 +663,9 @@ export const DetailsStep = memo(function DetailsStep({
 const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
+    paddingHorizontal: 18,
     paddingTop: 6,
+    paddingBottom: 24,
   },
   amountSection: {
     alignItems: "center",
@@ -787,7 +679,7 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
   },
   amountText: {
-    fontFamily: FONT_FAMILY.semiBold,
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 42,
     letterSpacing: -1.4,
     lineHeight: 48,
@@ -795,15 +687,16 @@ const styles = StyleSheet.create({
   },
   amountHint: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
   transferCard: {
+    borderRadius: 24,
     borderWidth: 1,
-    borderStyle: "dashed",
+    borderCurve: "continuous",
     paddingVertical: 6,
-    paddingHorizontal: 14,
-    marginBottom: 14,
+    paddingHorizontal: 18,
+    marginBottom: 12,
   },
   transferRow: {
     flexDirection: "row",
@@ -813,7 +706,7 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   transferDivider: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
   },
   transferLabel: {
     fontFamily: FONT_FAMILY.regular,
@@ -862,8 +755,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   detailList: {
+    borderRadius: 24,
     borderWidth: 1,
-    paddingHorizontal: 14,
+    borderCurve: "continuous",
+    paddingHorizontal: 18,
     paddingVertical: 4,
     marginBottom: 14,
   },
@@ -956,17 +851,6 @@ const styles = StyleSheet.create({
   tabular: {
     fontVariant: ["tabular-nums"],
   },
-  inlineDrawer: {
-    paddingVertical: 10,
-    paddingHorizontal: 12,
-    marginTop: 4,
-    marginBottom: 8,
-  },
-  chipWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
   rememberMini: {
     flexDirection: "row",
     alignItems: "center",
@@ -974,7 +858,7 @@ const styles = StyleSheet.create({
     gap: 8,
     minHeight: 44,
     paddingVertical: 6,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   rememberMiniText: {
     flex: 1,
@@ -983,9 +867,17 @@ const styles = StyleSheet.create({
   },
   bottomActions: {
     marginTop: "auto",
-    paddingTop: 8,
+    paddingTop: 12,
+    gap: 6,
   },
   deleteBtn: {
-    marginTop: 6,
+    alignSelf: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  deleteBtnText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 14,
+    lineHeight: 18,
   },
 });

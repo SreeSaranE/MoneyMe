@@ -1,17 +1,19 @@
 import { useEffect, useMemo, type ComponentProps } from "react";
 import {
-  Poppins_300Light,
-  Poppins_400Regular,
-  Poppins_500Medium,
-  Poppins_600SemiBold,
-  Poppins_700Bold,
-} from "@expo-google-fonts/poppins";
+  Geist_300Light,
+  Geist_400Regular,
+  Geist_500Medium,
+  Geist_600SemiBold,
+  Geist_700Bold,
+} from "@expo-google-fonts/geist";
 import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { ShareIntentProvider } from "expo-share-intent";
 import { AppState, View } from "react-native";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { ToastBanner } from "@/components/ToastBanner";
+import { BottomSheetPortalHost, BottomSheetPortalProvider } from "@/components/ui/BottomSheetPortal";
 import { ShareIntentListener } from "@/features/share-intake/ShareIntentListener";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
@@ -52,33 +54,40 @@ function RootNavigator() {
   const screenOptions = useMemo<StackScreenOptions>(
     () => ({
       headerShown: false,
-      animation: reduceMotion ? "none" : "slide_from_right",
-      contentStyle: { backgroundColor: colors.bg },
+      animation: reduceMotion ? "none" : "ios_from_right",
+      ...(reduceMotion ? null : { animationDuration: 260 }),
+      contentStyle: { backgroundColor: colors.canvas },
     }),
-    [colors.bg, reduceMotion]
+    [colors.canvas, reduceMotion]
   );
 
   const fadeScreenOptions = useMemo<StackScreenOptions>(
-    () => ({ animation: reduceMotion ? "none" : "fade" }),
+    () => ({
+      animation: reduceMotion ? "none" : "fade",
+      ...(reduceMotion ? null : { animationDuration: 240 }),
+    }),
     [reduceMotion]
   );
 
   const formScreenOptions = useMemo<StackScreenOptions>(
-    () => ({ animation: reduceMotion ? "none" : "fade_from_bottom" }),
+    () => ({
+      animation: reduceMotion ? "none" : "fade_from_bottom",
+      ...(reduceMotion ? null : { animationDuration: 240 }),
+    }),
     [reduceMotion]
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <ShareIntentListener />
       {!isBootstrapped ? null : (
         <Stack screenOptions={screenOptions}>
           <Stack.Protected guard={showApp} redirectTo="(onboarding)">
             <Stack.Screen name="(tabs)" options={fadeScreenOptions} />
+            <Stack.Screen name="accounts" />
+            <Stack.Screen name="settings" />
             <Stack.Screen name="transactions" />
             <Stack.Screen name="manage-accounts" />
-            <Stack.Screen name="categories" />
-            <Stack.Screen name="probe" />
             <Stack.Screen name="transaction-form" options={formScreenOptions} />
             <Stack.Screen name="self-transfer" options={formScreenOptions} />
           </Stack.Protected>
@@ -87,6 +96,7 @@ function RootNavigator() {
           </Stack.Protected>
         </Stack>
       )}
+      <BottomSheetPortalHost />
       <ToastBanner />
     </View>
   );
@@ -94,11 +104,11 @@ function RootNavigator() {
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
-    Poppins_300Light,
-    Poppins_400Regular,
-    Poppins_500Medium,
-    Poppins_600SemiBold,
-    Poppins_700Bold,
+    Geist_300Light,
+    Geist_400Regular,
+    Geist_500Medium,
+    Geist_600SemiBold,
+    Geist_700Bold,
   });
 
   if (!fontsLoaded && !fontError) {
@@ -112,9 +122,13 @@ export default function RootLayout() {
         resetOnBackground: false,
       }}
     >
-      <ThemeProvider>
-        <RootNavigator />
-      </ThemeProvider>
+      <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
+        <ThemeProvider>
+          <BottomSheetPortalProvider>
+            <RootNavigator />
+          </BottomSheetPortalProvider>
+        </ThemeProvider>
+      </KeyboardProvider>
     </ShareIntentProvider>
   );
 }

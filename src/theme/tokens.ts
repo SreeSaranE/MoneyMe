@@ -11,10 +11,8 @@ export interface ThemeColors {
   borderStrong: string;
   accent: string;
   accentSoft: string;
-  onAccent: string;
   danger: string;
   dangerSoft: string;
-  onDanger: string;
   success: string;
   successSoft: string;
   warning: string;
@@ -22,63 +20,98 @@ export interface ThemeColors {
   warningBorder: string;
   pill: string;
   backdrop: string;
-  navGlass: string;
-  gpayBg: string;
-  gpayText: string;
+  canvas: string;
+  cardBorderSoft: string;
+  inkIsland: string;
+  inkIslandText: string;
+  inkIslandBorder: string;
+  flowPodBg: string;
+  flowPodText: string;
+  flowPodMuted: string;
+  flowPodBorder: string;
+  flowPodIconBg: string;
+  flowPodIconFg: string;
+  avatarBg: string;
+  avatarFg: string;
+  accentGreen: string;
+  accentGreenSoft: string;
+  onAccentGreen: string;
 }
 
 export const LIGHT_COLORS: ThemeColors = {
   bg: "#FFFFFF",
-  surface: "#F4F4F5",
+  surface: "#F1F1F4",
   card: "#FFFFFF",
-  text: "#111113",
-  textSecondary: "#6B6B73",
-  textTertiary: "#6D6D76",
+  text: "#0F0F12",
+  textSecondary: "#63636B",
+  textTertiary: "#8A8A94",
   separator: "#E4E4E7",
   borderStrong: "#D4D4D8",
   accent: "#2563EB",
   accentSoft: "rgba(37, 99, 235, 0.10)",
-  onAccent: "#FFFFFF",
   danger: "#DC2626",
   dangerSoft: "rgba(220, 38, 38, 0.10)",
-  onDanger: "#FFFFFF",
-  success: "#059669",
-  successSoft: "rgba(5, 150, 105, 0.11)",
-  warning: "#D97706",
-  warningSoft: "rgba(217, 119, 6, 0.12)",
-  warningBorder: "rgba(217, 119, 6, 0.35)",
-  pill: "#F4F4F5",
-  backdrop: "rgba(17, 17, 19, 0.28)",
-  navGlass: "rgba(255, 255, 255, 0.94)",
-  gpayBg: "rgba(37, 99, 235, 0.10)",
-  gpayText: "#2563EB",
+  success: "#128046",
+  successSoft: "rgba(18, 128, 70, 0.12)",
+  warning: "#B45309",
+  warningSoft: "rgba(180, 83, 9, 0.11)",
+  warningBorder: "rgba(180, 83, 9, 0.30)",
+  pill: "#F1F1F4",
+  backdrop: "rgba(17, 17, 19, 0.36)",
+  canvas: "#F4F4F6",
+  cardBorderSoft: "rgba(10, 10, 11, 0.06)",
+  inkIsland: "#0A0A0B",
+  inkIslandText: "#FFFFFF",
+  inkIslandBorder: "transparent",
+  flowPodBg: "#0A0A0B",
+  flowPodText: "#FFFFFF",
+  flowPodMuted: "#A1A1AA",
+  flowPodBorder: "transparent",
+  flowPodIconBg: "#FFFFFF",
+  flowPodIconFg: "#0A0A0B",
+  avatarBg: "#D5E8DA",
+  avatarFg: "#164225",
+  accentGreen: "#128046",
+  accentGreenSoft: "rgba(18, 128, 70, 0.12)",
+  onAccentGreen: "#FFFFFF",
 };
 
 export const DARK_COLORS: ThemeColors = {
-  bg: "#0B0C10",
-  surface: "#18181B",
-  card: "#1F1F24",
+  bg: "#09090B",
+  surface: "#25252B",
+  card: "#18181C",
   text: "#F4F4F5",
   textSecondary: "#A1A1AA",
-  textTertiary: "#8E8E93",
-  separator: "#27272A",
+  textTertiary: "#7E7E8A",
+  separator: "#2C2C33",
   borderStrong: "#3F3F46",
   accent: "#60A5FA",
-  accentSoft: "rgba(96, 165, 250, 0.14)",
-  onAccent: "#0B0C10",
+  accentSoft: "rgba(96, 165, 250, 0.15)",
   danger: "#F87171",
-  dangerSoft: "rgba(248, 113, 113, 0.14)",
-  onDanger: "#0B0C10",
-  success: "#34D399",
-  successSoft: "rgba(52, 211, 153, 0.14)",
+  dangerSoft: "rgba(248, 113, 113, 0.16)",
+  success: "#22C55E",
+  successSoft: "rgba(34, 197, 94, 0.16)",
   warning: "#FBBF24",
-  warningSoft: "rgba(251, 191, 36, 0.14)",
+  warningSoft: "rgba(251, 191, 36, 0.15)",
   warningBorder: "rgba(251, 191, 36, 0.35)",
-  pill: "#18181B",
-  backdrop: "rgba(0, 0, 0, 0.62)",
-  navGlass: "rgba(11, 12, 16, 0.94)",
-  gpayBg: "rgba(96, 165, 250, 0.14)",
-  gpayText: "#60A5FA",
+  pill: "#25252B",
+  backdrop: "rgba(0, 0, 0, 0.68)",
+  canvas: "#09090B",
+  cardBorderSoft: "rgba(255, 255, 255, 0.08)",
+  inkIsland: "#F4F4F5",
+  inkIslandText: "#09090B",
+  inkIslandBorder: "transparent",
+  flowPodBg: "#0E0E11",
+  flowPodText: "#FAFAFA",
+  flowPodMuted: "#94949E",
+  flowPodBorder: "rgba(255, 255, 255, 0.09)",
+  flowPodIconBg: "#F4F4F5",
+  flowPodIconFg: "#09090B",
+  avatarBg: "#1B3424",
+  avatarFg: "#86EFAC",
+  accentGreen: "#22C55E",
+  accentGreenSoft: "rgba(34, 197, 94, 0.16)",
+  onAccentGreen: "#052E16",
 };
 
 export const SPACING = {
@@ -99,61 +132,32 @@ export const RADII = {
   xl: 16,
   card: 12,
   sheet: 24,
-  sheetLg: 24,
   pill: 9999,
 } as const;
 
-export const POPPINS_FONT_FAMILY = {
-  light: "Poppins_300Light",
-  regular: "Poppins_400Regular",
-  medium: "Poppins_500Medium",
-  semiBold: "Poppins_600SemiBold",
-  bold: "Poppins_700Bold",
+export const FONT_FAMILY = {
+  light: "Geist_300Light",
+  regular: "Geist_400Regular",
+  medium: "Geist_500Medium",
+  semiBold: "Geist_600SemiBold",
+  bold: "Geist_700Bold",
 } as const;
 
-export const FONT_FAMILY = POPPINS_FONT_FAMILY;
-
 export const TYPOGRAPHY: Record<
-  | "heroKpi"
-  | "heroKpiDecimals"
   | "heroTitle"
-  | "heroGreeting"
   | "headline"
-  | "bentoValue"
-  | "bentoTitle"
-  | "bentoCaption"
   | "blockLabel"
   | "rowTitle"
   | "rowSub"
   | "rowAmount"
   | "body"
-  | "label"
-  | "caption",
+  | "label",
   TextStyle
 > = {
-  heroKpi: {
-    fontFamily: FONT_FAMILY.light,
-    fontSize: 48,
-    lineHeight: 56,
-    letterSpacing: -1.8,
-    fontVariant: ["tabular-nums"],
-  },
-  heroKpiDecimals: {
-    fontFamily: FONT_FAMILY.light,
-    fontSize: 26,
-    lineHeight: 34,
-    fontVariant: ["tabular-nums"],
-  },
   heroTitle: {
     fontFamily: FONT_FAMILY.bold,
     fontSize: 28,
     lineHeight: 34,
-    letterSpacing: -0.5,
-  },
-  heroGreeting: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 24,
-    lineHeight: 30,
     letterSpacing: -0.5,
   },
   headline: {
@@ -161,23 +165,6 @@ export const TYPOGRAPHY: Record<
     fontSize: 18,
     lineHeight: 24,
     letterSpacing: -0.2,
-  },
-  bentoValue: {
-    fontFamily: FONT_FAMILY.medium,
-    fontSize: 24,
-    lineHeight: 30,
-    letterSpacing: -0.6,
-    fontVariant: ["tabular-nums"],
-  },
-  bentoTitle: {
-    fontFamily: FONT_FAMILY.medium,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  bentoCaption: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 12,
-    lineHeight: 16,
   },
   blockLabel: {
     fontFamily: FONT_FAMILY.medium,
@@ -211,10 +198,5 @@ export const TYPOGRAPHY: Record<
     fontFamily: FONT_FAMILY.medium,
     fontSize: 15,
     lineHeight: 20,
-  },
-  caption: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 13,
-    lineHeight: 18,
   },
 };

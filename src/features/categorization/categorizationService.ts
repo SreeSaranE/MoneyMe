@@ -1,40 +1,13 @@
 import type { RecipientRecord, SqliteExecutor } from "@/data/db/types";
 import { getCategoryById } from "@/data/repositories/categoryRepository";
-import {
-  assignRecipientCategory,
-  getRecipientByNormalizedName,
-  getRecipientStatsSnapshot,
-  type LearnedRecipientSummary,
-  type UncategorizedRecipientSummary,
-} from "@/data/repositories/recipientRepository";
-import { normalizeRecipientName } from "@/features/parser/normalizer";
+import { assignRecipientCategory } from "@/data/repositories/recipientRepository";
 import type { CashflowDirection } from "@/features/parser/types";
-
-export interface CategorizationQueueSnapshot {
-  uncategorizedRecipients: UncategorizedRecipientSummary[];
-  learnedRecipients: LearnedRecipientSummary[];
-  pendingRecipientCount: number;
-  pendingTransactionCount: number;
-}
 
 export interface LearnRecipientCategoryResult {
   recipient: RecipientRecord;
   categoryName: string;
   direction: CashflowDirection;
   backfilledCount: number;
-}
-
-export function getCategorizationQueue(
-  db: SqliteExecutor
-): CategorizationQueueSnapshot {
-  const stats = getRecipientStatsSnapshot(db);
-
-  return {
-    uncategorizedRecipients: stats.uncategorizedRecipients,
-    learnedRecipients: stats.learnedRecipients,
-    pendingRecipientCount: stats.pendingRecipientCount,
-    pendingTransactionCount: stats.pendingTransactionCount,
-  };
 }
 
 /**
@@ -90,26 +63,4 @@ export function forgetRecipientCategory(
 ): RecipientRecord | null {
   const { recipient } = assignRecipientCategory(db, recipientId, null, direction);
   return recipient;
-}
-
-/**
- * Looks up whether a recipient already has a learned default category for the
- * given transaction direction.
- */
-export function resolveLearnedCategoryId(
-  db: SqliteExecutor,
-  recipientDisplayName: string,
-  direction: CashflowDirection = "debit"
-): number | null {
-  const normalized = normalizeRecipientName(recipientDisplayName);
-  if (!normalized) {
-    return null;
-  }
-  const existing = getRecipientByNormalizedName(db, normalized);
-  if (!existing) {
-    return null;
-  }
-  return direction === "credit"
-    ? existing.creditCategoryId
-    : existing.categoryId;
 }

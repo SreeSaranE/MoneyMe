@@ -22,7 +22,13 @@ import {
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AccountPickerModal } from "@/components/AccountPickerModal";
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
+import {
+  CategoryEditorSheet,
+  type CategoryEditorSheetSubmitPayload,
+} from "@/components/CategoryEditorSheet";
+import { CategoryPickerModal } from "@/components/CategoryPickerModal";
 import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import {
   RecipientPickerModal,
@@ -34,16 +40,16 @@ import {
   DetailsStep,
   PartyStep,
   type FormStep,
-  type OpenDrawer,
   type ProductDraft,
 } from "@/components/transaction-form";
-import { CloseIcon, KeyboardAwareView, PillButton, TopBar } from "@/components/ui";
+import { ArrowLeftIcon, CloseIcon, KeyboardAwareView } from "@/components/ui";
 import {
   TRANSACTION_ACCOUNTS,
   type TransactionProduct,
   type TransactionWithDetails,
 } from "@/data/db/types";
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
+import { buildCategoryUsageMap } from "@/features/categorization/categorySuggestions";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
 import type { CashflowDirection } from "@/features/parser/types";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
@@ -51,10 +57,17 @@ import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
   applyNumpadKey,
+  applyQuickAmountPreset,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
   sanitizeProductAmountInput,
 } from "@/utils/numpadUtils";
+import {
+  getNextTransactionStep,
+  getPrevTransactionStep,
+  getTransactionProgressSteps,
+  resolveTransactionStepOnDirectionChange,
+} from "@/utils/wizardStepFlow";
 
 const EMPTY_RECIPIENTS: RecipientSummary[] = [];
 const EMPTY_ACCOUNTS: readonly string[] = [];
@@ -97,7 +110,7 @@ export default function TransactionFormScreen() {
       : null;
   const isFallback = params.mode === "fallback";
 
-  const { colors, radii, spacing } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
@@ -115,6 +128,8 @@ export default function TransactionFormScreen() {
   );
   const editTransaction = useTransactionStore((s) => s.editTransaction);
   const removeTransaction = useTransactionStore((s) => s.removeTransaction);
+  const addCategory = useTransactionStore((s) => s.addCategory);
+  const dismissToast = useTransactionStore((s) => s.dismissToast);
   const clearPendingFallback = useTransactionStore(
     (s) => s.clearPendingFallback
   );
@@ -232,9 +247,14 @@ export default function TransactionFormScreen() {
   const productAmountRefs = useRef<Map<number, ComponentRef<typeof TextInput>>>(
     new Map()
   );
-  const [openDrawer, setOpenDrawer] = useState<OpenDrawer>(null);
+  const [accountModalOpen, setAccountModalOpen] = useState<boolean>(false);
   const [numpadOpen, setNumpadOpen] = useState<boolean>(false);
   const [recipientModalOpen, setRecipientModalOpen] = useState<boolean>(false);
+  const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
+  const [categoryEditorOpen, setCategoryEditorOpen] = useState<boolean>(false);
+  const [categoryEditorInitialName, setCategoryEditorInitialName] =
+    useState<string>("");
+  const pendingCategoryCreateNameRef = useRef<string | null>(null);
   const [dtModalOpen, setDtModalOpen] = useState<boolean>(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -269,9 +289,13 @@ export default function TransactionFormScreen() {
     setDescription("");
     setProducts([]);
     setAutoFocusProductId(null);
-    setOpenDrawer(null);
+    setAccountModalOpen(false);
     setNumpadOpen(false);
     setRecipientModalOpen(false);
+    setCategoryModalOpen(false);
+    setCategoryEditorOpen(false);
+    setCategoryEditorInitialName("");
+    pendingCategoryCreateNameRef.current = null;
     setDtModalOpen(false);
     setValidationError(null);
     isSubmittingRef.current = false;
@@ -317,9 +341,13 @@ export default function TransactionFormScreen() {
         }))
       );
       setAutoFocusProductId(null);
-      setOpenDrawer(null);
+      setAccountModalOpen(false);
       setNumpadOpen(false);
       setRecipientModalOpen(false);
+      setCategoryModalOpen(false);
+      setCategoryEditorOpen(false);
+      setCategoryEditorInitialName("");
+      pendingCategoryCreateNameRef.current = null;
       setDtModalOpen(false);
       setValidationError(null);
       isSubmittingRef.current = false;
@@ -346,6 +374,11 @@ export default function TransactionFormScreen() {
   const directionCategories = useMemo(
     () => categories.filter((c) => c.direction === direction),
     [categories, direction]
+  );
+
+  const directionUsageMap = useMemo(
+    () => buildCategoryUsageMap(transactions, direction),
+    [transactions, direction]
   );
 
   const selectedCategory = useMemo(
@@ -514,8 +547,9 @@ export default function TransactionFormScreen() {
         categoryId: getRecipientCategoryId(r, direction),
         isExisting: true,
       });
+      setStep(getNextTransactionStep(step, direction, availableAccounts.length));
     },
-    [handleSelectRecipient, direction]
+    [handleSelectRecipient, direction, step, availableAccounts.length]
   );
 
   const handleSelectCustomRecipient = useCallback(
@@ -525,8 +559,9 @@ export default function TransactionFormScreen() {
         categoryId: null,
         isExisting: false,
       });
+      setStep(getNextTransactionStep(step, direction, availableAccounts.length));
     },
-    [handleSelectRecipient]
+    [handleSelectRecipient, step, direction, availableAccounts.length]
   );
 
   const navigateExit = useCallback(() => {
@@ -673,21 +708,27 @@ export default function TransactionFormScreen() {
       handleCancel();
       return;
     }
-    if (step === "amount") {
+    const prevStep = getPrevTransactionStep(
+      step,
+      direction,
+      availableAccounts.length
+    );
+    if (prevStep === null) {
       handlePromptCancel();
       return;
     }
-    if (step === "from") {
-      setStep("amount");
-      return;
+    if (step === "details") {
+      setAccountModalOpen(false);
     }
-    if (step === "to") {
-      setStep("from");
-      return;
-    }
-    setOpenDrawer(null);
-    setStep("to");
-  }, [isEditMode, step, handleCancel, handlePromptCancel]);
+    setStep(prevStep);
+  }, [
+    isEditMode,
+    step,
+    direction,
+    availableAccounts.length,
+    handleCancel,
+    handlePromptCancel,
+  ]);
 
   useEffect(() => {
     if (!isFocused) {
@@ -718,9 +759,11 @@ export default function TransactionFormScreen() {
     setDirection(nextDir);
     setValidationError(null);
     setPartyQuery("");
-    if (openDrawer === "account" || openDrawer === "category") {
-      setOpenDrawer(null);
-    }
+    setAccountModalOpen(false);
+    setCategoryModalOpen(false);
+    setCategoryEditorOpen(false);
+    setCategoryEditorInitialName("");
+    pendingCategoryCreateNameRef.current = null;
 
     if (isEditMode) {
       setSelectedCategoryId(
@@ -742,18 +785,31 @@ export default function TransactionFormScreen() {
     setRememberForRecipient(false);
     rememberTouchedRef.current = false;
 
-    if (!isEditMode && step === "to") {
-      if (nextDir === "credit" && !counterparty.trim()) {
-        setStep("from");
-      } else if (nextDir === "debit") {
-        setStep("from");
-      }
+    if (!isEditMode) {
+      setStep(
+        resolveTransactionStepOnDirectionChange({
+          currentStep: step,
+          nextDirection: nextDir,
+          accountCount: availableAccounts.length,
+          hasCounterparty: counterparty.trim().length > 0,
+        })
+      );
     }
   };
 
   const handleNumpadKeyPress = useCallback(
     (k: string) => {
       const next = applyNumpadKey(amountBuf, k);
+      setValidationError(null);
+      setAmountBuf(next);
+      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+    },
+    [amountBuf]
+  );
+
+  const handleQuickPresetPress = useCallback(
+    (addRupees: number) => {
+      const next = applyQuickAmountPreset(amountBuf, addRupees);
       setValidationError(null);
       setAmountBuf(next);
       setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
@@ -775,8 +831,10 @@ export default function TransactionFormScreen() {
     }
     setAmountMinor(parsed);
     setValidationError(null);
-    setStep("from");
-  }, [amountBuf]);
+    setStep(
+      getNextTransactionStep("amount", direction, availableAccounts.length)
+    );
+  }, [amountBuf, direction, availableAccounts.length]);
 
   const handleGoToAmount = useCallback(() => {
     Keyboard.dismiss();
@@ -793,8 +851,18 @@ export default function TransactionFormScreen() {
   const handleSelectAccount = useCallback((src: string) => {
     setAccount(src);
     setValidationError(null);
-    setOpenDrawer(null);
+    setAccountModalOpen(false);
   }, []);
+
+  const handlePickAccountInStep = useCallback(
+    (src: string) => {
+      Keyboard.dismiss();
+      setAccount(src);
+      setValidationError(null);
+      setStep(getNextTransactionStep(step, direction, availableAccounts.length));
+    },
+    [step, direction, availableAccounts.length]
+  );
 
   const handleChangePartyQuery = useCallback((text: string) => {
     setPartyQuery(text);
@@ -815,11 +883,15 @@ export default function TransactionFormScreen() {
   const handleAccountStepNext = useCallback(() => {
     Keyboard.dismiss();
     setValidationError(null);
-    setStep(step === "from" ? "to" : "details");
-  }, [step]);
+    setStep(getNextTransactionStep(step, direction, availableAccounts.length));
+  }, [step, direction, availableAccounts.length]);
 
   const handlePartyStepNext = useCallback(() => {
-    const nextStep: FormStep = step === "from" ? "to" : "details";
+    const nextStep = getNextTransactionStep(
+      step,
+      direction,
+      availableAccounts.length
+    );
     let resolved = counterparty.trim();
     if (trimmedPartyQuery) {
       const matched = recipients.find(
@@ -861,6 +933,7 @@ export default function TransactionFormScreen() {
     setStep(nextStep);
   }, [
     step,
+    availableAccounts.length,
     counterparty,
     trimmedPartyQuery,
     recipients,
@@ -870,9 +943,43 @@ export default function TransactionFormScreen() {
     isCredit,
   ]);
 
-  const handleToggleDrawer = useCallback((drawer: "account" | "category") => {
+  const handleOpenAccountModal = useCallback(() => {
     Keyboard.dismiss();
-    setOpenDrawer((prev) => (prev === drawer ? null : drawer));
+    setAccountModalOpen(true);
+  }, []);
+
+  const handleOpenCategoryModal = useCallback(() => {
+    Keyboard.dismiss();
+    setAccountModalOpen(false);
+    setCategoryModalOpen(true);
+  }, []);
+
+  const handleCloseCategoryModal = useCallback(() => {
+    Keyboard.dismiss();
+    setCategoryModalOpen(false);
+  }, []);
+
+  const handleRequestCreateCategory = useCallback((initialName: string) => {
+    pendingCategoryCreateNameRef.current = initialName;
+    setCategoryModalOpen(false);
+  }, []);
+
+  const handleCategoryModalDismissed = useCallback(() => {
+    const pendingName = pendingCategoryCreateNameRef.current;
+    pendingCategoryCreateNameRef.current = null;
+    if (pendingName !== null) {
+      setCategoryEditorInitialName(pendingName);
+      setCategoryEditorOpen(true);
+    }
+  }, []);
+
+  const handleCloseCategoryEditor = useCallback(() => {
+    Keyboard.dismiss();
+    setCategoryEditorOpen(false);
+  }, []);
+
+  const handleCategoryEditorDismissed = useCallback(() => {
+    setCategoryEditorInitialName("");
   }, []);
 
   const handleChangeRememberForRecipient = useCallback((value: boolean) => {
@@ -891,9 +998,58 @@ export default function TransactionFormScreen() {
           !getRecipientCategoryId(matchedRecipient, direction)
         );
       }
-      setOpenDrawer(null);
+      setCategoryModalOpen(false);
     },
     [matchedRecipient, direction]
+  );
+
+  const handleSubmitNewCategory = useCallback(
+    (payload: CategoryEditorSheetSubmitPayload): string | null => {
+      const trimmed = payload.name.trim();
+      if (!trimmed) {
+        return "Category name cannot be empty.";
+      }
+
+      const lower = trimmed.toLocaleLowerCase();
+      const isDuplicate = useTransactionStore
+        .getState()
+        .categories.some(
+          (c) =>
+            c.direction === payload.direction &&
+            c.name.trim().toLocaleLowerCase() === lower
+        );
+      if (isDuplicate) {
+        return `Category "${trimmed}" already exists.`;
+      }
+
+      const ok = addCategory({
+        name: trimmed,
+        direction: payload.direction,
+        color: payload.color,
+        icon: payload.icon,
+      });
+
+      if (ok) {
+        const created = useTransactionStore
+          .getState()
+          .categories.find(
+            (c) =>
+              c.direction === payload.direction &&
+              c.name.trim().toLocaleLowerCase() === lower
+          );
+        if (created) {
+          handleSelectCategory(created.id);
+        }
+        return null;
+      }
+
+      const message =
+        useTransactionStore.getState().toast?.message ??
+        "Could not save category.";
+      dismissToast();
+      return message;
+    },
+    [addCategory, dismissToast, handleSelectCategory]
   );
 
   const handleOpenNumpad = useCallback(() => {
@@ -1123,33 +1279,84 @@ export default function TransactionFormScreen() {
   const symbol = currency === "INR" ? "₹" : `${currency} `;
   const amountPrefix = isCredit ? `+${symbol}` : symbol;
   const activeFallback = isFallback ? pendingFallback : null;
+  const skipAccountStep = !isEditMode && availableAccounts.length === 1;
+  const progressSteps = useMemo(
+    () => getTransactionProgressSteps(direction, availableAccounts.length),
+    [direction, availableAccounts.length]
+  );
+  const currentProgressIdx =
+    step === "details" ? progressSteps.length : progressSteps.indexOf(step);
   const isAccountStep =
-    (step === "from" && !isCredit) || (step === "to" && isCredit);
+    !skipAccountStep &&
+    ((step === "from" && !isCredit) || (step === "to" && isCredit));
   const showBackButton = isEditMode || step !== "amount";
 
   if (hasEditingParam && existingTx === null && !isDeletingRef.current) {
     return (
       <SafeAreaView
-        style={[styles.screen, { backgroundColor: colors.bg }]}
+        style={[styles.screen, { backgroundColor: colors.canvas }]}
         edges={["top", "bottom"]}
       >
-        <TopBar variant="back" onBack={navigateExit} />
-        <View
-          style={[
-            styles.missingStateWrap,
-            { paddingHorizontal: spacing.screenX },
-          ]}
-        >
+        <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+          <Pressable
+            onPress={navigateExit}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+          </Pressable>
+          <View style={styles.topBarCenter} />
+          <View style={styles.topBarSpacer} />
+        </View>
+        <View style={styles.missingStateWrap}>
           {!initialized ? (
-            <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
-              Loading transaction...
-            </Text>
+            <View
+              style={[
+                styles.missingCard,
+                !isDark && styles.lightCardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <Text style={[styles.missingSub, { color: colors.textSecondary }]}>
+                Loading transaction...
+              </Text>
+            </View>
           ) : isTransferRedirect ? (
-            <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
-              Opening transfer editor...
-            </Text>
+            <View
+              style={[
+                styles.missingCard,
+                !isDark && styles.lightCardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <Text style={[styles.missingSub, { color: colors.textSecondary }]}>
+                Opening transfer editor...
+              </Text>
+            </View>
           ) : (
-            <>
+            <View
+              style={[
+                styles.missingCard,
+                !isDark && styles.lightCardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
               <Text style={[styles.missingTitle, { color: colors.text }]}>
                 Transaction not found
               </Text>
@@ -1158,14 +1365,31 @@ export default function TransactionFormScreen() {
               >
                 This transaction may have been deleted or the link is invalid.
               </Text>
-              <PillButton
-                label="Go Back"
-                variant="primary"
-                size="md"
+              <Pressable
                 onPress={navigateExit}
-                style={styles.missingBtn}
-              />
-            </>
+                accessibilityRole="button"
+                accessibilityLabel="Go Back"
+                style={({ pressed }) => [
+                  styles.missingBtn,
+                  {
+                    backgroundColor: colors.inkIsland,
+                    borderColor: colors.inkIslandBorder,
+                    borderWidth: isDark ? 1 : 0,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.82 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.missingBtnText,
+                    { color: colors.inkIslandText },
+                  ]}
+                >
+                  Go Back
+                </Text>
+              </Pressable>
+            </View>
           )}
         </View>
       </SafeAreaView>
@@ -1174,92 +1398,119 @@ export default function TransactionFormScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.screen, { backgroundColor: colors.bg }]}
+      style={[styles.screen, { backgroundColor: colors.canvas }]}
       edges={["top", "bottom"]}
     >
-      <TopBar
-        variant={showBackButton ? "back" : "none"}
-        bordered
-        onBack={handleBack}
-        right={
-          <View style={styles.topBarRight}>
-            <View
+      <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+        {showBackButton ? (
+          <Pressable
+            onPress={handleBack}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+          </Pressable>
+        ) : (
+          <View style={styles.topBarSpacer} />
+        )}
+
+        <View style={styles.topBarCenter}>
+          <View
+            style={[
+              styles.typeToggle,
+              !isDark && styles.lightCardShadow,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorderSoft,
+                borderRadius: radii.pill,
+              },
+            ]}
+          >
+            <Pressable
+              onPress={() => handleChangeDirection("debit")}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: !isCredit }}
               style={[
-                styles.typeToggle,
-                {
-                  backgroundColor: colors.surface,
-                  borderRadius: radii.pill,
+                styles.typeBtn,
+                { borderRadius: radii.pill },
+                !isCredit && {
+                  backgroundColor: colors.inkIsland,
+                  borderColor: colors.inkIslandBorder,
+                  borderWidth: isDark ? 1 : 0,
                 },
               ]}
             >
-              <Pressable
-                onPress={() => handleChangeDirection("debit")}
+              <Text
                 style={[
-                  styles.typeBtn,
-                  { borderRadius: radii.pill },
-                  !isCredit && { backgroundColor: colors.text },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.typeBtnText,
-                    { color: !isCredit ? colors.bg : colors.textSecondary },
-                  ]}
-                >
-                  Debit
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => handleChangeDirection("credit")}
-                style={[
-                  styles.typeBtn,
-                  { borderRadius: radii.pill },
-                  isCredit && { backgroundColor: colors.success },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.typeBtnText,
-                    {
-                      color: isCredit ? colors.onAccent : colors.textSecondary,
-                    },
-                  ]}
-                >
-                  Credit
-                </Text>
-              </Pressable>
-            </View>
-            {!isEditMode ? (
-              <Pressable
-                onPress={handlePromptCancel}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel transaction"
-                style={({ pressed }) => [
-                  styles.cancelIconBtn,
+                  styles.typeBtnText,
                   {
-                    backgroundColor: pressed
-                      ? colors.borderStrong
-                      : colors.surface,
-                    borderColor: colors.separator,
-                    borderRadius: radii.pill,
+                    color: !isCredit
+                      ? colors.inkIslandText
+                      : colors.textSecondary,
                   },
                 ]}
               >
-                <CloseIcon size={12} color={colors.textSecondary} />
-              </Pressable>
-            ) : null}
+                Expense
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => handleChangeDirection("credit")}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isCredit }}
+              style={[
+                styles.typeBtn,
+                { borderRadius: radii.pill },
+                isCredit && { backgroundColor: colors.accentGreen },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.typeBtnText,
+                  {
+                    color: isCredit
+                      ? colors.onAccentGreen
+                      : colors.textSecondary,
+                  },
+                ]}
+              >
+                Income
+              </Text>
+            </Pressable>
           </View>
-        }
-      />
+        </View>
+
+        {!isEditMode ? (
+          <Pressable
+            onPress={handlePromptCancel}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel transaction"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <CloseIcon size={16} color={colors.text} strokeWidth={2} />
+          </Pressable>
+        ) : (
+          <View style={styles.topBarSpacer} />
+        )}
+      </View>
 
       {!isEditMode && step !== "details" ? (
-        <View
-          style={[styles.progressRow, { paddingHorizontal: spacing.screenX }]}
-        >
-          {(["amount", "from", "to"] as const).map((s, idx) => {
-            const currentIdx = step === "amount" ? 0 : step === "from" ? 1 : 2;
-            const filled = idx <= currentIdx;
+        <View style={styles.progressRow}>
+          {progressSteps.map((s, idx) => {
+            const filled = idx <= currentProgressIdx;
             return (
               <View
                 key={s}
@@ -1269,7 +1520,7 @@ export default function TransactionFormScreen() {
                     borderRadius: radii.pill,
                     backgroundColor: filled
                       ? isCredit
-                        ? colors.success
+                        ? colors.accentGreen
                         : colors.text
                       : colors.separator,
                   },
@@ -1303,6 +1554,7 @@ export default function TransactionFormScreen() {
               isStepAmountValid={isStepAmountValid}
               validationError={validationError}
               onKeyPress={handleNumpadKeyPress}
+              onQuickPresetPress={handleQuickPresetPress}
               onBackspaceLongPress={handleNumpadBackspaceLongPress}
               onNext={handleAmountNext}
             />
@@ -1323,7 +1575,7 @@ export default function TransactionFormScreen() {
                 validationError={validationError}
                 onGoToAmount={handleGoToAmount}
                 onGoToFrom={handleGoToFrom}
-                onSelectAccount={handleSelectAccount}
+                onSelectAccount={handlePickAccountInStep}
                 onNext={handleAccountStepNext}
               />
             ) : (
@@ -1348,7 +1600,7 @@ export default function TransactionFormScreen() {
                 hasExactPartyMatch={hasExactPartyMatch}
                 validationError={validationError}
                 onGoToAmount={handleGoToAmount}
-                onGoToFrom={handleGoToFrom}
+                onGoToFrom={skipAccountStep ? undefined : handleGoToFrom}
                 onChangePartyQuery={handleChangePartyQuery}
                 onClearPartyQuery={handleClearPartyQuery}
                 onClearCustomCounterparty={handleClearCustomCounterparty}
@@ -1368,11 +1620,8 @@ export default function TransactionFormScreen() {
               amountMinor={amountMinor}
               currency={currency}
               account={account}
-              availableAccounts={availableAccounts}
               counterparty={counterparty}
               monogram={monogram}
-              openDrawer={openDrawer}
-              categories={directionCategories}
               selectedCategory={selectedCategory}
               validCategoryId={validCategoryId}
               categoryAutoApplied={categoryAutoApplied}
@@ -1382,10 +1631,9 @@ export default function TransactionFormScreen() {
               products={products}
               validationError={validationError}
               onOpenNumpad={handleOpenNumpad}
-              onToggleDrawer={handleToggleDrawer}
-              onSelectAccount={handleSelectAccount}
+              onOpenAccountModal={handleOpenAccountModal}
               onOpenRecipientModal={handleOpenRecipientModal}
-              onSelectCategory={handleSelectCategory}
+              onOpenCategoryModal={handleOpenCategoryModal}
               onChangeRememberForRecipient={handleChangeRememberForRecipient}
               onOpenDateTimeModal={handleOpenDateTimeModal}
               onChangeDescription={setDescription}
@@ -1416,12 +1664,55 @@ export default function TransactionFormScreen() {
         onClose={() => setNumpadOpen(false)}
       />
 
+      <AccountPickerModal
+        visible={accountModalOpen}
+        title={isCredit ? "To Account" : "From Account"}
+        subtitle="Select an account"
+        accounts={availableAccounts}
+        selectedAccount={account}
+        onSelect={handleSelectAccount}
+        onClose={() => setAccountModalOpen(false)}
+      />
+
       <RecipientPickerModal
         visible={recipientModalOpen}
         direction={direction}
         recipients={recipients}
         onSelect={handleSelectRecipient}
         onClose={() => setRecipientModalOpen(false)}
+      />
+
+      <CategoryPickerModal
+        visible={categoryModalOpen}
+        title="Choose Category"
+        subtitle={
+          counterparty.trim()
+            ? `For ${counterparty.trim()}`
+            : direction === "credit"
+              ? "Income category"
+              : "Expense category"
+        }
+        direction={direction}
+        categories={directionCategories}
+        selectedCategoryId={validCategoryId}
+        merchantName={counterparty.trim() || null}
+        usageByCategoryId={directionUsageMap}
+        allowUncategorized
+        onSelect={handleSelectCategory}
+        onRequestCreate={handleRequestCreateCategory}
+        onClose={handleCloseCategoryModal}
+        onDismissed={handleCategoryModalDismissed}
+      />
+
+      <CategoryEditorSheet
+        visible={categoryEditorOpen}
+        editingCategory={null}
+        initialDirection={direction}
+        initialName={categoryEditorInitialName}
+        lockDirection
+        onClose={handleCloseCategoryEditor}
+        onDismissed={handleCategoryEditorDismissed}
+        onSubmit={handleSubmitNewCategory}
       />
 
       <DateTimePickerModal
@@ -1447,20 +1738,36 @@ const styles = StyleSheet.create({
   stepContainer: {
     flex: 1,
   },
-  topBarRight: {
+  lightCardShadow: {
+    boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
+  },
+  topBar: {
+    minHeight: 54,
+    paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
   },
-  cancelIconBtn: {
-    width: 32,
-    height: 32,
-    borderWidth: 1,
+  topBarBtn: {
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
+  },
+  topBarSpacer: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
+  },
+  topBarCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
   },
   typeToggle: {
     flexDirection: "row",
+    borderWidth: 1,
     padding: 3,
     gap: 2,
   },
@@ -1470,13 +1777,21 @@ const styles = StyleSheet.create({
   },
   typeBtnText: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12,
+    fontSize: 12.5,
   },
   missingStateWrap: {
     flex: 1,
-    alignItems: "center",
     justifyContent: "center",
-    gap: 10,
+    paddingHorizontal: 18,
+  },
+  missingCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    paddingVertical: 28,
+    paddingHorizontal: 22,
+    alignItems: "center",
+    gap: 8,
   },
   missingTitle: {
     fontFamily: FONT_FAMILY.semiBold,
@@ -1490,11 +1805,19 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   missingBtn: {
-    minWidth: 140,
+    height: 40,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  missingBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
   },
   progressRow: {
     flexDirection: "row",
     gap: 6,
+    paddingHorizontal: 18,
     paddingTop: 4,
     paddingBottom: 4,
   },

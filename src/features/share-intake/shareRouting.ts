@@ -72,8 +72,8 @@ import type { PendingShareFallback } from "@/store/transactionStoreCore";
 export type PendingNotificationRoute =
   | {
       dedupeKey: string;
-      pathname: "/categories";
-      params: { tab: "rules" };
+      pathname: "/";
+      params: { tab: "categories"; expandRules: "1" };
     }
   | {
       dedupeKey: string;
@@ -140,11 +140,15 @@ export function resolveSupportedNotificationRoute(
   dedupeKey: string,
   rawData?: Record<string, unknown> | null
 ): PendingNotificationRoute | null {
-  if (rawRoute === "/categories?tab=rules" || rawRoute === "/categorize") {
+  if (
+    rawRoute === "/categories?tab=rules" ||
+    rawRoute === "/categorize" ||
+    rawRoute === "/?tab=categories"
+  ) {
     return {
       dedupeKey,
-      pathname: "/categories",
-      params: { tab: "rules" },
+      pathname: "/",
+      params: { tab: "categories", expandRules: "1" },
     };
   }
   if (rawRoute === "/transactions") {

@@ -3,9 +3,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
-  type ComponentRef,
 } from "react";
 import {
   FlatList,
@@ -18,7 +16,6 @@ import {
   View,
   type ListRenderItemInfo,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   BottomSheetModal,
@@ -30,7 +27,6 @@ import {
 import type { RecipientSummary } from "@/data/repositories/recipientRepository";
 import { normalizeRecipientName } from "@/features/parser/normalizer";
 import type { CashflowDirection } from "@/features/parser/types";
-import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
 export interface RecipientSelection {
@@ -98,7 +94,7 @@ const RecipientRowItem = memo(function RecipientRowItem({
           <View style={styles.rowMeta}>
             {catName ? (
               <>
-                <StatusDot size={7} color={catColor ?? colors.success} />
+                <StatusDot size={7} color={catColor ?? colors.accentGreen} />
                 <Text
                   style={[styles.rowMetaText, { color: colors.textSecondary }]}
                   numberOfLines={1}
@@ -130,13 +126,9 @@ export function RecipientPickerModal({
   onClose,
 }: RecipientPickerModalProps) {
   const { colors, radii } = useTheme();
-  const insets = useSafeAreaInsets();
-  const backdropRef = useRef<ComponentRef<typeof View>>(null);
   const [query, setQuery] = useState("");
   const [keepActive, setKeepActive] = useState(visible);
   const isActive = visible || keepActive;
-  const { overlap: keyboardOverlap, onLayout: handleBackdropLayout } =
-    useAndroidKeyboardOverlap(backdropRef, isActive);
 
   useEffect(() => {
     if (visible) {
@@ -255,14 +247,12 @@ export function RecipientPickerModal({
       onClose={handleClose}
       onDismissed={handleDismissed}
       backdropAccessibilityLabel="Close recipient picker"
-      backdropRef={backdropRef}
-      onBackdropLayout={handleBackdropLayout}
+      avoidKeyboard
       sheetStyle={[
         styles.panel,
         {
           backgroundColor: colors.card,
           borderTopColor: colors.separator,
-          paddingBottom: Math.max(insets.bottom, 22),
         },
       ]}
     >
@@ -404,20 +394,25 @@ export function RecipientPickerModal({
               style={({ pressed }) => [
                 styles.createRow,
                 {
-                  backgroundColor: colors.accentSoft,
-                  borderColor: colors.accent,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.separator,
                   borderRadius: radii.md,
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
               <Text
-                style={[styles.createTitle, { color: colors.accent }]}
+                style={[styles.createTitle, { color: colors.text }]}
                 numberOfLines={1}
               >
                 + Add "{trimmed}"
               </Text>
-              <Text style={[styles.createBadge, { color: colors.accent }]}>
+              <Text
+                style={[
+                  styles.createBadge,
+                  { color: colors.textSecondary },
+                ]}
+              >
                 New
               </Text>
             </Pressable>
@@ -433,9 +428,7 @@ export function RecipientPickerModal({
             maxToRenderPerBatch={12}
             windowSize={7}
             showsVerticalScrollIndicator={false}
-            contentContainerStyle={{
-              paddingBottom: keyboardOverlap > 0 ? keyboardOverlap + 16 : 16,
-            }}
+            contentContainerStyle={styles.listContent}
             ListEmptyComponent={
               <View style={styles.emptyBox}>
                 <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
@@ -453,11 +446,15 @@ export function RecipientPickerModal({
 const styles = StyleSheet.create({
   panel: {
     height: "84%",
+    maxHeight: "100%",
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     borderTopWidth: 1,
     paddingTop: 12,
     paddingHorizontal: 18,
+  },
+  listContent: {
+    paddingBottom: 16,
   },
   handle: {
     width: 36,

@@ -150,9 +150,9 @@ const TimeReadoutDigits = memo(
             styles.timeBox,
             {
               backgroundColor:
-                clockMode === "hour" ? colors.accentSoft : colors.surface,
+                clockMode === "hour" ? colors.inkIsland : colors.surface,
               borderColor:
-                clockMode === "hour" ? colors.accent : colors.separator,
+                clockMode === "hour" ? colors.inkIsland : colors.separator,
               borderRadius: radii.md,
             },
           ]}
@@ -161,7 +161,7 @@ const TimeReadoutDigits = memo(
             style={[
               styles.timeBoxText,
               {
-                color: clockMode === "hour" ? colors.accent : colors.text,
+                color: clockMode === "hour" ? colors.inkIslandText : colors.text,
                 transform: [{ scale: hourPopAnim }],
               },
             ]}
@@ -183,9 +183,9 @@ const TimeReadoutDigits = memo(
             styles.timeBox,
             {
               backgroundColor:
-                clockMode === "minute" ? colors.accentSoft : colors.surface,
+                clockMode === "minute" ? colors.inkIsland : colors.surface,
               borderColor:
-                clockMode === "minute" ? colors.accent : colors.separator,
+                clockMode === "minute" ? colors.inkIsland : colors.separator,
               borderRadius: radii.md,
             },
           ]}
@@ -194,7 +194,8 @@ const TimeReadoutDigits = memo(
             style={[
               styles.timeBoxText,
               {
-                color: clockMode === "minute" ? colors.accent : colors.text,
+                color:
+                  clockMode === "minute" ? colors.inkIslandText : colors.text,
                 transform: [{ scale: minutePopAnim }],
               },
             ]}
@@ -279,7 +280,7 @@ const ClockDialNumbers = memo(
               <Text
                 style={[
                   styles.clockNumText,
-                  { color: active ? colors.onAccent : colors.text },
+                  { color: active ? colors.inkIslandText : colors.text },
                 ]}
               >
                 {label}
@@ -325,7 +326,7 @@ const ClockKnobDot = memo(
 
     return visible ? (
       <View
-        style={[styles.clockKnobDot, { backgroundColor: colors.onAccent }]}
+        style={[styles.clockKnobDot, { backgroundColor: colors.inkIslandText }]}
       />
     ) : null;
   })
@@ -976,14 +977,14 @@ function DateTimePickerContent({
                     <View
                       style={[
                         styles.clockArm,
-                        { backgroundColor: colors.accent },
+                        { backgroundColor: colors.inkIsland },
                       ]}
                     />
                     <Animated.View
                       style={[
                         styles.clockKnob,
                         {
-                          backgroundColor: colors.accent,
+                          backgroundColor: colors.inkIsland,
                           transform: [{ scale: knobScaleAnim }],
                         },
                       ]}
@@ -1000,7 +1001,7 @@ function DateTimePickerContent({
                   pointerEvents="none"
                   style={[
                     styles.clockCenter,
-                    { backgroundColor: colors.accent },
+                    { backgroundColor: colors.inkIsland },
                   ]}
                 />
 

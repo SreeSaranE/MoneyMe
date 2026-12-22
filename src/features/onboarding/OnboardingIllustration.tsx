@@ -12,7 +12,7 @@ interface OnboardingIllustrationProps {
  */
 export function OnboardingIllustration({ step }: OnboardingIllustrationProps) {
   const { width: W, height: H } = useWindowDimensions();
-  const { isDark } = useTheme();
+  const { colors } = useTheme();
 
   // Matching edge junction heights between consecutive screens
   const YA = H * 0.146;
@@ -22,7 +22,7 @@ export function OnboardingIllustration({ step }: OnboardingIllustrationProps) {
   const YF = H * 0.21;
   const YG = H * 0.52;
 
-  const strokeColor = isDark ? "#3F3F46" : "#D4D4D8";
+  const strokeColor = colors.borderStrong;
   const strokeOpacity = 0.9;
   const strokeWidth = 2.4;
 

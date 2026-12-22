@@ -22,19 +22,17 @@ import {
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { AccountPickerModal } from "@/components/AccountPickerModal";
 import { AmountNumpadModal } from "@/components/AmountNumpadModal";
 import { DateTimePickerModal } from "@/components/DateTimePickerModal";
 import { AmountStep } from "@/components/transaction-form";
 import { sharedStyles } from "@/components/transaction-form/shared";
 import {
   AccountLogo,
+  ArrowLeftIcon,
   ChevronIcon,
   CloseIcon,
   KeyboardAwareView,
-  PillButton,
-  SectionLabel,
-  SurfaceCard,
-  TopBar,
   TransferIcon,
 } from "@/components/ui";
 import {
@@ -44,15 +42,24 @@ import {
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { formatMinorCurrency, formatTransactionDate } from "@/utils/formatters";
+import {
+  formatTransactionDate,
+  formatTrimmedCurrency,
+} from "@/utils/formatters";
 import {
   applyNumpadKey,
+  applyQuickAmountPreset,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
 } from "@/utils/numpadUtils";
+import {
+  getNextSelfTransferStep,
+  getPrevSelfTransferStep,
+  getSelfTransferProgressSteps,
+} from "@/utils/wizardStepFlow";
 
 type TransferStep = "amount" | "from" | "to" | "details";
-type OpenTransferDrawer = "from" | "to" | null;
+type AccountModalField = "from" | "to" | null;
 
 const STEP_ORDER: Record<TransferStep, number> = {
   amount: 0,
@@ -64,8 +71,7 @@ const STEP_TRANSITION_DURATION_MS = 180;
 const STEP_SLIDE_DISTANCE_PX = 14;
 
 function formatBigTransferAmount(amountMinor: number, currency: string): string {
-  const formatted = formatMinorCurrency(amountMinor, currency);
-  return amountMinor % 100 === 0 ? formatted.slice(0, -3) : formatted;
+  return formatTrimmedCurrency(amountMinor, currency);
 }
 
 export default function SelfTransferScreen() {
@@ -78,7 +84,8 @@ export default function SelfTransferScreen() {
       ? parsedId
       : null;
 
-  const { colors, radii, spacing, typography } = useTheme();
+  const { colors, isDark, radii } = useTheme();
+  const cardShadow = isDark ? undefined : styles.lightCardShadow;
   const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
@@ -160,7 +167,14 @@ export default function SelfTransferScreen() {
   const [description, setDescription] = useState<string>(
     existingTx?.description ?? ""
   );
-  const [openDrawer, setOpenDrawer] = useState<OpenTransferDrawer>(null);
+  const [accountModalField, setAccountModalField] =
+    useState<AccountModalField>(null);
+  const lastAccountModalFieldRef = useRef<"from" | "to">("from");
+  if (accountModalField !== null) {
+    lastAccountModalFieldRef.current = accountModalField;
+  }
+  const activeAccountModalField =
+    accountModalField ?? lastAccountModalFieldRef.current;
   const [numpadOpen, setNumpadOpen] = useState(false);
   const [dtModalOpen, setDtModalOpen] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
@@ -185,7 +199,7 @@ export default function SelfTransferScreen() {
     setToAccount(defaultToAccount);
     setOccurredAt(Date.now());
     setDescription("");
-    setOpenDrawer(null);
+    setAccountModalField(null);
     setNumpadOpen(false);
     setDtModalOpen(false);
     setValidationError(null);
@@ -204,7 +218,7 @@ export default function SelfTransferScreen() {
       setToAccount(existingTx.toAccount ?? defaultToAccount);
       setOccurredAt(existingTx.occurredAt);
       setDescription(existingTx.description ?? "");
-      setOpenDrawer(null);
+      setAccountModalField(null);
       setNumpadOpen(false);
       setDtModalOpen(false);
       setValidationError(null);
@@ -298,21 +312,22 @@ export default function SelfTransferScreen() {
       navigateExit();
       return;
     }
-    if (step === "amount") {
+    const prevStep = getPrevSelfTransferStep(step, availableAccounts.length);
+    if (prevStep === null) {
       handlePromptCancel();
       return;
     }
-    if (step === "from") {
-      setStep("amount");
-      return;
+    if (step === "details") {
+      setAccountModalField(null);
     }
-    if (step === "to") {
-      setStep("from");
-      return;
-    }
-    setOpenDrawer(null);
-    setStep("to");
-  }, [isEditMode, step, navigateExit, handlePromptCancel]);
+    setStep(prevStep);
+  }, [
+    isEditMode,
+    step,
+    availableAccounts.length,
+    navigateExit,
+    handlePromptCancel,
+  ]);
 
   useEffect(() => {
     if (reduceMotion) {
@@ -398,6 +413,16 @@ export default function SelfTransferScreen() {
     [amountBuf]
   );
 
+  const handleQuickPresetPress = useCallback(
+    (addRupees: number) => {
+      const next = applyQuickAmountPreset(amountBuf, addRupees);
+      setValidationError(null);
+      setAmountBuf(next);
+      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+    },
+    [amountBuf]
+  );
+
   const handleNumpadBackspaceLongPress = useCallback(() => {
     setValidationError(null);
     setAmountBuf("");
@@ -412,22 +437,29 @@ export default function SelfTransferScreen() {
     }
     setAmountMinor(parsed);
     setValidationError(null);
-    setStep("from");
-  }, [amountBuf]);
+    setStep(getNextSelfTransferStep("amount", availableAccounts.length));
+  }, [amountBuf, availableAccounts.length]);
 
   const handleSelectFrom = useCallback(
     (selected: string) => {
       setFromAccount(selected);
       setValidationError(null);
-      if (selected.toLowerCase() === toAccount.toLowerCase()) {
+      const selectedLower = selected.toLowerCase();
+      const toIsValid =
+        toAccount.trim().length > 0 &&
+        toAccount.toLowerCase() !== selectedLower &&
+        availableAccounts.some(
+          (a) => a.toLowerCase() === toAccount.toLowerCase()
+        );
+      if (!toIsValid) {
         const fallbackTo =
-          availableAccounts.find(
-            (a) => a.toLowerCase() !== selected.toLowerCase()
-          ) ?? "";
+          availableAccounts.find((a) => a.toLowerCase() !== selectedLower) ??
+          "";
         setToAccount(fallbackTo);
       }
-      if (step === "details") {
-        setOpenDrawer(null);
+      if (step === "from") {
+        Keyboard.dismiss();
+        setStep(getNextSelfTransferStep("from", availableAccounts.length));
       }
     },
     [availableAccounts, step, toAccount]
@@ -440,11 +472,14 @@ export default function SelfTransferScreen() {
         setFromAccount(toAccount);
       }
       setToAccount(selected);
-      if (step === "details") {
-        setOpenDrawer(null);
+      if (step === "to") {
+        Keyboard.dismiss();
+        setStep(getNextSelfTransferStep("to", availableAccounts.length));
+      } else if (step === "details") {
+        setAccountModalField(null);
       }
     },
-    [fromAccount, step, toAccount]
+    [availableAccounts.length, fromAccount, step, toAccount]
   );
 
   const handleSelectFromInDetails = useCallback(
@@ -454,7 +489,7 @@ export default function SelfTransferScreen() {
         setToAccount(fromAccount);
       }
       setFromAccount(selected);
-      setOpenDrawer(null);
+      setAccountModalField(null);
     },
     [fromAccount, toAccount]
   );
@@ -578,22 +613,61 @@ export default function SelfTransferScreen() {
   if (hasEditingParam && existingTx === null && !isDeletingRef.current) {
     return (
       <SafeAreaView
-        style={[styles.screen, { backgroundColor: colors.bg }]}
+        style={[styles.screen, { backgroundColor: colors.canvas }]}
         edges={["top", "bottom"]}
       >
-        <TopBar variant="back" onBack={navigateExit} />
-        <View
-          style={[
-            styles.missingStateWrap,
-            { paddingHorizontal: spacing.screenX },
-          ]}
-        >
-          {!initialized ? (
-            <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
-              Loading transfer...
+        <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+          <Pressable
+            onPress={navigateExit}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+          </Pressable>
+          <View style={styles.topBarCenter}>
+            <Text
+              style={[styles.topBarTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              Self transfer
             </Text>
+          </View>
+          <View style={styles.topBarSpacer} />
+        </View>
+        <View style={styles.missingStateWrap}>
+          {!initialized ? (
+            <View
+              style={[
+                styles.missingCard,
+                cardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <Text style={[styles.missingSub, { color: colors.textSecondary }]}>
+                Loading transfer...
+              </Text>
+            </View>
           ) : (
-            <>
+            <View
+              style={[
+                styles.missingCard,
+                cardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
               <Text style={[styles.missingTitle, { color: colors.text }]}>
                 Transfer not found
               </Text>
@@ -602,14 +676,31 @@ export default function SelfTransferScreen() {
               >
                 This transfer may have been deleted or the link is invalid.
               </Text>
-              <PillButton
-                label="Go Back"
-                variant="primary"
-                size="md"
+              <Pressable
                 onPress={navigateExit}
-                style={styles.missingBtn}
-              />
-            </>
+                accessibilityRole="button"
+                accessibilityLabel="Go Back"
+                style={({ pressed }) => [
+                  styles.inlinePrimaryBtn,
+                  {
+                    backgroundColor: colors.inkIsland,
+                    borderColor: colors.inkIslandBorder,
+                    borderWidth: isDark ? 1 : 0,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.82 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.inlinePrimaryBtnText,
+                    { color: colors.inkIslandText },
+                  ]}
+                >
+                  Go Back
+                </Text>
+              </Pressable>
+            </View>
           )}
         </View>
       </SafeAreaView>
@@ -618,72 +709,83 @@ export default function SelfTransferScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.screen, { backgroundColor: colors.bg }]}
+      style={[styles.screen, { backgroundColor: colors.canvas }]}
       edges={["top", "bottom"]}
     >
-      <TopBar
-        variant={showBackButton ? "back" : "none"}
-        bordered
-        onBack={handleBack}
-        right={
-          <View style={styles.topBarRight}>
-            <View
-              style={[
-                styles.modePill,
-                {
-                  backgroundColor: colors.accentSoft,
-                  borderRadius: radii.pill,
-                },
-              ]}
-            >
-              <TransferIcon size={14} color={colors.accent} strokeWidth={2.1} />
-              <Text style={[styles.modePillText, { color: colors.accent }]}>
-                Self Transfer
-              </Text>
-            </View>
-            {!isEditMode ? (
-              <Pressable
-                onPress={handlePromptCancel}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel transfer"
-                style={({ pressed }) => [
-                  styles.cancelIconBtn,
-                  {
-                    backgroundColor: pressed
-                      ? colors.borderStrong
-                      : colors.surface,
-                    borderColor: colors.separator,
-                    borderRadius: radii.pill,
-                  },
-                ]}
-              >
-                <CloseIcon size={12} color={colors.textSecondary} />
-              </Pressable>
-            ) : null}
-          </View>
-        }
-      />
+      <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+        {showBackButton ? (
+          <Pressable
+            onPress={handleBack}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+          </Pressable>
+        ) : (
+          <View style={styles.topBarSpacer} />
+        )}
+
+        <View style={styles.topBarCenter}>
+          <Text
+            style={[styles.topBarTitle, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            Self transfer
+          </Text>
+        </View>
+
+        {!isEditMode ? (
+          <Pressable
+            onPress={handlePromptCancel}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel transfer"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <CloseIcon size={16} color={colors.text} strokeWidth={2} />
+          </Pressable>
+        ) : (
+          <View style={styles.topBarSpacer} />
+        )}
+      </View>
 
       {!isEditMode && step !== "details" ? (
-        <View
-          style={[styles.progressRow, { paddingHorizontal: spacing.screenX }]}
-        >
-          {(["amount", "from", "to"] as const).map((s, idx) => {
-            const currentIdx = step === "amount" ? 0 : step === "from" ? 1 : 2;
-            const filled = idx <= currentIdx;
-            return (
-              <View
-                key={s}
-                style={[
-                  styles.progressBar,
-                  {
-                    borderRadius: radii.pill,
-                    backgroundColor: filled ? colors.accent : colors.separator,
-                  },
-                ]}
-              />
+        <View style={styles.progressRow}>
+          {(() => {
+            const progressSteps = getSelfTransferProgressSteps(
+              availableAccounts.length
             );
-          })}
+            const currentIdx = progressSteps.indexOf(step);
+            return progressSteps.map((s, idx) => {
+              const filled = idx <= currentIdx;
+              return (
+                <View
+                  key={s}
+                  style={[
+                    styles.progressBar,
+                    {
+                      borderRadius: radii.pill,
+                      backgroundColor: filled
+                        ? colors.text
+                        : colors.separator,
+                    },
+                  ]}
+                />
+              );
+            });
+          })()}
         </View>
       ) : null}
 
@@ -709,16 +811,12 @@ export default function SelfTransferScreen() {
               isStepAmountValid={isStepAmountValid}
               validationError={validationError}
               onKeyPress={handleNumpadKeyPress}
+              onQuickPresetPress={handleQuickPresetPress}
               onBackspaceLongPress={handleNumpadBackspaceLongPress}
               onNext={handleAmountNext}
             />
           ) : step === "from" || step === "to" ? (
-            <View
-              style={[
-                sharedStyles.stepContainer,
-                { paddingHorizontal: spacing.screenX },
-              ]}
-            >
+            <View style={[sharedStyles.stepContainer, styles.stepPadX]}>
               <View style={sharedStyles.stepSummaryRow}>
                 <Pressable
                   onPress={() => {
@@ -728,9 +826,10 @@ export default function SelfTransferScreen() {
                   }}
                   style={({ pressed }) => [
                     sharedStyles.summaryChip,
+                    cardShadow,
                     {
                       backgroundColor: pressed ? colors.surface : colors.card,
-                      borderColor: colors.separator,
+                      borderColor: colors.cardBorderSoft,
                       borderRadius: radii.pill,
                     },
                   ]}
@@ -738,7 +837,7 @@ export default function SelfTransferScreen() {
                   <Text
                     style={[
                       sharedStyles.summaryChipText,
-                      { color: colors.accent },
+                      { color: colors.text },
                     ]}
                   >
                     {formatBigTransferAmount(amountMinor, currency)}
@@ -754,9 +853,10 @@ export default function SelfTransferScreen() {
                     }}
                     style={({ pressed }) => [
                       sharedStyles.summaryChip,
+                      cardShadow,
                       {
                         backgroundColor: pressed ? colors.surface : colors.card,
-                        borderColor: colors.separator,
+                        borderColor: colors.cardBorderSoft,
                         borderRadius: radii.pill,
                       },
                     ]}
@@ -779,13 +879,21 @@ export default function SelfTransferScreen() {
               </Text>
 
               {!hasEnoughAccounts ? (
-                <SurfaceCard style={styles.needAccountsCard}>
-                  <Text style={[typography.rowTitle, { color: colors.text }]}>
+                <View
+                  style={[
+                    styles.needAccountsCard,
+                    cardShadow,
+                    {
+                      backgroundColor: colors.card,
+                      borderColor: colors.cardBorderSoft,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.needAccountsTitle, { color: colors.text }]}>
                     Need at least 2 accounts
                   </Text>
                   <Text
                     style={[
-                      typography.body,
                       styles.needAccountsSub,
                       { color: colors.textSecondary },
                     ]}
@@ -793,13 +901,31 @@ export default function SelfTransferScreen() {
                     Add at least 2 accounts to record a self transfer between
                     them.
                   </Text>
-                  <PillButton
-                    label="Manage Accounts"
-                    variant="primary"
-                    size="md"
+                  <Pressable
                     onPress={() => router.push("/manage-accounts")}
-                  />
-                </SurfaceCard>
+                    accessibilityRole="button"
+                    accessibilityLabel="Manage Accounts"
+                    style={({ pressed }) => [
+                      styles.inlinePrimaryBtn,
+                      {
+                        backgroundColor: colors.inkIsland,
+                        borderColor: colors.inkIslandBorder,
+                        borderWidth: isDark ? 1 : 0,
+                        borderRadius: radii.pill,
+                        opacity: pressed ? 0.82 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.inlinePrimaryBtnText,
+                        { color: colors.inkIslandText },
+                      ]}
+                    >
+                      Manage Accounts
+                    </Text>
+                  </Pressable>
+                </View>
               ) : (
                 <>
                   <ScrollView
@@ -810,18 +936,20 @@ export default function SelfTransferScreen() {
                     <View
                       style={[
                         sharedStyles.bottomPickerTray,
+                        cardShadow,
                         {
                           backgroundColor: colors.card,
-                          borderColor: colors.separator,
-                          borderRadius: radii.md,
+                          borderColor: colors.cardBorderSoft,
                         },
                       ]}
                     >
-                      <SectionLabel tight style={sharedStyles.trayLabel}>
+                      <Text
+                        style={[sharedStyles.cardTitle, { color: colors.text }]}
+                      >
                         {step === "from"
-                          ? "Source Account"
-                          : "Destination Account"}
-                      </SectionLabel>
+                          ? "Source account"
+                          : "Destination account"}
+                      </Text>
                       <View style={sharedStyles.tagGrid}>
                         {(step === "from"
                           ? availableAccounts
@@ -839,16 +967,14 @@ export default function SelfTransferScreen() {
                                   ? handleSelectFrom(acc)
                                   : handleSelectTo(acc)
                               }
-                              style={[
+                              style={({ pressed }) => [
                                 sharedStyles.tagCard,
                                 {
                                   borderRadius: radii.pill,
                                   backgroundColor: active
                                     ? colors.text
                                     : colors.surface,
-                                  borderColor: active
-                                    ? colors.text
-                                    : colors.separator,
+                                  opacity: pressed ? 0.76 : 1,
                                 },
                               ]}
                             >
@@ -885,12 +1011,8 @@ export default function SelfTransferScreen() {
                         {validationError}
                       </Text>
                     ) : null}
-                    <PillButton
-                      label="Next"
-                      variant="primary"
-                      size="lg"
-                      fullWidth
-                      disabled={
+                    {(() => {
+                      const nextDisabled =
                         step === "from"
                           ? !availableAccounts.some(
                               (acc) =>
@@ -899,13 +1021,48 @@ export default function SelfTransferScreen() {
                           : !toAccountChoices.some(
                               (acc) =>
                                 acc.toLowerCase() === toAccount.toLowerCase()
-                            )
-                      }
-                      onPress={() => {
-                        setValidationError(null);
-                        setStep(step === "from" ? "to" : "details");
-                      }}
-                    />
+                            );
+                      return (
+                        <Pressable
+                          disabled={nextDisabled}
+                          accessibilityRole="button"
+                          accessibilityLabel="Next"
+                          accessibilityState={{ disabled: nextDisabled }}
+                          onPress={() => {
+                            setValidationError(null);
+                            setStep(
+                              getNextSelfTransferStep(
+                                step,
+                                availableAccounts.length
+                              )
+                            );
+                          }}
+                          style={({ pressed }) => [
+                            sharedStyles.primaryBtn,
+                            {
+                              backgroundColor: colors.inkIsland,
+                              borderColor: colors.inkIslandBorder,
+                              borderWidth: isDark ? 1 : 0,
+                              borderRadius: radii.pill,
+                              opacity: nextDisabled
+                                ? 0.4
+                                : pressed
+                                  ? 0.82
+                                  : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              sharedStyles.primaryBtnText,
+                              { color: colors.inkIslandText },
+                            ]}
+                          >
+                            Next
+                          </Text>
+                        </Pressable>
+                      );
+                    })()}
                   </View>
                 </>
               )}
@@ -916,10 +1073,7 @@ export default function SelfTransferScreen() {
               showsVerticalScrollIndicator={false}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
-              contentContainerStyle={[
-                styles.detailsContent,
-                { paddingHorizontal: spacing.screenX },
-              ]}
+              contentContainerStyle={styles.detailsContent}
             >
               <View style={styles.amountSection}>
                 <Pressable
@@ -940,7 +1094,7 @@ export default function SelfTransferScreen() {
                     numberOfLines={1}
                     adjustsFontSizeToFit
                     minimumFontScale={0.55}
-                    style={[styles.amountText, { color: colors.accent }]}
+                    style={[styles.amountText, { color: colors.text }]}
                   >
                     {formatBigTransferAmount(amountMinor, currency)}
                   </Text>
@@ -955,9 +1109,9 @@ export default function SelfTransferScreen() {
               <View
                 style={[
                   styles.transferCard,
+                  cardShadow,
                   {
-                    borderColor: colors.borderStrong,
-                    borderRadius: radii.md,
+                    borderColor: colors.cardBorderSoft,
                     backgroundColor: colors.card,
                   },
                 ]}
@@ -974,8 +1128,10 @@ export default function SelfTransferScreen() {
                   <Pressable
                     onPress={() => {
                       Keyboard.dismiss();
-                      setOpenDrawer((prev) => (prev === "from" ? null : "from"));
+                      setAccountModalField("from");
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`From account: ${fromAccount}. Choose account`}
                     style={({ pressed }) => [
                       styles.partyTrigger,
                       {
@@ -993,55 +1149,10 @@ export default function SelfTransferScreen() {
                     <ChevronIcon
                       size={12}
                       color={colors.textTertiary}
-                      direction="down"
+                      direction="right"
                     />
                   </Pressable>
                 </View>
-
-                {openDrawer === "from" ? (
-                  <View
-                    style={[
-                      styles.inlineDrawer,
-                      {
-                        backgroundColor: colors.surface,
-                        borderRadius: radii.md,
-                      },
-                    ]}
-                  >
-                    <View style={styles.chipWrap}>
-                      {availableAccounts.map((src) => {
-                        const active =
-                          src.toLowerCase() === fromAccount.toLowerCase();
-                        return (
-                          <PillButton
-                            key={src}
-                            label={src}
-                            variant={active ? "primary" : "card"}
-                            size="sm"
-                            leading={
-                              <AccountLogo
-                                name={src}
-                                size={18}
-                                shape="circle"
-                                selected={active}
-                              />
-                            }
-                            style={
-                              active
-                                ? undefined
-                                : {
-                                    backgroundColor: colors.card,
-                                    borderWidth: 1,
-                                    borderColor: colors.separator,
-                                  }
-                            }
-                            onPress={() => handleSelectFromInDetails(src)}
-                          />
-                        );
-                      })}
-                    </View>
-                  </View>
-                ) : null}
 
                 <View style={styles.swapDividerRow}>
                   <View
@@ -1060,14 +1171,13 @@ export default function SelfTransferScreen() {
                         backgroundColor: pressed
                           ? colors.borderStrong
                           : colors.surface,
-                        borderColor: colors.separator,
                         borderRadius: radii.pill,
                       },
                     ]}
                   >
                     <TransferIcon
                       size={14}
-                      color={colors.accent}
+                      color={colors.text}
                       strokeWidth={2}
                     />
                   </Pressable>
@@ -1091,8 +1201,10 @@ export default function SelfTransferScreen() {
                   <Pressable
                     onPress={() => {
                       Keyboard.dismiss();
-                      setOpenDrawer((prev) => (prev === "to" ? null : "to"));
+                      setAccountModalField("to");
                     }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`To account: ${toAccount}. Choose account`}
                     style={({ pressed }) => [
                       styles.partyTrigger,
                       {
@@ -1110,64 +1222,19 @@ export default function SelfTransferScreen() {
                     <ChevronIcon
                       size={12}
                       color={colors.textTertiary}
-                      direction="down"
+                      direction="right"
                     />
                   </Pressable>
                 </View>
-
-                {openDrawer === "to" ? (
-                  <View
-                    style={[
-                      styles.inlineDrawer,
-                      {
-                        backgroundColor: colors.surface,
-                        borderRadius: radii.md,
-                      },
-                    ]}
-                  >
-                    <View style={styles.chipWrap}>
-                      {availableAccounts.map((dst) => {
-                        const active =
-                          dst.toLowerCase() === toAccount.toLowerCase();
-                        return (
-                          <PillButton
-                            key={dst}
-                            label={dst}
-                            variant={active ? "primary" : "card"}
-                            size="sm"
-                            leading={
-                              <AccountLogo
-                                name={dst}
-                                size={18}
-                                shape="circle"
-                                selected={active}
-                              />
-                            }
-                            style={
-                              active
-                                ? undefined
-                                : {
-                                    backgroundColor: colors.card,
-                                    borderWidth: 1,
-                                    borderColor: colors.separator,
-                                  }
-                            }
-                            onPress={() => handleSelectTo(dst)}
-                          />
-                        );
-                      })}
-                    </View>
-                  </View>
-                ) : null}
               </View>
 
               <View
                 style={[
                   styles.detailList,
+                  cardShadow,
                   {
                     backgroundColor: colors.card,
-                    borderColor: colors.separator,
-                    borderRadius: radii.md,
+                    borderColor: colors.cardBorderSoft,
                   },
                 ]}
               >
@@ -1214,7 +1281,7 @@ export default function SelfTransferScreen() {
                   style={[
                     styles.detailRow,
                     {
-                      borderTopWidth: 1,
+                      borderTopWidth: StyleSheet.hairlineWidth,
                       borderTopColor: colors.separator,
                     },
                   ]}
@@ -1246,23 +1313,49 @@ export default function SelfTransferScreen() {
                   </Text>
                 ) : null}
 
-                <PillButton
-                  label={isEditMode ? "Save Changes" : "Confirm Transfer"}
-                  variant="primary"
-                  size="lg"
-                  fullWidth
+                <Pressable
                   onPress={handleSave}
-                />
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isEditMode ? "Save Changes" : "Confirm Transfer"
+                  }
+                  style={({ pressed }) => [
+                    sharedStyles.primaryBtn,
+                    {
+                      backgroundColor: colors.inkIsland,
+                      borderColor: colors.inkIslandBorder,
+                      borderWidth: isDark ? 1 : 0,
+                      borderRadius: radii.pill,
+                      opacity: pressed ? 0.82 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      sharedStyles.primaryBtnText,
+                      { color: colors.inkIslandText },
+                    ]}
+                  >
+                    {isEditMode ? "Save Changes" : "Confirm Transfer"}
+                  </Text>
+                </Pressable>
 
                 {isEditMode ? (
-                  <PillButton
-                    label="Delete Transfer"
-                    variant="dangerText"
-                    size="md"
-                    fullWidth
+                  <Pressable
                     onPress={handleDelete}
-                    style={styles.deleteBtn}
-                  />
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete Transfer"
+                    style={({ pressed }) => [
+                      styles.deleteBtn,
+                      pressed && { opacity: 0.65 },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.deleteBtnText, { color: colors.danger }]}
+                    >
+                      Delete Transfer
+                    </Text>
+                  </Pressable>
                 ) : null}
               </View>
             </ScrollView>
@@ -1281,6 +1374,24 @@ export default function SelfTransferScreen() {
           setNumpadOpen(false);
         }}
         onClose={() => setNumpadOpen(false)}
+      />
+
+      <AccountPickerModal
+        visible={accountModalField !== null}
+        title={activeAccountModalField === "to" ? "To Account" : "From Account"}
+        subtitle="Select an account"
+        accounts={availableAccounts}
+        selectedAccount={
+          activeAccountModalField === "to" ? toAccount : fromAccount
+        }
+        onSelect={(chosen) => {
+          if (activeAccountModalField === "to") {
+            handleSelectTo(chosen);
+          } else {
+            handleSelectFromInDetails(chosen);
+          }
+        }}
+        onClose={() => setAccountModalField(null)}
       />
 
       <DateTimePickerModal
@@ -1309,34 +1420,47 @@ const styles = StyleSheet.create({
   stepContainer: {
     flex: 1,
   },
-  topBarRight: {
+  stepPadX: {
+    paddingHorizontal: 18,
+  },
+  lightCardShadow: {
+    boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
+  },
+  topBar: {
+    minHeight: 54,
+    paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
   },
-  modePill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  modePillText: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  cancelIconBtn: {
-    width: 30,
-    height: 30,
-    borderWidth: 1,
+  topBarBtn: {
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
+  },
+  topBarSpacer: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
+  },
+  topBarCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  topBarTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
   },
   progressRow: {
     flexDirection: "row",
     gap: 6,
-    paddingTop: 10,
+    paddingHorizontal: 18,
+    paddingTop: 4,
     paddingBottom: 4,
   },
   progressBar: {
@@ -1344,19 +1468,42 @@ const styles = StyleSheet.create({
     height: 3,
   },
   needAccountsCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
     alignItems: "center",
-    paddingVertical: 24,
+    paddingVertical: 28,
+    paddingHorizontal: 22,
     gap: 8,
   },
+  needAccountsTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 16,
+    lineHeight: 22,
+  },
   needAccountsSub: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
     textAlign: "center",
     marginBottom: 6,
+  },
+  inlinePrimaryBtn: {
+    height: 40,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  inlinePrimaryBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
   },
   pickerScrollContent: {
     paddingBottom: 12,
   },
   detailsContent: {
     flexGrow: 1,
+    paddingHorizontal: 18,
     paddingTop: 6,
     paddingBottom: 24,
   },
@@ -1372,7 +1519,7 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
   },
   amountText: {
-    fontFamily: FONT_FAMILY.semiBold,
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 42,
     letterSpacing: -1.4,
     lineHeight: 48,
@@ -1381,24 +1528,25 @@ const styles = StyleSheet.create({
   amountHint: {
     fontFamily: FONT_FAMILY.regular,
     fontSize: 12,
-    marginTop: 4,
+    marginTop: 2,
   },
   transferCard: {
-    borderWidth: 1.25,
-    borderStyle: "dashed",
-    paddingHorizontal: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    paddingHorizontal: 18,
     paddingVertical: 8,
-    marginBottom: 14,
+    marginBottom: 12,
   },
   transferRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    minHeight: 50,
+    minHeight: 52,
     gap: 12,
   },
   transferLabel: {
-    fontFamily: FONT_FAMILY.medium,
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 13.5,
   },
   partyTrigger: {
@@ -1422,27 +1570,20 @@ const styles = StyleSheet.create({
   },
   swapDividerLine: {
     flex: 1,
-    height: 1,
+    height: StyleSheet.hairlineWidth,
   },
   swapButton: {
-    width: 30,
-    height: 30,
-    borderWidth: StyleSheet.hairlineWidth,
+    width: 32,
+    height: 32,
     alignItems: "center",
     justifyContent: "center",
   },
-  inlineDrawer: {
-    padding: 10,
-    marginBottom: 8,
-  },
-  chipWrap: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
   detailList: {
+    borderRadius: 24,
     borderWidth: 1,
-    paddingHorizontal: 16,
+    borderCurve: "continuous",
+    paddingHorizontal: 18,
+    paddingVertical: 4,
     marginBottom: 18,
   },
   detailRow: {
@@ -1453,7 +1594,7 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   detailKey: {
-    fontFamily: FONT_FAMILY.medium,
+    fontFamily: FONT_FAMILY.regular,
     fontSize: 13.5,
   },
   detailValBtn: {
@@ -1482,14 +1623,29 @@ const styles = StyleSheet.create({
   bottomActions: {
     marginTop: "auto",
     paddingTop: 12,
-    gap: 8,
+    gap: 6,
   },
   deleteBtn: {
-    marginTop: 2,
+    alignSelf: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  deleteBtnText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 14,
+    lineHeight: 18,
   },
   missingStateWrap: {
     flex: 1,
     justifyContent: "center",
+    paddingHorizontal: 18,
+  },
+  missingCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    paddingVertical: 28,
+    paddingHorizontal: 22,
     alignItems: "center",
     gap: 8,
   },
@@ -1501,8 +1657,6 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.regular,
     fontSize: 13.5,
     textAlign: "center",
-  },
-  missingBtn: {
-    marginTop: 8,
+    marginBottom: 6,
   },
 });
