@@ -10,8 +10,10 @@ import { useFonts } from "expo-font";
 import { Stack } from "expo-router";
 import { ShareIntentProvider } from "expo-share-intent";
 import { AppState, View } from "react-native";
+import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { ToastBanner } from "@/components/ToastBanner";
+import { BottomSheetPortalHost, BottomSheetPortalProvider } from "@/components/ui/BottomSheetPortal";
 import { ShareIntentListener } from "@/features/share-intake/ShareIntentListener";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
@@ -52,24 +54,31 @@ function RootNavigator() {
   const screenOptions = useMemo<StackScreenOptions>(
     () => ({
       headerShown: false,
-      animation: reduceMotion ? "none" : "slide_from_right",
-      contentStyle: { backgroundColor: colors.bg },
+      animation: reduceMotion ? "none" : "ios_from_right",
+      ...(reduceMotion ? null : { animationDuration: 260 }),
+      contentStyle: { backgroundColor: colors.canvas },
     }),
-    [colors.bg, reduceMotion]
+    [colors.canvas, reduceMotion]
   );
 
   const fadeScreenOptions = useMemo<StackScreenOptions>(
-    () => ({ animation: reduceMotion ? "none" : "fade" }),
+    () => ({
+      animation: reduceMotion ? "none" : "fade",
+      ...(reduceMotion ? null : { animationDuration: 240 }),
+    }),
     [reduceMotion]
   );
 
   const formScreenOptions = useMemo<StackScreenOptions>(
-    () => ({ animation: reduceMotion ? "none" : "fade_from_bottom" }),
+    () => ({
+      animation: reduceMotion ? "none" : "fade_from_bottom",
+      ...(reduceMotion ? null : { animationDuration: 240 }),
+    }),
     [reduceMotion]
   );
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+    <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <ShareIntentListener />
       {!isBootstrapped ? null : (
         <Stack screenOptions={screenOptions}>
@@ -88,6 +97,7 @@ function RootNavigator() {
           </Stack.Protected>
         </Stack>
       )}
+      <BottomSheetPortalHost />
       <ToastBanner />
     </View>
   );
@@ -113,9 +123,13 @@ export default function RootLayout() {
         resetOnBackground: false,
       }}
     >
-      <ThemeProvider>
-        <RootNavigator />
-      </ThemeProvider>
+      <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
+        <ThemeProvider>
+          <BottomSheetPortalProvider>
+            <RootNavigator />
+          </BottomSheetPortalProvider>
+        </ThemeProvider>
+      </KeyboardProvider>
     </ShareIntentProvider>
   );
 }

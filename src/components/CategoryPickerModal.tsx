@@ -4,13 +4,10 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
-  useRef,
   useState,
-  type ComponentRef,
 } from "react";
 import {
   Keyboard,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -19,7 +16,6 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   BottomSheetModal,
@@ -38,7 +34,6 @@ import {
   rankCategoriesForMerchant,
 } from "@/features/categorization/categorySuggestions";
 import type { CashflowDirection } from "@/features/parser/types";
-import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import { FONT_FAMILY, useTheme } from "@/theme";
 
 export interface CategoryPickerModalProps {
@@ -174,20 +169,11 @@ export function CategoryPickerModal({
   onDismissed,
 }: CategoryPickerModalProps) {
   const { colors, radii } = useTheme();
-  const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const backdropRef = useRef<ComponentRef<typeof View>>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [backdropHeight, setBackdropHeight] = useState(0);
   const [keepActive, setKeepActive] = useState(visible);
   const isActive = visible || keepActive;
-
-  const {
-    overlap: keyboardOverlap,
-    keyboardVisible,
-    onLayout: handleKeyboardLayout,
-  } = useAndroidKeyboardOverlap(backdropRef, isActive);
 
   useEffect(() => {
     if (visible) {
@@ -198,7 +184,6 @@ export function CategoryPickerModal({
 
   const handleDismissed = useCallback(() => {
     setKeepActive(false);
-    setBackdropHeight(0);
     setSearchQuery("");
     onDismissed?.();
   }, [onDismissed]);
@@ -289,21 +274,7 @@ export function CategoryPickerModal({
     onRequestCreate,
   ]);
 
-  const effectiveAndroidKeyboardInset =
-    Platform.OS === "android" ? keyboardOverlap : 0;
-  const availableViewport =
-    backdropHeight > 0 ? backdropHeight : windowHeight;
-  const topGuard =
-    Platform.OS === "ios"
-      ? Math.max(insets.top, 20)
-      : Math.max(insets.top, 16);
-  const sheetMaxHeight = Math.max(280, availableViewport - topGuard);
-  const sheetBottomPadding = keyboardVisible
-    ? effectiveAndroidKeyboardInset + 14
-    : Math.max(insets.bottom, 22);
-  const scrollMaxHeight = keyboardVisible
-    ? Math.max(160, Math.round((availableViewport - effectiveAndroidKeyboardInset) * 0.5))
-    : Math.round(availableViewport * 0.56);
+  const scrollMaxHeight = Math.round(windowHeight * 0.56);
 
   const directionWord = direction === "credit" ? "income" : "expense";
 
@@ -313,12 +284,7 @@ export function CategoryPickerModal({
       onClose={handleClose}
       onDismissed={handleDismissed}
       backdropAccessibilityLabel="Close category picker"
-      backdropRef={backdropRef}
-      onBackdropLayout={(e) => {
-        setBackdropHeight(e.nativeEvent.layout.height);
-        handleKeyboardLayout();
-      }}
-      avoidKeyboardOnIos
+      avoidKeyboard
       sheetStyle={[
         styles.sheetPanel,
         {
@@ -326,8 +292,6 @@ export function CategoryPickerModal({
           borderTopLeftRadius: radii.sheet,
           borderTopRightRadius: radii.sheet,
           borderTopColor: colors.separator,
-          maxHeight: sheetMaxHeight,
-          paddingBottom: sheetBottomPadding,
         },
       ]}
     >

@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Alert,
   Keyboard,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -31,7 +30,6 @@ import {
   type PickedBackupFile,
 } from "@/features/backup/backupFiles";
 import { MAX_USER_NAME_LENGTH } from "@/features/onboarding/userName";
-import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import {
   useTransactionStore,
   type ThemePreference,
@@ -161,14 +159,6 @@ function EditNameSheet({
   onSave,
 }: EditNameSheetProps) {
   const { colors, isDark, radii } = useTheme();
-  const insets = useSafeAreaInsets();
-  const backdropRef = useRef<ComponentRef<typeof View> | null>(null);
-  const {
-    overlap,
-    keyboardVisible,
-    onLayout: handleBackdropLayout,
-  } = useAndroidKeyboardOverlap(backdropRef, visible);
-
   const [draft, setDraft] = useState(initialName);
 
   useEffect(() => {
@@ -189,19 +179,12 @@ function EditNameSheet({
     }
   };
 
-  const sheetBottomPadding =
-    Platform.OS !== "ios" && keyboardVisible
-      ? overlap + 16
-      : Math.max(insets.bottom, 22);
-
   return (
     <BottomSheetModal
       visible={visible}
       onClose={handleClose}
       backdropAccessibilityLabel="Close display name editor"
-      backdropRef={backdropRef}
-      onBackdropLayout={handleBackdropLayout}
-      avoidKeyboardOnIos
+      avoidKeyboard
       sheetStyle={[
         styles.sheet,
         {
@@ -210,7 +193,6 @@ function EditNameSheet({
           borderTopRightRadius: radii.sheet,
           borderTopWidth: StyleSheet.hairlineWidth,
           borderColor: colors.separator,
-          paddingBottom: sheetBottomPadding,
         },
       ]}
     >

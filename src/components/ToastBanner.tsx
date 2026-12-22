@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Animated,
   Easing,
@@ -8,10 +8,15 @@ import {
   View,
 } from "react-native";
 import { router } from "expo-router";
+import { useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
+import Reanimated, {
+  useAnimatedStyle,
+  useDerivedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StatusDot, type StatusDotTone } from "@/components/ui/StatusDot";
-import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import {
   useTransactionStore,
@@ -19,7 +24,6 @@ import {
   type ToastTone,
 } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { computeToastBottomOffset } from "@/utils/keyboardAvoidance";
 
 const TONE_DOT_MAP: Record<ToastTone, StatusDotTone> = {
   success: "success",
@@ -40,12 +44,24 @@ export function ToastBanner({ bottomOffset = 16 }: { bottomOffset?: number }) {
   const insets = useSafeAreaInsets();
   const { colors, isDark, radii } = useTheme();
   const reduceMotion = useReduceMotion();
-  const anchorRef = useRef<ComponentRef<typeof View>>(null);
-  const {
-    overlap: keyboardOverlap,
-    keyboardVisible,
-    onLayout: handleAnchorLayout,
-  } = useAndroidKeyboardOverlap(anchorRef, true);
+  const baseBottom = Math.max(insets.bottom, 16) + bottomOffset;
+  const { height: kbHeight } = useReanimatedKeyboardAnimation();
+  const smoothKbHeight = useDerivedValue(() => {
+    const target = Math.abs(kbHeight.value);
+    return reduceMotion
+      ? target
+      : withSpring(target, {
+          damping: 26,
+          stiffness: 260,
+          mass: 0.85,
+          overshootClamping: false,
+        });
+  }, [reduceMotion]);
+  const keyboardShiftStyle = useAnimatedStyle(() => {
+    const targetBottom = Math.max(0, smoothKbHeight.value) + 16;
+    const shift = Math.max(0, targetBottom - baseBottom);
+    return { transform: [{ translateY: -shift }] };
+  }, [baseBottom]);
   const [renderedToast, setRenderedToast] = useState<ToastMessage | null>(toast);
   const renderedToastRef = useRef<ToastMessage | null>(toast);
   renderedToastRef.current = renderedToast;
@@ -128,13 +144,6 @@ export function ToastBanner({ bottomOffset = 16 }: { bottomOffset?: number }) {
     outputRange: [0.96, 1],
   });
 
-  const bottomPosition = computeToastBottomOffset({
-    insetBottom: insets.bottom,
-    bottomOffset,
-    keyboardVisible,
-    keyboardOverlap,
-  });
-
   const handleActionPress = () => {
     const action = activeToast?.action;
     if (!action || !toast) {
@@ -155,69 +164,75 @@ export function ToastBanner({ bottomOffset = 16 }: { bottomOffset?: number }) {
 
   return (
     <View
-      ref={anchorRef}
       pointerEvents="box-none"
       collapsable={false}
       style={styles.anchor}
-      onLayout={handleAnchorLayout}
     >
       {activeToast ? (
-        <Animated.View
+        <Reanimated.View
           pointerEvents="box-none"
           style={[
             styles.wrapper,
-            {
-              bottom: bottomPosition,
-              opacity: progress,
-              transform: [{ translateY }, { scale }],
-            },
+            { bottom: baseBottom },
+            keyboardShiftStyle,
           ]}
         >
-          <Pressable
-            onPress={dismissToast}
-            disabled={!toast}
+          <Animated.View
+            pointerEvents="box-none"
             style={[
-              styles.container,
+              styles.toastAnimator,
               {
-                backgroundColor: colors.text,
-                borderRadius: radii.lg,
-                borderCurve: "continuous",
+                opacity: progress,
+                transform: [{ translateY }, { scale }],
               },
             ]}
-            accessibilityRole="alert"
           >
-            <StatusDot size={7} tone={TONE_DOT_MAP[activeToast.tone]} />
-            <Text
-              style={[styles.message, { color: colors.bg }]}
-              numberOfLines={2}
+            <Pressable
+              onPress={dismissToast}
+              disabled={!toast}
+              style={[
+                styles.container,
+                {
+                  backgroundColor: colors.text,
+                  borderRadius: radii.lg,
+                  borderCurve: "continuous",
+                },
+              ]}
+              accessibilityRole="alert"
             >
-              {activeToast.message}
-            </Text>
-            {activeToast.action ? (
-              <Pressable
-                onPress={handleActionPress}
-                disabled={!toast}
-                hitSlop={6}
-                accessibilityRole="button"
-                accessibilityLabel={activeToast.action.label}
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  {
-                    borderRadius: radii.pill,
-                    backgroundColor: isDark
-                      ? "rgba(11, 12, 16, 0.14)"
-                      : "rgba(255, 255, 255, 0.18)",
-                    opacity: pressed ? 0.72 : 1,
-                  },
-                ]}
+              <StatusDot size={7} tone={TONE_DOT_MAP[activeToast.tone]} />
+              <Text
+                style={[styles.message, { color: colors.bg }]}
+                numberOfLines={2}
               >
-                <Text style={[styles.actionText, { color: colors.bg }]}>
-                  {activeToast.action.label}
-                </Text>
-              </Pressable>
-            ) : null}
-          </Pressable>
-        </Animated.View>
+                {activeToast.message}
+              </Text>
+              {activeToast.action ? (
+                <Pressable
+                  onPress={handleActionPress}
+                  disabled={!toast}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel={activeToast.action.label}
+                  style={({ pressed }) => [
+                    styles.actionBtn,
+                    {
+                      borderRadius: radii.pill,
+                      backgroundColor: isDark
+                        ? "rgba(11, 12, 16, 0.14)"
+                        : "rgba(255, 255, 255, 0.18)",
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.actionText, { color: colors.bg }]}>
+                    {activeToast.action.label}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </Pressable>
+          </Animated.View>
+        </Reanimated.View>
       ) : null}
     </View>
   );
@@ -230,14 +245,18 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    zIndex: 100,
+    zIndex: 1000,
   },
   wrapper: {
     position: "absolute",
     left: 16,
     right: 16,
     alignItems: "center",
-    zIndex: 100,
+    zIndex: 1000,
+  },
+  toastAnimator: {
+    maxWidth: "100%",
+    alignItems: "center",
   },
   container: {
     flexDirection: "row",

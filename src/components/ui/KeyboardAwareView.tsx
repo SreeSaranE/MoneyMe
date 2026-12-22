@@ -1,13 +1,6 @@
-import { useRef, type ComponentRef, type ReactNode } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from "react-native";
-
-import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
+import type { ReactNode } from "react";
+import type { StyleProp, ViewStyle } from "react-native";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 interface KeyboardAwareViewProps {
   children: ReactNode;
@@ -16,38 +9,21 @@ interface KeyboardAwareViewProps {
 }
 
 /**
- * Avoids the Android `KeyboardAvoidingView` bounce glitch when running under
- * `adjustResize`, where `keyboardDidShow` fires before `_onLayout` receives the
- * resized frame and temporarily applies duplicate bottom padding.
+ * Wraps screens/forms with `react-native-keyboard-controller`'s native
+ * `KeyboardAvoidingView` for smooth 1:1 IME tracking on Android and iOS.
  */
 export function KeyboardAwareView({
   children,
   style,
   enabled = true,
 }: KeyboardAwareViewProps) {
-  const containerRef = useRef<ComponentRef<typeof View>>(null);
-  const { overlap: paddingBottom, onLayout: handleLayout } =
-    useAndroidKeyboardOverlap(containerRef, Platform.OS !== "ios" && enabled);
-
-  if (Platform.OS === "ios") {
-    return (
-      <KeyboardAvoidingView
-        style={style}
-        behavior="padding"
-        enabled={enabled}
-      >
-        {children}
-      </KeyboardAvoidingView>
-    );
-  }
-
   return (
-    <View
-      ref={containerRef}
-      style={[style, paddingBottom > 0 ? { paddingBottom } : null]}
-      onLayout={handleLayout}
+    <KeyboardAvoidingView
+      style={style}
+      behavior="padding"
+      enabled={enabled}
     >
       {children}
-    </View>
+    </KeyboardAvoidingView>
   );
 }
