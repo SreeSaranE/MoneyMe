@@ -28,6 +28,7 @@ import {
 } from "@/components/TransactionFilterModal";
 import {
   AccountLogo,
+  AnimatedPaneTransition,
   ArrowLeftIcon,
   CategoryBadge,
   CloseIcon,
@@ -746,6 +747,20 @@ export default function TransactionsScreen() {
         ) : null}
       </View>
 
+      <AnimatedPaneTransition
+        style={styles.listFlex}
+        transitionKey={directionFilter}
+        orderIndex={
+          directionFilter === "debit"
+            ? 1
+            : directionFilter === "credit"
+              ? 2
+              : directionFilter === "transfer"
+                ? 3
+                : 0
+        }
+        distance={12}
+      >
       <FlatList
         data={listItems}
         keyExtractor={keyExtractor}
@@ -852,6 +867,7 @@ export default function TransactionsScreen() {
           )
         }
       />
+      </AnimatedPaneTransition>
 
       <TransactionFilterModal
         visible={filterModalOpen}
@@ -878,6 +894,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
+  },
+  listFlex: {
+    flex: 1,
   },
   topBarBtn: {
     width: 44,

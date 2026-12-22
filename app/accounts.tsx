@@ -13,6 +13,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
   AccountLogo,
+  AnimatedPaneTransition,
   ArrowDownIcon,
   ArrowLeftIcon,
   ArrowUpIcon,
@@ -241,6 +242,11 @@ export default function AccountsScreen() {
           />
         }
       >
+        <AnimatedPaneTransition
+          transitionKey={periodMode}
+          orderIndex={periodMode === "all" ? 0 : 1}
+          distance={14}
+        >
         {/* Hero Balance Card */}
         <View
           style={[
@@ -646,6 +652,7 @@ export default function AccountsScreen() {
             />
           </Pressable>
         ) : null}
+        </AnimatedPaneTransition>
       </ScrollView>
     </SafeAreaView>
   );
