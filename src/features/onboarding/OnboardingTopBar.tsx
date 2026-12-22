@@ -3,7 +3,7 @@ import { Animated, Easing, Pressable, StyleSheet, View } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { ChevronIcon } from "@/components/ui";
+import { ArrowLeftIcon } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTheme } from "@/theme";
 import { ProgressDots } from "./ProgressDots";
@@ -17,7 +17,7 @@ export function OnboardingTopBar() {
   const pathname = usePathname();
   const step = stepFromPathname(pathname);
   const router = useRouter();
-  const { colors, spacing } = useTheme();
+  const { colors, radii, spacing } = useTheme();
   const insets = useSafeAreaInsets();
   const reduceMotion = useReduceMotion();
 
@@ -72,14 +72,16 @@ export function OnboardingTopBar() {
               }
               style={({ pressed }) => [
                 styles.back,
-                { opacity: pressed ? 0.5 : 1 },
+                {
+                  borderRadius: radii.pill,
+                  backgroundColor: pressed ? colors.surface : "transparent",
+                },
               ]}
             >
-              <ChevronIcon
+              <ArrowLeftIcon
                 size={20}
                 color={colors.text}
-                strokeWidth={2.2}
-                direction="left"
+                strokeWidth={2}
               />
             </Pressable>
           </Animated.View>
@@ -114,6 +116,7 @@ const styles = StyleSheet.create({
   back: {
     width: 44,
     height: 44,
+    alignItems: "center",
     justifyContent: "center",
   },
 });

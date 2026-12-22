@@ -3,6 +3,7 @@ import {
   useDeferredValue,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -10,6 +11,7 @@ import {
   Keyboard,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,26 +21,21 @@ import {
 import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { HomeTransactionRow } from "@/components/home/HomeTransactionRow";
 import {
   TransactionFilterModal,
   type TransactionFilterDraft,
 } from "@/components/TransactionFilterModal";
-import { TransactionRow } from "@/components/TransactionRow";
 import {
   AccountLogo,
+  ArrowLeftIcon,
   CategoryBadge,
   CloseIcon,
+  EyeIcon,
+  EyeOffIcon,
   FilterIcon,
-  PillButton,
   SearchIcon,
-  SectionLabel,
-  SegmentedControl,
   StatusDot,
-  StatusPill,
-  SurfaceCard,
-  TagIcon,
-  TopBar,
-  type SegmentOption,
 } from "@/components/ui";
 import type { TransactionWithDetails } from "@/data/db/types";
 import {
@@ -70,7 +67,7 @@ type TransactionListItem =
       kind: "header";
       key: string;
       title: string;
-      isFirstSection: boolean;
+      count: number;
     }
   | {
       kind: "row";
@@ -80,15 +77,15 @@ type TransactionListItem =
       isLastInSection: boolean;
     };
 
-const DIRECTION_OPTIONS: readonly SegmentOption<DirectionFilter>[] = [
-  { value: "all", label: "All" },
-  { value: "debit", label: "Expense" },
-  { value: "credit", label: "Income" },
-  { value: "transfer", label: "Transfers" },
+const DIRECTION_OPTIONS: readonly { key: DirectionFilter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "debit", label: "Expense" },
+  { key: "credit", label: "Income" },
+  { key: "transfer", label: "Transfers" },
 ];
 
 export default function TransactionsScreen() {
-  const { colors, radii, spacing, typography } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const {
     account: accountParam,
     category: categoryParam,
@@ -105,8 +102,8 @@ export default function TransactionsScreen() {
   const transactions = useTransactionStore((s) => s.transactions);
   const categories = useTransactionStore((s) => s.categories);
   const storeAccounts = useTransactionStore((s) => s.accounts);
-  const uncategorizedCount = useTransactionStore((s) => s.uncategorizedCount);
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
+  const toggleHideAmounts = useTransactionStore((s) => s.toggleHideAmounts);
   const refresh = useTransactionStore((s) => s.refresh);
 
   const normalizedAccountParam = useMemo(
@@ -148,6 +145,8 @@ export default function TransactionsScreen() {
     () => normalizedDirectionParam
   );
   const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setAccountFilter(normalizedAccountParam);
@@ -168,6 +167,35 @@ export default function TransactionsScreen() {
   useEffect(() => {
     setDirectionFilter(normalizedDirectionParam);
   }, [normalizedDirectionParam]);
+
+  useEffect(() => {
+    return () => {
+      if (refreshTimerRef.current !== null) {
+        clearTimeout(refreshTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleBack = useCallback(() => {
+    Keyboard.dismiss();
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/");
+    }
+  }, []);
+
+  const handleRefresh = useCallback(() => {
+    if (refreshTimerRef.current !== null) {
+      clearTimeout(refreshTimerRef.current);
+    }
+    setRefreshing(true);
+    refresh();
+    refreshTimerRef.current = setTimeout(() => {
+      refreshTimerRef.current = null;
+      setRefreshing(false);
+    }, 220);
+  }, [refresh]);
 
   const activeCategoryRecord = useMemo(() => {
     if (!categoryFilter || categoryFilter.kind !== "id") {
@@ -277,12 +305,10 @@ export default function TransactionsScreen() {
   const summaryValueColor = hideAmounts
     ? colors.textSecondary
     : summaryHeadline.tone === "success"
-      ? colors.success
-      : summaryHeadline.tone === "danger"
-        ? colors.danger
-        : summaryHeadline.tone === "accent"
-          ? colors.accent
-          : colors.text;
+      ? colors.accentGreen
+      : summaryHeadline.tone === "accent"
+        ? colors.accent
+        : colors.text;
 
   const listItems = useMemo<TransactionListItem[]>(() => {
     const sections = groupTransactionsByMonth(filteredTransactions);
@@ -293,7 +319,7 @@ export default function TransactionsScreen() {
         kind: "header",
         key: `header-${section.key}`,
         title: section.title,
-        isFirstSection: sIdx === 0,
+        count: section.data.length,
       });
       const len = section.data.length;
       for (let i = 0; i < len; i += 1) {
@@ -319,44 +345,59 @@ export default function TransactionsScreen() {
     });
   }, []);
 
+  const handleClearAllFilters = useCallback(() => {
+    setAccountFilter(null);
+    setCategoryFilter(null);
+    setMonthFilter(null);
+    setDateFilter(null);
+    setSearchQuery("");
+    setDirectionFilter("all");
+  }, []);
+
   const keyExtractor = useCallback(
     (item: TransactionListItem) => item.key,
     []
   );
 
+  const cardShadow = isDark ? undefined : styles.lightCardShadow;
+
   const renderItem = useCallback(
     ({ item }: ListRenderItemInfo<TransactionListItem>) => {
       if (item.kind === "header") {
-        return <SectionLabel tight={item.isFirstSection}>{item.title}</SectionLabel>;
+        return (
+          <View
+            style={[
+              styles.sectionHeaderSlice,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorderSoft,
+              },
+            ]}
+          >
+            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+              {item.title}
+            </Text>
+            <Text
+              style={[styles.sectionCount, { color: colors.textSecondary }]}
+            >
+              {`${item.count}`}
+            </Text>
+          </View>
+        );
       }
 
       return (
         <View
-          style={{
-            backgroundColor: colors.card,
-            borderLeftWidth: StyleSheet.hairlineWidth,
-            borderRightWidth: StyleSheet.hairlineWidth,
-            borderColor: colors.separator,
-            paddingHorizontal: spacing.lg,
-            ...((item.isFirstInSection || item.isLastInSection) && {
-              borderCurve: "continuous",
-            }),
-            ...(item.isFirstInSection && {
-              borderTopWidth: StyleSheet.hairlineWidth,
-              borderTopLeftRadius: radii.card,
-              borderTopRightRadius: radii.card,
-              paddingTop: 14,
-            }),
-            ...(item.isLastInSection && {
-              borderBottomWidth: StyleSheet.hairlineWidth,
-              borderBottomLeftRadius: radii.card,
-              borderBottomRightRadius: radii.card,
-              paddingBottom: 14,
-              marginBottom: spacing.md,
-            }),
-          }}
+          style={[
+            styles.sectionRowSlice,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.cardBorderSoft,
+            },
+            item.isLastInSection && styles.sectionRowLastSlice,
+          ]}
         >
-          <TransactionRow
+          <HomeTransactionRow
             transaction={item.transaction}
             onPress={handleOpenEdit}
             hideAmounts={hideAmounts}
@@ -367,91 +408,121 @@ export default function TransactionsScreen() {
         </View>
       );
     },
-    [
-      colors.card,
-      colors.separator,
-      handleOpenEdit,
-      hideAmounts,
-      radii.card,
-      spacing.lg,
-      spacing.md,
-    ]
+    [colors.card, colors.cardBorderSoft, colors.text, colors.textSecondary, handleOpenEdit, hideAmounts]
   );
 
   return (
     <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.bg }]}
       edges={["top", "bottom"]}
+      style={[styles.root, { backgroundColor: colors.canvas }]}
     >
-      <TopBar
-        variant="back"
-        onBack={() => {
-          Keyboard.dismiss();
-          if (router.canGoBack()) {
-            router.back();
-          } else {
-            router.replace("/");
-          }
-        }}
-        right={
-          <>
-            {uncategorizedCount > 0 ? (
-              <StatusPill
-                label={`${uncategorizedCount} uncategorized`}
-                tone="warning"
-                onPress={() => {
-                  Keyboard.dismiss();
-                  router.push({
-                    pathname: "/categories",
-                    params: { tab: "rules" },
-                  });
-                }}
-              />
-            ) : null}
-            <Pressable
-              onPress={() => {
-                Keyboard.dismiss();
-                router.push({
-                  pathname: "/categories",
-                  params: { tab: "rules" },
-                });
-              }}
-              accessibilityLabel="Manage Categories"
-              style={({ pressed }) => [
-                styles.iconBtn,
-                {
-                  borderRadius: radii.sm,
-                  backgroundColor: pressed ? colors.surface : "transparent",
-                },
-              ]}
-            >
-              <TagIcon size={19} color={colors.text} />
-            </Pressable>
-          </>
-        }
-      />
-
-      <View
-        style={[styles.stickyControls, { paddingHorizontal: spacing.screenX }]}
-      >
-        <Text
-          style={[
-            typography.heroTitle,
-            styles.heroTitle,
-            { color: colors.text },
+      {/* Centered Header Bar */}
+      <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+        <Pressable
+          onPress={handleBack}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          style={({ pressed }) => [
+            styles.topBarBtn,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: pressed ? colors.surface : "transparent",
+            },
           ]}
         >
-          Transactions
-        </Text>
+          <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+        </Pressable>
 
+        <View style={styles.topBarCenter}>
+          <Text
+            style={[styles.topBarTitle, { color: colors.text }]}
+            numberOfLines={1}
+          >
+            Transactions
+          </Text>
+        </View>
+
+        <Pressable
+          onPress={toggleHideAmounts}
+          accessibilityRole="button"
+          accessibilityLabel={hideAmounts ? "Show amounts" : "Hide amounts"}
+          accessibilityState={{ selected: hideAmounts }}
+          style={({ pressed }) => [
+            styles.topBarBtn,
+            {
+              borderRadius: radii.pill,
+              backgroundColor: pressed ? colors.surface : "transparent",
+            },
+          ]}
+        >
+          {hideAmounts ? (
+            <EyeOffIcon size={20} color={colors.textSecondary} />
+          ) : (
+            <EyeIcon size={20} color={colors.text} />
+          )}
+        </Pressable>
+      </View>
+
+      {/* Direction Filter Pills */}
+      <View style={styles.directionPillsWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.directionPillsContent}
+        >
+          {DIRECTION_OPTIONS.map((opt) => {
+            const isActive = directionFilter === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                onPress={() => setDirectionFilter(opt.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
+                style={({ pressed }) => [
+                  styles.directionPill,
+                  {
+                    borderRadius: radii.pill,
+                    backgroundColor: isActive
+                      ? colors.inkIsland
+                      : "transparent",
+                    borderWidth: isActive && isDark ? 1 : 0,
+                    borderColor: colors.inkIslandBorder,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.directionPillText,
+                    {
+                      color: isActive
+                        ? colors.inkIslandText
+                        : colors.textSecondary,
+                      fontFamily: isActive
+                        ? FONT_FAMILY.semiBold
+                        : FONT_FAMILY.medium,
+                    },
+                  ]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Search & Filter Row */}
+      <View style={styles.controlsWrap}>
         <View style={styles.searchRow}>
           <View
             style={[
               styles.searchBox,
+              cardShadow,
               {
-                backgroundColor: colors.surface,
-                borderRadius: radii.sm,
-                borderCurve: "continuous",
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorderSoft,
+                borderRadius: radii.pill,
               },
             ]}
           >
@@ -459,7 +530,7 @@ export default function TransactionsScreen() {
             <TextInput
               value={searchQuery}
               onChangeText={setSearchQuery}
-              placeholder="Search recipient, category, or note"
+              placeholder="Search transactions"
               placeholderTextColor={colors.textTertiary}
               returnKeyType="search"
               style={[styles.searchInput, { color: colors.text }]}
@@ -467,6 +538,7 @@ export default function TransactionsScreen() {
             {searchQuery.length > 0 ? (
               <Pressable
                 onPress={() => setSearchQuery("")}
+                accessibilityRole="button"
                 accessibilityLabel="Clear search"
                 hitSlop={8}
               >
@@ -488,33 +560,35 @@ export default function TransactionsScreen() {
             }
             style={({ pressed }) => [
               styles.filterBtn,
+              activeFacetCount === 0 && cardShadow,
               {
                 backgroundColor:
-                  activeFacetCount > 0 ? colors.accentSoft : colors.surface,
+                  activeFacetCount > 0 ? colors.inkIsland : colors.card,
                 borderColor:
-                  activeFacetCount > 0 ? colors.accent : "transparent",
-                borderRadius: radii.sm,
-                borderCurve: "continuous",
-                opacity: pressed ? 0.72 : 1,
+                  activeFacetCount > 0
+                    ? colors.inkIslandBorder
+                    : colors.cardBorderSoft,
+                borderRadius: radii.pill,
+                opacity: pressed ? 0.78 : 1,
               },
             ]}
           >
             <FilterIcon
               size={18}
-              color={activeFacetCount > 0 ? colors.accent : colors.text}
+              color={activeFacetCount > 0 ? colors.inkIslandText : colors.text}
             />
             {activeFacetCount > 0 ? (
               <View
                 style={[
                   styles.filterCountBadge,
-                  { backgroundColor: colors.accent },
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorderSoft,
+                  },
                 ]}
               >
                 <Text
-                  style={[
-                    styles.filterCountText,
-                    { color: colors.onAccent },
-                  ]}
+                  style={[styles.filterCountText, { color: colors.text }]}
                 >
                   {activeFacetCount}
                 </Text>
@@ -522,13 +596,6 @@ export default function TransactionsScreen() {
             ) : null}
           </Pressable>
         </View>
-
-        <SegmentedControl
-          options={DIRECTION_OPTIONS}
-          value={directionFilter}
-          onChange={setDirectionFilter}
-          style={styles.filterSegment}
-        />
 
         {hasFacetChip ? (
           <View style={styles.activeFiltersRow}>
@@ -539,10 +606,11 @@ export default function TransactionsScreen() {
                 accessibilityLabel={`Clear ${accountFilter} filter`}
                 style={({ pressed }) => [
                   styles.filterChip,
-                  styles.accountFilterChip,
+                  styles.leadingFilterChip,
+                  cardShadow,
                   {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.separator,
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorderSoft,
                     borderRadius: radii.pill,
                     opacity: pressed ? 0.75 : 1,
                   },
@@ -552,7 +620,7 @@ export default function TransactionsScreen() {
                 <Text style={[styles.filterChipLabel, { color: colors.text }]}>
                   {accountFilter}
                 </Text>
-                <CloseIcon size={12} color={colors.textSecondary} />
+                <CloseIcon size={11} color={colors.textSecondary} />
               </Pressable>
             ) : null}
 
@@ -569,10 +637,11 @@ export default function TransactionsScreen() {
                   styles.filterChip,
                   categoryFilter.kind === "id" &&
                     activeCategoryRecord &&
-                    styles.accountFilterChip,
+                    styles.leadingFilterChip,
+                  cardShadow,
                   {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.separator,
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorderSoft,
                     borderRadius: radii.pill,
                     opacity: pressed ? 0.75 : 1,
                   },
@@ -592,7 +661,7 @@ export default function TransactionsScreen() {
                     ? "Uncategorized"
                     : (activeCategoryRecord?.name ?? "Category")}
                 </Text>
-                <CloseIcon size={12} color={colors.textSecondary} />
+                <CloseIcon size={11} color={colors.textSecondary} />
               </Pressable>
             ) : null}
 
@@ -603,9 +672,10 @@ export default function TransactionsScreen() {
                 accessibilityLabel={`Clear ${formatMonthKeyLabel(monthFilter)} filter`}
                 style={({ pressed }) => [
                   styles.filterChip,
+                  cardShadow,
                   {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.separator,
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorderSoft,
                     borderRadius: radii.pill,
                     opacity: pressed ? 0.75 : 1,
                   },
@@ -614,7 +684,7 @@ export default function TransactionsScreen() {
                 <Text style={[styles.filterChipLabel, { color: colors.text }]}>
                   {formatMonthKeyLabel(monthFilter)}
                 </Text>
-                <CloseIcon size={12} color={colors.textSecondary} />
+                <CloseIcon size={11} color={colors.textSecondary} />
               </Pressable>
             ) : null}
 
@@ -625,9 +695,10 @@ export default function TransactionsScreen() {
                 accessibilityLabel={`Clear ${formatDateKeyShort(dateFilter)} filter`}
                 style={({ pressed }) => [
                   styles.filterChip,
+                  cardShadow,
                   {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.separator,
+                    backgroundColor: colors.card,
+                    borderColor: colors.cardBorderSoft,
                     borderRadius: radii.pill,
                     opacity: pressed ? 0.75 : 1,
                   },
@@ -636,7 +707,7 @@ export default function TransactionsScreen() {
                 <Text style={[styles.filterChipLabel, { color: colors.text }]}>
                   {formatDateKeyShort(dateFilter)}
                 </Text>
-                <CloseIcon size={12} color={colors.textSecondary} />
+                <CloseIcon size={11} color={colors.textSecondary} />
               </Pressable>
             ) : null}
           </View>
@@ -650,10 +721,10 @@ export default function TransactionsScreen() {
             }`}
             style={[
               styles.summaryStrip,
+              cardShadow,
               {
-                backgroundColor: colors.surface,
-                borderRadius: radii.sm,
-                borderCurve: "continuous",
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorderSoft,
               },
             ]}
           >
@@ -666,10 +737,7 @@ export default function TransactionsScreen() {
               {summaryHeadline.countLabel}
             </Text>
             <Text
-              style={[
-                styles.summaryStripValue,
-                { color: summaryValueColor },
-              ]}
+              style={[styles.summaryStripValue, { color: summaryValueColor }]}
               numberOfLines={1}
             >
               {formatMaskedCurrency(summaryHeadline.valueLabel, hideAmounts)}
@@ -688,76 +756,99 @@ export default function TransactionsScreen() {
         maxToRenderPerBatch={12}
         windowSize={7}
         removeClippedSubviews
-        contentContainerStyle={[
-          styles.listContent,
-          {
-            paddingHorizontal: spacing.screenX,
-            paddingBottom: spacing.screenBottom,
-          },
-        ]}
+        contentContainerStyle={styles.listContent}
         refreshControl={
           <RefreshControl
-            refreshing={false}
-            onRefresh={refresh}
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
             tintColor={colors.textSecondary}
-            colors={[colors.accent]}
+            colors={[colors.text]}
             progressBackgroundColor={colors.card}
           />
         }
         ListEmptyComponent={
           transactions.length === 0 ? (
-            <SurfaceCard style={styles.emptyCard}>
-              <Text style={[typography.rowTitle, { color: colors.text }]}>
+            <View
+              style={[
+                styles.emptyCard,
+                cardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
                 No transactions yet
               </Text>
-              <Text
-                style={[
-                  typography.body,
-                  styles.emptyBody,
-                  { color: colors.textSecondary },
-                ]}
-              >
+              <Text style={[styles.emptyBody, { color: colors.textSecondary }]}>
                 Share any Google Pay receipt screenshot to MoneyMe to log it
                 automatically, or add a transaction manually.
               </Text>
-              <PillButton
-                label="Add Transaction"
-                variant="primary"
-                size="md"
+              <Pressable
                 onPress={() => {
                   Keyboard.dismiss();
                   router.push("/transaction-form");
                 }}
-              />
-            </SurfaceCard>
-          ) : (
-            <SurfaceCard style={styles.emptyCard}>
-              <Text style={[typography.rowTitle, { color: colors.text }]}>
-                No matching transactions
-              </Text>
-              <Text
-                style={[
-                  typography.body,
-                  styles.emptyBody,
-                  { color: colors.textSecondary },
+                accessibilityRole="button"
+                accessibilityLabel="Add Transaction"
+                style={({ pressed }) => [
+                  styles.emptyCta,
+                  {
+                    backgroundColor: colors.inkIsland,
+                    borderRadius: radii.pill,
+                    borderWidth: isDark ? 1 : 0,
+                    borderColor: colors.inkIslandBorder,
+                    opacity: pressed ? 0.8 : 1,
+                  },
                 ]}
               >
+                <Text
+                  style={[styles.emptyCtaText, { color: colors.inkIslandText }]}
+                >
+                  Add Transaction
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View
+              style={[
+                styles.emptyCard,
+                cardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                No matching transactions
+              </Text>
+              <Text style={[styles.emptyBody, { color: colors.textSecondary }]}>
                 Try adjusting your search or filter.
               </Text>
-              <PillButton
-                label="Clear filters"
-                variant="secondary"
-                size="md"
-                onPress={() => {
-                  setAccountFilter(null);
-                  setCategoryFilter(null);
-                  setMonthFilter(null);
-                  setDateFilter(null);
-                  setSearchQuery("");
-                  setDirectionFilter("all");
-                }}
-              />
-            </SurfaceCard>
+              <Pressable
+                onPress={handleClearAllFilters}
+                accessibilityRole="button"
+                accessibilityLabel="Clear filters"
+                style={({ pressed }) => [
+                  styles.emptyCta,
+                  {
+                    backgroundColor: colors.inkIsland,
+                    borderRadius: radii.pill,
+                    borderWidth: isDark ? 1 : 0,
+                    borderColor: colors.inkIslandBorder,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[styles.emptyCtaText, { color: colors.inkIslandText }]}
+                >
+                  Clear filters
+                </Text>
+              </Pressable>
+            </View>
           )
         }
       />
@@ -779,55 +870,101 @@ export default function TransactionsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
+  root: {
     flex: 1,
   },
-  iconBtn: {
+  topBar: {
+    minHeight: 54,
+    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  topBarBtn: {
     width: 44,
     height: 44,
-    marginRight: -6,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  topBarCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
+  },
+  topBarTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 17,
+    lineHeight: 22,
+    letterSpacing: -0.3,
+  },
+  directionPillsWrap: {
+    paddingTop: 4,
+    paddingBottom: 12,
+  },
+  directionPillsContent: {
+    paddingHorizontal: 20,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  directionPill: {
+    height: 36,
+    paddingHorizontal: 16,
     alignItems: "center",
     justifyContent: "center",
   },
-  listContent: {
-    paddingTop: 2,
+  directionPillText: {
+    fontSize: 14,
+    lineHeight: 18,
   },
-  stickyControls: {
-    paddingTop: 4,
+  controlsWrap: {
+    paddingHorizontal: 18,
   },
-  heroTitle: {
-    marginBottom: 12,
+  lightCardShadow: {
+    boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
   },
   searchRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    marginTop: 4,
+    gap: 10,
     marginBottom: 12,
   },
   searchBox: {
     flex: 1,
+    height: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    minHeight: 44,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+  },
+  searchInput: {
+    flex: 1,
+    height: 44,
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 14.5,
+    lineHeight: 20,
+    paddingVertical: 0,
+    textAlignVertical: "center",
   },
   filterBtn: {
     width: 44,
     height: 44,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
+    flexShrink: 0,
   },
   filterCountBadge: {
     position: "absolute",
-    top: 4,
-    right: 4,
-    minWidth: 16,
-    height: 16,
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
     borderRadius: 999,
+    borderWidth: 1,
     paddingHorizontal: 4,
     alignItems: "center",
     justifyContent: "center",
@@ -838,56 +975,45 @@ const styles = StyleSheet.create({
     lineHeight: 12,
     fontVariant: ["tabular-nums"],
   },
-  searchInput: {
-    flex: 1,
-    height: 44,
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 15,
-    lineHeight: 20,
-    paddingVertical: 0,
-    textAlignVertical: "center",
-  },
-  filterSegment: {
-    marginBottom: 14,
-  },
   activeFiltersRow: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
     gap: 8,
-    marginTop: -4,
     marginBottom: 12,
   },
   filterChip: {
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    borderWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
-  accountFilterChip: {
+  leadingFilterChip: {
     paddingLeft: 6,
   },
   filterChipLabel: {
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   summaryStrip: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 10,
+    borderRadius: 16,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 12,
   },
   summaryStripCount: {
     fontFamily: FONT_FAMILY.medium,
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   summaryStripValue: {
     fontFamily: FONT_FAMILY.semiBold,
@@ -895,13 +1021,82 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontVariant: ["tabular-nums"],
   },
-  emptyCard: {
+  listContent: {
+    paddingHorizontal: 18,
+    paddingTop: 2,
+    paddingBottom: 28,
+  },
+  sectionHeaderSlice: {
+    flexDirection: "row",
     alignItems: "center",
-    paddingVertical: 24,
+    justifyContent: "space-between",
+    gap: 8,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderCurve: "continuous",
+    paddingTop: 18,
+    paddingHorizontal: 18,
+    paddingBottom: 6,
+  },
+  sectionTitle: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 15.5,
+    lineHeight: 21,
+    letterSpacing: -0.2,
+  },
+  sectionCount: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
+  },
+  sectionRowSlice: {
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    paddingHorizontal: 18,
+  },
+  sectionRowLastSlice: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    borderCurve: "continuous",
+    paddingBottom: 10,
+    marginBottom: 12,
+  },
+  emptyCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    alignItems: "center",
+    paddingVertical: 28,
+    paddingHorizontal: 22,
     gap: 8,
   },
+  emptyTitle: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 16,
+    lineHeight: 22,
+    letterSpacing: -0.2,
+  },
   emptyBody: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 13.5,
+    lineHeight: 19,
     textAlign: "center",
     marginBottom: 6,
+  },
+  emptyCta: {
+    height: 38,
+    paddingHorizontal: 18,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyCtaText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
+    lineHeight: 18,
   },
 });

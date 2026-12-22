@@ -33,6 +33,7 @@ import type { CategoryRecord } from "@/data/db/types";
 import {
   DEFAULT_CATEGORY_ICON,
   getCategoryBadgePalette,
+  getCategoryIconColor,
   getGroupedCategoryIcons,
   getSuggestedCategoryIcons,
   resolveCategoryIconKey,
@@ -44,19 +45,6 @@ import { formatDirectionFlipWarning } from "@/features/categorization/categorySu
 import type { CashflowDirection } from "@/features/parser/types";
 import { useAndroidKeyboardOverlap } from "@/hooks/useAndroidKeyboardOverlap";
 import { FONT_FAMILY, useTheme } from "@/theme";
-
-const COLOR_SWATCHES = [
-  "#EA580C",
-  "#16A34A",
-  "#2563EB",
-  "#9333EA",
-  "#CA8A04",
-  "#DC2626",
-  "#DB2777",
-  "#0891B2",
-  "#4F46E5",
-  "#64748B",
-] as const;
 
 const SHEET_DIRECTION_OPTIONS: readonly SegmentOption<CashflowDirection>[] = [
   { value: "debit", label: "Expense" },
@@ -82,26 +70,24 @@ export interface CategoryEditorSheetProps {
   onClose: () => void;
   onDismissed: () => void;
   onSubmit: (payload: CategoryEditorSheetSubmitPayload) => string | null;
+  onDelete?: (category: CategoryRecord) => void;
 }
 
 const IconOptionCell = memo(function IconOptionCell({
   option,
   selected,
-  accentColor,
   onSelect,
 }: {
   option: CategoryIconOption;
   selected: boolean;
-  accentColor?: string;
   onSelect: (key: CategoryIconKey) => void;
 }) {
   const { colors, isDark } = useTheme();
   const handlePress = useCallback(() => {
     onSelect(option.key);
   }, [onSelect, option.key]);
-  const isTinted = selected && Boolean(accentColor);
-  const palette = isTinted
-    ? getCategoryBadgePalette(accentColor, isDark, colors.text, colors.surface)
+  const palette = selected
+    ? getCategoryBadgePalette(option.color, isDark, colors.text, colors.surface)
     : null;
   const activeBg = palette ? palette.bg : colors.surface;
   const activeBorder = palette ? palette.fg : colors.separator;
@@ -122,7 +108,7 @@ const IconOptionCell = memo(function IconOptionCell({
         {
           backgroundColor: activeBg,
           borderColor: activeBorder,
-          borderWidth: isTinted ? 1.5 : StyleSheet.hairlineWidth,
+          borderWidth: selected ? 1.5 : StyleSheet.hairlineWidth,
           opacity: pressed ? 0.72 : 1,
         },
       ]}
@@ -137,54 +123,13 @@ const IconOptionCell = memo(function IconOptionCell({
   );
 });
 
-const ColorSwatchesSection = memo(function ColorSwatchesSection({
-  selectedColor,
-  onSelectColor,
-}: {
-  selectedColor: string;
-  onSelectColor: (hex: string) => void;
-}) {
-  const { colors, radii } = useTheme();
-
-  return (
-    <>
-      <SectionLabel tight>Color</SectionLabel>
-      <View style={styles.swatchRow}>
-        {COLOR_SWATCHES.map((hex) => {
-          const selected = hex === selectedColor;
-          return (
-            <Pressable
-              key={hex}
-              onPress={() => onSelectColor(hex)}
-              accessibilityLabel={`Color ${hex}`}
-              style={[
-                styles.swatch,
-                {
-                  backgroundColor: hex,
-                  borderRadius: radii.pill,
-                },
-                selected && {
-                  borderWidth: 2.5,
-                  borderColor: colors.text,
-                },
-              ]}
-            />
-          );
-        })}
-      </View>
-    </>
-  );
-});
-
 const SuggestedIconsSection = memo(function SuggestedIconsSection({
   suggestedIcons,
   selectedIcon,
-  selectedColor,
   onSelect,
 }: {
   suggestedIcons: readonly CategoryIconOption[];
   selectedIcon: CategoryIconKey;
-  selectedColor: string;
   onSelect: (key: CategoryIconKey) => void;
 }) {
   const { colors } = useTheme();
@@ -199,18 +144,14 @@ const SuggestedIconsSection = memo(function SuggestedIconsSection({
         Suggested
       </Text>
       <View style={styles.iconGrid}>
-        {suggestedIcons.map((opt) => {
-          const isSelected = opt.key === selectedIcon;
-          return (
-            <IconOptionCell
-              key={`suggested-${opt.key}`}
-              option={opt}
-              selected={isSelected}
-              accentColor={isSelected ? selectedColor : undefined}
-              onSelect={onSelect}
-            />
-          );
-        })}
+        {suggestedIcons.map((opt) => (
+          <IconOptionCell
+            key={`suggested-${opt.key}`}
+            option={opt}
+            selected={opt.key === selectedIcon}
+            onSelect={onSelect}
+          />
+        ))}
       </View>
     </View>
   );
@@ -219,12 +160,10 @@ const SuggestedIconsSection = memo(function SuggestedIconsSection({
 const AllCategoryIconsGrid = memo(function AllCategoryIconsGrid({
   groupedIcons,
   selectedIcon,
-  selectedColor,
   onSelect,
 }: {
   groupedIcons: readonly GroupedCategoryIcons[];
   selectedIcon: CategoryIconKey;
-  selectedColor: string;
   onSelect: (key: CategoryIconKey) => void;
 }) {
   const { colors } = useTheme();
@@ -239,18 +178,14 @@ const AllCategoryIconsGrid = memo(function AllCategoryIconsGrid({
             {group.label}
           </Text>
           <View style={styles.iconGrid}>
-            {icons.map((opt) => {
-              const isSelected = opt.key === selectedIcon;
-              return (
-                <IconOptionCell
-                  key={opt.key}
-                  option={opt}
-                  selected={isSelected}
-                  accentColor={isSelected ? selectedColor : undefined}
-                  onSelect={onSelect}
-                />
-              );
-            })}
+            {icons.map((opt) => (
+              <IconOptionCell
+                key={opt.key}
+                option={opt}
+                selected={opt.key === selectedIcon}
+                onSelect={onSelect}
+              />
+            ))}
           </View>
         </View>
       ))}
@@ -269,6 +204,7 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
   onClose,
   onDismissed,
   onSubmit,
+  onDelete,
 }: CategoryEditorSheetProps) {
   const { colors, radii } = useTheme();
   const insets = useSafeAreaInsets();
@@ -277,7 +213,6 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
   const [selectedDirection, setSelectedDirection] =
     useState<CashflowDirection>(initialDirection);
   const [nameInput, setNameInput] = useState("");
-  const [selectedColor, setSelectedColor] = useState<string>(COLOR_SWATCHES[0]);
   const [manualSelectedIcon, setManualSelectedIcon] =
     useState<CategoryIconKey | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
@@ -304,12 +239,10 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
     if (editingCategory) {
       setSelectedDirection(editingCategory.direction);
       setNameInput(editingCategory.name);
-      setSelectedColor(editingCategory.color ?? COLOR_SWATCHES[9]);
       setManualSelectedIcon(resolveCategoryIconKey(editingCategory.icon));
     } else {
       setSelectedDirection(initialDirection);
       setNameInput(initialName.trim());
-      setSelectedColor(COLOR_SWATCHES[0]);
       setManualSelectedIcon(null);
     }
     setSheetError(null);
@@ -371,15 +304,10 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
     setManualSelectedIcon(key);
   }, []);
 
-  const handleSelectColor = useCallback((hex: string) => {
-    setSelectedColor(hex);
-  }, []);
-
   const handleDismissed = useCallback(() => {
     setBackdropHeight(0);
     setSelectedDirection("debit");
     setNameInput("");
-    setSelectedColor(COLOR_SWATCHES[0]);
     setManualSelectedIcon(null);
     setSheetError(null);
     prevKeyboardVisibleRef.current = false;
@@ -392,7 +320,7 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
       editingCategoryId: editingCategory?.id ?? null,
       name: nameInput,
       direction: selectedDirection,
-      color: selectedColor,
+      color: getCategoryIconColor(effectiveSelectedIcon),
       icon: effectiveSelectedIcon,
     });
     if (error) {
@@ -405,7 +333,6 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
     editingCategory,
     nameInput,
     selectedDirection,
-    selectedColor,
     effectiveSelectedIcon,
     onClose,
   ]);
@@ -556,25 +483,16 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
         keyboardDismissMode="on-drag"
         showsVerticalScrollIndicator={false}
       >
-        <View style={sheetKeyboardVisible ? styles.hiddenSection : undefined}>
-          <ColorSwatchesSection
-            selectedColor={selectedColor}
-            onSelectColor={handleSelectColor}
-          />
-        </View>
-
         <View>
           <SectionLabel tight>Icon</SectionLabel>
           <SuggestedIconsSection
             suggestedIcons={suggestedIcons}
             selectedIcon={effectiveSelectedIcon}
-            selectedColor={selectedColor}
             onSelect={handleSelectIcon}
           />
           <AllCategoryIconsGrid
             groupedIcons={groupedIcons}
             selectedIcon={effectiveSelectedIcon}
-            selectedColor={selectedColor}
             onSelect={handleSelectIcon}
           />
         </View>
@@ -594,6 +512,21 @@ export const CategoryEditorSheet = memo(function CategoryEditorSheet({
         disabled={!nameInput.trim()}
         onPress={handleSave}
       />
+      {editingCategory && onDelete && !sheetKeyboardVisible ? (
+        <Pressable
+          onPress={() => onDelete(editingCategory)}
+          accessibilityRole="button"
+          accessibilityLabel={`Delete ${editingCategory.name}`}
+          style={({ pressed }) => [
+            styles.deleteBtn,
+            pressed && { opacity: 0.65 },
+          ]}
+        >
+          <Text style={[styles.deleteBtnText, { color: colors.danger }]}>
+            Delete Category
+          </Text>
+        </Pressable>
+      ) : null}
     </BottomSheetModal>
   );
 });
@@ -664,23 +597,9 @@ const styles = StyleSheet.create({
   nameInputSpacing: {
     marginBottom: 12,
   },
-  swatchRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-    marginTop: 2,
-    marginBottom: 14,
-  },
-  swatch: {
-    width: 28,
-    height: 28,
-  },
   sheetScroll: {
     flexShrink: 1,
     marginBottom: 8,
-  },
-  hiddenSection: {
-    display: "none",
   },
   iconGroupBlock: {
     marginBottom: 20,
@@ -709,5 +628,16 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     marginBottom: 10,
+  },
+  deleteBtn: {
+    alignSelf: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    marginTop: 2,
+  },
+  deleteBtnText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 14,
+    lineHeight: 18,
   },
 });

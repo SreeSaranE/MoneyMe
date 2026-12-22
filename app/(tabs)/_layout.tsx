@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState, type ComponentProps } from "react";
 import { Tabs } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BottomNav } from "@/components/BottomNav";
 import {
   TABS_TOP_BAR_MIN_HEIGHT,
   TabsHeaderHeightContext,
@@ -77,29 +76,26 @@ export default function TabsLayout() {
         ? {
             headerShown: false,
             lazy: false,
-            sceneStyle: { backgroundColor: colors.bg },
+            sceneStyle: { backgroundColor: colors.canvas },
             animation: "none",
           }
         : {
             headerShown: false,
             lazy: false,
-            sceneStyle: { backgroundColor: colors.bg },
+            sceneStyle: { backgroundColor: colors.canvas },
             animation: "shift",
             transitionSpec: TAB_TRANSITION_SPEC,
             sceneStyleInterpolator: subtleShiftInterpolator,
           },
-    [colors.bg, reduceMotion]
+    [colors.canvas, reduceMotion]
   );
 
   const renderTabBar = useCallback<TabBarRenderer>(
     (props) => (
-      <>
-        <TabsTopBar
-          activeRouteName={props.state.routes[props.state.index]?.name}
-          onHeightChange={handleHeaderHeightChange}
-        />
-        <BottomNav {...props} />
-      </>
+      <TabsTopBar
+        activeRouteName={props.state.routes[props.state.index]?.name}
+        onHeightChange={handleHeaderHeightChange}
+      />
     ),
     [handleHeaderHeightChange]
   );
@@ -112,9 +108,6 @@ export default function TabsLayout() {
         tabBar={renderTabBar}
       >
         <Tabs.Screen name="index" options={{ title: "Dashboard" }} />
-        <Tabs.Screen name="accounts" options={{ title: "Accounts" }} />
-        <Tabs.Screen name="summary" options={{ title: "Summary" }} />
-        <Tabs.Screen name="settings" options={{ title: "Settings" }} />
       </Tabs>
     </TabsHeaderHeightContext.Provider>
   );

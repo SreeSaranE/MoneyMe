@@ -13,6 +13,7 @@ import {
   formatShortTransactionDate,
   formatSignedAmount,
   formatTransactionDate,
+  formatTrimmedCurrency,
   getTimeOfDayGreeting,
   minorUnitsToEditableString,
   splitMinorCurrency,
@@ -208,5 +209,28 @@ describe("formatters", () => {
       formatBackupRecency(thirtyDaysAgo, now),
       "Last backed up 20 Nov 2026"
     );
+  });
+
+  it("formats trimmed currency by stripping .00 and normalizing signs", () => {
+    assert.equal(formatTrimmedCurrency(0), "₹0");
+    assert.equal(formatTrimmedCurrency(-0), "₹0");
+    assert.equal(formatTrimmedCurrency(1845000), "₹18,450");
+    assert.equal(formatTrimmedCurrency(22542), "₹225.42");
+    assert.equal(formatTrimmedCurrency(-120000), "-₹1,200");
+    assert.equal(formatTrimmedCurrency(-120050), "-₹1,200.50");
+    assert.equal(
+      formatTrimmedCurrency(1845000, "INR", { signed: true }),
+      "+₹18,450"
+    );
+    assert.equal(
+      formatTrimmedCurrency(0, "INR", { signed: true }),
+      "₹0"
+    );
+    assert.equal(
+      formatTrimmedCurrency(125000, "USD", { signed: true }),
+      "+USD 1,250"
+    );
+    assert.equal(formatTrimmedCurrency(125075, "USD"), "USD 1,250.75");
+    assert.equal(formatTrimmedCurrency(Number.NaN), "₹0");
   });
 });

@@ -75,9 +75,10 @@ function RootNavigator() {
         <Stack screenOptions={screenOptions}>
           <Stack.Protected guard={showApp} redirectTo="(onboarding)">
             <Stack.Screen name="(tabs)" options={fadeScreenOptions} />
+            <Stack.Screen name="accounts" />
+            <Stack.Screen name="settings" />
             <Stack.Screen name="transactions" />
             <Stack.Screen name="manage-accounts" />
-            <Stack.Screen name="categories" />
             <Stack.Screen name="probe" />
             <Stack.Screen name="transaction-form" options={formScreenOptions} />
             <Stack.Screen name="self-transfer" options={formScreenOptions} />

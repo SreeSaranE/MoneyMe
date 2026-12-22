@@ -27,6 +27,7 @@ import {
 import {
   MAX_USER_NAME_LENGTH,
   formatHomeGreeting,
+  getUserInitial,
   sanitizeUserName,
 } from "@/features/onboarding/userName";
 import { createTransactionStore } from "@/store/transactionStoreCore";
@@ -93,6 +94,15 @@ describe("onboarding user name helpers", () => {
     assert.equal(formatHomeGreeting("   "), null);
     assert.equal(formatHomeGreeting(null), null);
     assert.equal(formatHomeGreeting("  Saran  "), "Hi! Saran");
+  });
+
+  it("extracts the uppercased user initial with M fallback", () => {
+    assert.equal(getUserInitial("Saran"), "S");
+    assert.equal(getUserInitial("  saran kumar  "), "S");
+    assert.equal(getUserInitial(""), "M");
+    assert.equal(getUserInitial("   "), "M");
+    assert.equal(getUserInitial(null), "M");
+    assert.equal(getUserInitial(undefined), "M");
   });
 });
 

@@ -33,7 +33,7 @@ const ACTION_AUTO_DISMISS_MS = 4500;
 const ENTER_DURATION_MS = 180;
 const EXIT_DURATION_MS = 140;
 
-export function ToastBanner({ bottomOffset = 84 }: { bottomOffset?: number }) {
+export function ToastBanner({ bottomOffset = 16 }: { bottomOffset?: number }) {
   const toast = useTransactionStore((s) => s.toast);
   const dismissToast = useTransactionStore((s) => s.dismissToast);
   const undoLastDelete = useTransactionStore((s) => s.undoLastDelete);
@@ -147,8 +147,8 @@ export function ToastBanner({ bottomOffset = 84 }: { bottomOffset?: number }) {
     if (action.kind === "open_categories_rules") {
       dismissToast();
       router.navigate({
-        pathname: "/categories",
-        params: { tab: "rules" },
+        pathname: "/",
+        params: { tab: "categories", expandRules: "1" },
       });
     }
   };

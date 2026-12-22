@@ -108,10 +108,12 @@ export interface CategoryIconOption {
   key: CategoryIconKey;
   label: string;
   group: CategoryIconGroupKey;
+  color: string;
   keywords: readonly string[];
 }
 
 export const DEFAULT_CATEGORY_ICON: CategoryIconKey = "tag";
+export const DEFAULT_CATEGORY_COLOR = "#64748B";
 
 export const CATEGORY_ICON_GROUPS: readonly CategoryIconGroup[] = [
   { key: "food", label: "Food & Drinks" },
@@ -129,6 +131,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "utensils",
     label: "Food & Dining",
     group: "food",
+    color: "#EA580C",
     keywords: [
       "food",
       "dining",
@@ -148,6 +151,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "coffee",
     label: "Coffee & Tea",
     group: "food",
+    color: "#B45309",
     keywords: [
       "food",
       "coffee",
@@ -164,6 +168,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "pizza",
     label: "Fast Food & Snacks",
     group: "food",
+    color: "#EA580C",
     keywords: [
       "food",
       "pizza",
@@ -180,6 +185,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "cake",
     label: "Bakery & Desserts",
     group: "food",
+    color: "#DB2777",
     keywords: [
       "food",
       "cake",
@@ -195,12 +201,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "wine",
     label: "Drinks & Party",
     group: "food",
+    color: "#BE123C",
     keywords: ["food", "drinks", "bar", "pub", "wine", "beer", "party"],
   },
   {
     key: "shopping-basket",
     label: "Groceries",
     group: "food",
+    color: "#16A34A",
     keywords: [
       "food",
       "groceries",
@@ -219,6 +227,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "cup-soda",
     label: "Cold Drinks & Juice",
     group: "food",
+    color: "#0891B2",
     keywords: [
       "juice",
       "soda",
@@ -236,6 +245,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "ice-cream",
     label: "Ice Cream & Cold Treats",
     group: "food",
+    color: "#DB2777",
     keywords: [
       "ice cream",
       "gelato",
@@ -252,6 +262,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "apple",
     label: "Fruits & Produce",
     group: "food",
+    color: "#16A34A",
     keywords: [
       "fruit",
       "fruits",
@@ -268,6 +279,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "soup",
     label: "Street Food & Meals",
     group: "food",
+    color: "#D97706",
     keywords: [
       "biryani",
       "chaat",
@@ -287,6 +299,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "beer",
     label: "Beer & Pub",
     group: "food",
+    color: "#CA8A04",
     keywords: [
       "beer",
       "pub",
@@ -302,6 +315,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "milk",
     label: "Dairy & Milk",
     group: "food",
+    color: "#0284C7",
     keywords: [
       "milk",
       "dairy",
@@ -320,6 +334,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "gamepad-2",
     label: "Video Games",
     group: "games",
+    color: "#4F46E5",
     keywords: [
       "game",
       "games",
@@ -338,6 +353,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "dice-5",
     label: "Board Games",
     group: "games",
+    color: "#9333EA",
     keywords: [
       "game",
       "games",
@@ -353,6 +369,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "trophy",
     label: "Sports & Tournaments",
     group: "games",
+    color: "#CA8A04",
     keywords: [
       "game",
       "games",
@@ -369,12 +386,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "puzzle",
     label: "Puzzles & Toys",
     group: "games",
+    color: "#0D9488",
     keywords: ["game", "games", "puzzle", "toy", "toys", "hobby", "kids"],
   },
   {
     key: "film",
     label: "Movies & Cinema",
     group: "games",
+    color: "#DB2777",
     keywords: [
       "entertainment",
       "movie",
@@ -389,6 +408,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "tv",
     label: "Streaming & TV",
     group: "games",
+    color: "#4F46E5",
     keywords: [
       "entertainment",
       "tv",
@@ -405,6 +425,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "music",
     label: "Music & Audio",
     group: "games",
+    color: "#9333EA",
     keywords: [
       "entertainment",
       "music",
@@ -420,6 +441,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "ticket",
     label: "Events & Tickets",
     group: "games",
+    color: "#EA580C",
     keywords: [
       "entertainment",
       "ticket",
@@ -435,6 +457,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "headphones",
     label: "Audio & Podcasts",
     group: "games",
+    color: "#4F46E5",
     keywords: [
       "headphones",
       "earphones",
@@ -451,6 +474,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "camera",
     label: "Photography & Media",
     group: "games",
+    color: "#0284C7",
     keywords: [
       "camera",
       "photo",
@@ -466,6 +490,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "palette",
     label: "Art & Crafts",
     group: "games",
+    color: "#DB2777",
     keywords: [
       "art",
       "craft",
@@ -482,6 +507,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "guitar",
     label: "Instruments & Lessons",
     group: "games",
+    color: "#B45309",
     keywords: [
       "guitar",
       "instrument",
@@ -497,6 +523,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "clapperboard",
     label: "Shows & Theatre",
     group: "games",
+    color: "#BE123C",
     keywords: [
       "show",
       "theatre",
@@ -514,6 +541,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "shopping-bag",
     label: "Shopping",
     group: "shopping",
+    color: "#9333EA",
     keywords: [
       "shopping",
       "shop",
@@ -529,6 +557,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "shirt",
     label: "Clothes & Fashion",
     group: "shopping",
+    color: "#4F46E5",
     keywords: [
       "shopping",
       "clothes",
@@ -545,6 +574,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "gift",
     label: "Gifts",
     group: "shopping",
+    color: "#DB2777",
     keywords: [
       "gift",
       "gifts",
@@ -559,12 +589,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "scissors",
     label: "Salon & Grooming",
     group: "shopping",
+    color: "#0D9488",
     keywords: ["salon", "haircut", "barber", "grooming", "spa", "personal care"],
   },
   {
     key: "sparkles",
     label: "Beauty & Skincare",
     group: "shopping",
+    color: "#DB2777",
     keywords: [
       "beauty",
       "cosmetics",
@@ -578,12 +610,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "tag",
     label: "General & Other",
     group: "shopping",
+    color: "#64748B",
     keywords: ["other", "misc", "general", "tag", "custom"],
   },
   {
     key: "shopping-cart",
     label: "Supermarket & Bulk",
     group: "shopping",
+    color: "#16A34A",
     keywords: [
       "supermarket",
       "cart",
@@ -600,6 +634,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "watch",
     label: "Watches & Accessories",
     group: "shopping",
+    color: "#475569",
     keywords: [
       "watch",
       "watches",
@@ -615,6 +650,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "gem",
     label: "Jewelry & Gold",
     group: "shopping",
+    color: "#CA8A04",
     keywords: [
       "jewelry",
       "jewellery",
@@ -631,6 +667,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "footprints",
     label: "Footwear & Shoes",
     group: "shopping",
+    color: "#B45309",
     keywords: [
       "shoes",
       "shoe",
@@ -647,6 +684,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "package",
     label: "Deliveries & Parcels",
     group: "shopping",
+    color: "#D97706",
     keywords: [
       "delivery",
       "parcel",
@@ -663,6 +701,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "glasses",
     label: "Eyewear & Optics",
     group: "shopping",
+    color: "#0284C7",
     keywords: [
       "glasses",
       "spectacles",
@@ -678,6 +717,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "washing-machine",
     label: "Laundry & Dry Clean",
     group: "shopping",
+    color: "#0891B2",
     keywords: [
       "laundry",
       "dry clean",
@@ -695,6 +735,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "car",
     label: "Car & Cab",
     group: "transport",
+    color: "#2563EB",
     keywords: [
       "transport",
       "car",
@@ -713,30 +754,35 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "fuel",
     label: "Fuel & Petrol",
     group: "transport",
+    color: "#DC2626",
     keywords: ["transport", "fuel", "petrol", "diesel", "gas", "ev", "charge"],
   },
   {
     key: "bus",
     label: "Bus & Metro",
     group: "transport",
+    color: "#0D9488",
     keywords: ["transport", "bus", "metro", "transit", "commute", "pass"],
   },
   {
     key: "train",
     label: "Train & Rail",
     group: "transport",
+    color: "#4F46E5",
     keywords: ["transport", "travel", "train", "rail", "railway", "irctc"],
   },
   {
     key: "bike",
     label: "Bike & Scooter",
     group: "transport",
+    color: "#EA580C",
     keywords: ["transport", "bike", "scooter", "two wheeler", "bicycle"],
   },
   {
     key: "plane",
     label: "Flights & Travel",
     group: "transport",
+    color: "#0284C7",
     keywords: [
       "travel",
       "flight",
@@ -752,12 +798,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "hotel",
     label: "Hotel & Stay",
     group: "transport",
+    color: "#9333EA",
     keywords: ["travel", "hotel", "stay", "resort", "airbnb", "oyo", "room"],
   },
   {
     key: "luggage",
     label: "Trips & Luggage",
     group: "transport",
+    color: "#D97706",
     keywords: [
       "luggage",
       "suitcase",
@@ -774,6 +822,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "compass",
     label: "Adventures & Outings",
     group: "transport",
+    color: "#16A34A",
     keywords: [
       "adventure",
       "trek",
@@ -789,12 +838,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "ship",
     label: "Ferry & Cruise",
     group: "transport",
+    color: "#0891B2",
     keywords: ["ferry", "boat", "cruise", "ship", "port", "water transport"],
   },
   {
     key: "parking-circle",
     label: "Parking & Tolls",
     group: "transport",
+    color: "#2563EB",
     keywords: [
       "parking",
       "toll",
@@ -810,6 +861,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "map-pin",
     label: "Local Commute & Maps",
     group: "transport",
+    color: "#DC2626",
     keywords: [
       "commute",
       "local",
@@ -827,12 +879,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "home",
     label: "Home & Rent",
     group: "home",
+    color: "#2563EB",
     keywords: ["home", "rent", "house", "apartment", "flat", "society", "maid"],
   },
   {
     key: "zap",
     label: "Electricity & Bills",
     group: "home",
+    color: "#CA8A04",
     keywords: [
       "bill",
       "bills",
@@ -848,18 +902,21 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "droplet",
     label: "Water Bill",
     group: "home",
+    color: "#0284C7",
     keywords: ["bill", "bills", "water", "utilities", "utility"],
   },
   {
     key: "flame",
     label: "Cooking Gas",
     group: "home",
+    color: "#EA580C",
     keywords: ["bill", "gas", "lpg", "cylinder", "indane", "hp", "heating"],
   },
   {
     key: "wifi",
     label: "Internet & Wi-Fi",
     group: "home",
+    color: "#0891B2",
     keywords: [
       "internet",
       "wifi",
@@ -875,6 +932,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "smartphone",
     label: "Mobile & Recharge",
     group: "home",
+    color: "#4F46E5",
     keywords: [
       "mobile",
       "phone",
@@ -890,6 +948,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "wrench",
     label: "Repairs & Service",
     group: "home",
+    color: "#64748B",
     keywords: [
       "repair",
       "repairs",
@@ -904,12 +963,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "sofa",
     label: "Furniture & Appliances",
     group: "home",
+    color: "#B45309",
     keywords: ["home", "furniture", "decor", "appliance", "ikea", "kitchen"],
   },
   {
     key: "key",
     label: "Rent & Deposit",
     group: "home",
+    color: "#CA8A04",
     keywords: [
       "rent",
       "deposit",
@@ -926,6 +987,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "lamp",
     label: "Lighting & Decor",
     group: "home",
+    color: "#D97706",
     keywords: [
       "lamp",
       "light",
@@ -941,6 +1003,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "plug",
     label: "Appliances & Power",
     group: "home",
+    color: "#0D9488",
     keywords: [
       "plug",
       "appliance",
@@ -956,6 +1019,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "trash-2",
     label: "Cleaning & Waste",
     group: "home",
+    color: "#64748B",
     keywords: [
       "cleaning",
       "clean",
@@ -972,6 +1036,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "flower-2",
     label: "Garden & Plants",
     group: "home",
+    color: "#16A34A",
     keywords: [
       "garden",
       "plant",
@@ -990,6 +1055,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "heart-pulse",
     label: "Health & Medical",
     group: "health",
+    color: "#DC2626",
     keywords: [
       "health",
       "medical",
@@ -1003,6 +1069,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "pill",
     label: "Pharmacy & Medicine",
     group: "health",
+    color: "#9333EA",
     keywords: [
       "health",
       "medicine",
@@ -1018,6 +1085,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "stethoscope",
     label: "Doctor & Clinic",
     group: "health",
+    color: "#0D9488",
     keywords: [
       "health",
       "doctor",
@@ -1033,6 +1101,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "dumbbell",
     label: "Fitness & Gym",
     group: "health",
+    color: "#EA580C",
     keywords: [
       "fitness",
       "gym",
@@ -1047,12 +1116,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "paw-print",
     label: "Pets & Vet",
     group: "health",
+    color: "#B45309",
     keywords: ["pet", "pets", "dog", "cat", "vet", "animal", "pet food"],
   },
   {
     key: "hospital",
     label: "Hospital & Surgery",
     group: "health",
+    color: "#DC2626",
     keywords: [
       "hospital",
       "surgery",
@@ -1069,6 +1140,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "activity",
     label: "Sports & Running",
     group: "health",
+    color: "#16A34A",
     keywords: [
       "running",
       "run",
@@ -1085,6 +1157,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "smile",
     label: "Dental & Wellness",
     group: "health",
+    color: "#0891B2",
     keywords: [
       "dental",
       "dentist",
@@ -1100,6 +1173,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "baby",
     label: "Baby & Kids Care",
     group: "health",
+    color: "#DB2777",
     keywords: [
       "baby",
       "kids",
@@ -1118,12 +1192,14 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "briefcase",
     label: "Work & Office",
     group: "finance",
+    color: "#16A34A",
     keywords: ["work", "office", "business", "freelance", "client", "tools"],
   },
   {
     key: "laptop",
     label: "Tech & Software",
     group: "finance",
+    color: "#4F46E5",
     keywords: [
       "tech",
       "laptop",
@@ -1140,6 +1216,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "graduation-cap",
     label: "Education & Tuition",
     group: "finance",
+    color: "#2563EB",
     keywords: [
       "education",
       "school",
@@ -1156,6 +1233,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "book-open",
     label: "Books & Stationery",
     group: "finance",
+    color: "#0D9488",
     keywords: [
       "books",
       "book",
@@ -1170,18 +1248,21 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "piggy-bank",
     label: "Savings",
     group: "finance",
+    color: "#DB2777",
     keywords: ["savings", "save", "deposit", "rd", "fd", "emergency fund"],
   },
   {
     key: "landmark",
     label: "Bank, Tax & EMI",
     group: "finance",
+    color: "#475569",
     keywords: ["bank", "tax", "taxes", "emi", "loan", "mortgage", "govt"],
   },
   {
     key: "trending-up",
     label: "Investments & Stocks",
     group: "finance",
+    color: "#2563EB",
     keywords: [
       "invest",
       "investment",
@@ -1198,6 +1279,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "credit-card",
     label: "Cards & Subscriptions",
     group: "finance",
+    color: "#4F46E5",
     keywords: [
       "card",
       "credit card",
@@ -1212,6 +1294,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "arrow-left-right",
     label: "Transfers & UPI",
     group: "finance",
+    color: "#0891B2",
     keywords: [
       "transfer",
       "transfers",
@@ -1226,18 +1309,21 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "shield",
     label: "Insurance",
     group: "finance",
+    color: "#0D9488",
     keywords: ["insurance", "policy", "lic", "term", "warranty", "protection"],
   },
   {
     key: "wallet",
     label: "Cash & Allowance",
     group: "finance",
+    color: "#0891B2",
     keywords: ["cash", "wallet", "pocket money", "allowance", "atm", "salary"],
   },
   {
     key: "banknote",
     label: "Salary & Cash Income",
     group: "finance",
+    color: "#16A34A",
     keywords: [
       "salary",
       "stipend",
@@ -1254,6 +1340,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "coins",
     label: "Cashback & Dividends",
     group: "finance",
+    color: "#CA8A04",
     keywords: [
       "cashback",
       "reward",
@@ -1270,6 +1357,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "receipt",
     label: "Bills & Invoices",
     group: "finance",
+    color: "#64748B",
     keywords: [
       "receipt",
       "invoice",
@@ -1285,6 +1373,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "repeat",
     label: "Subscriptions & AutoPay",
     group: "finance",
+    color: "#9333EA",
     keywords: [
       "autopay",
       "auto pay",
@@ -1300,6 +1389,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "hand-heart",
     label: "Charity & Donations",
     group: "finance",
+    color: "#BE123C",
     keywords: [
       "charity",
       "donation",
@@ -1317,6 +1407,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "users",
     label: "Family & Friends",
     group: "finance",
+    color: "#2563EB",
     keywords: [
       "family",
       "friends",
@@ -1334,6 +1425,7 @@ export const CATEGORY_ICON_OPTIONS: readonly CategoryIconOption[] = [
     key: "cloud",
     label: "Cloud & Digital Services",
     group: "finance",
+    color: "#0284C7",
     keywords: [
       "cloud",
       "icloud",
@@ -1361,6 +1453,13 @@ export function getCategoryIconOption(
   key: CategoryIconKey
 ): CategoryIconOption | undefined {
   return ICON_OPTION_BY_KEY.get(key);
+}
+
+export function getCategoryIconColor(
+  icon: string | null | undefined
+): string {
+  const resolved = resolveCategoryIconKey(icon);
+  return ICON_OPTION_BY_KEY.get(resolved)?.color ?? DEFAULT_CATEGORY_COLOR;
 }
 
 export interface GroupedCategoryIcons {

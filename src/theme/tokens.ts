@@ -25,6 +25,18 @@ export interface ThemeColors {
   navGlass: string;
   gpayBg: string;
   gpayText: string;
+  canvas: string;
+  cardBorderSoft: string;
+  inkIsland: string;
+  inkIslandText: string;
+  inkIslandMuted: string;
+  inkIslandBorder: string;
+  avatarBg: string;
+  avatarFg: string;
+  accentGreen: string;
+  navCapsuleBg: string;
+  navCapsuleActive: string;
+  navCapsuleInactive: string;
 }
 
 export const LIGHT_COLORS: ThemeColors = {
@@ -52,6 +64,18 @@ export const LIGHT_COLORS: ThemeColors = {
   navGlass: "rgba(255, 255, 255, 0.94)",
   gpayBg: "rgba(37, 99, 235, 0.10)",
   gpayText: "#2563EB",
+  canvas: "#F4F4F6",
+  cardBorderSoft: "rgba(10, 10, 11, 0.05)",
+  inkIsland: "#0A0A0B",
+  inkIslandText: "#FFFFFF",
+  inkIslandMuted: "#A1A1AA",
+  inkIslandBorder: "transparent",
+  avatarBg: "#D5E8DA",
+  avatarFg: "#1C4529",
+  accentGreen: "#16B364",
+  navCapsuleBg: "#0A0A0B",
+  navCapsuleActive: "#FFFFFF",
+  navCapsuleInactive: "#71717A",
 };
 
 export const DARK_COLORS: ThemeColors = {
@@ -79,6 +103,18 @@ export const DARK_COLORS: ThemeColors = {
   navGlass: "rgba(11, 12, 16, 0.94)",
   gpayBg: "rgba(96, 165, 250, 0.14)",
   gpayText: "#60A5FA",
+  canvas: "#09090B",
+  cardBorderSoft: "rgba(255, 255, 255, 0.06)",
+  inkIsland: "#000000",
+  inkIslandText: "#FAFAFA",
+  inkIslandMuted: "#8E8E96",
+  inkIslandBorder: "rgba(255, 255, 255, 0.08)",
+  avatarBg: "#1F3527",
+  avatarFg: "#8EE2A6",
+  accentGreen: "#22C55E",
+  navCapsuleBg: "#1C1C20",
+  navCapsuleActive: "#FFFFFF",
+  navCapsuleInactive: "#7B7B85",
 };
 
 export const SPACING = {

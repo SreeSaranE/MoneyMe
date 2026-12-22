@@ -1,11 +1,11 @@
 import { memo } from "react";
 import { Image, Pressable, StyleSheet, Text, View } from "react-native";
 
-import { StatusDot, SurfaceCard } from "@/components/ui";
+import { StatusDot } from "@/components/ui";
 import type { CashflowDirection } from "@/features/parser/types";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
-import { formatMinorCurrency } from "@/utils/formatters";
+import { formatTrimmedCurrency } from "@/utils/formatters";
 
 export type FormStep = "amount" | "from" | "to" | "details";
 
@@ -20,9 +20,8 @@ export function formatBigAmount(
   direction: CashflowDirection,
   currency: string = "INR"
 ): string {
-  const formatted = formatMinorCurrency(amountMinor, currency);
-  const clean = amountMinor % 100 === 0 ? formatted.slice(0, -3) : formatted;
-  return direction === "credit" ? `+${clean}` : clean;
+  const formatted = formatTrimmedCurrency(amountMinor, currency);
+  return direction === "credit" ? `+${formatted}` : formatted;
 }
 
 export const FallbackPreviewCard = memo(function FallbackPreviewCard({
@@ -34,7 +33,7 @@ export const FallbackPreviewCard = memo(function FallbackPreviewCard({
   compact: boolean;
   remainingCount?: number;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   if (!fallback) {
     return null;
   }
@@ -45,7 +44,16 @@ export const FallbackPreviewCard = memo(function FallbackPreviewCard({
       : "Shared image did not match GPay format";
 
   return (
-    <SurfaceCard attention style={sharedStyles.fallbackCard}>
+    <View
+      style={[
+        sharedStyles.fallbackCard,
+        !isDark && sharedStyles.lightCardShadow,
+        {
+          backgroundColor: colors.card,
+          borderColor: colors.cardBorderSoft,
+        },
+      ]}
+    >
       <View style={sharedStyles.fallbackTitleRow}>
         <StatusDot size={7} tone="warning" />
         <Text style={[sharedStyles.fallbackTitle, { color: colors.warning }]}>
@@ -71,7 +79,7 @@ export const FallbackPreviewCard = memo(function FallbackPreviewCard({
           resizeMode="contain"
         />
       ) : null}
-    </SurfaceCard>
+    </View>
   );
 });
 
@@ -94,8 +102,9 @@ export const StepSummaryChips = memo(function StepSummaryChips({
   onGoToAmount: () => void;
   onGoToFrom?: () => void;
 }) {
-  const { colors, radii } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const isCredit = direction === "credit";
+  const chipShadow = isDark ? undefined : sharedStyles.lightCardShadow;
 
   return (
     <View style={sharedStyles.stepSummaryRow}>
@@ -103,9 +112,10 @@ export const StepSummaryChips = memo(function StepSummaryChips({
         onPress={onGoToAmount}
         style={({ pressed }) => [
           sharedStyles.summaryChip,
+          chipShadow,
           {
             backgroundColor: pressed ? colors.surface : colors.card,
-            borderColor: colors.separator,
+            borderColor: colors.cardBorderSoft,
             borderRadius: radii.pill,
           },
         ]}
@@ -113,7 +123,7 @@ export const StepSummaryChips = memo(function StepSummaryChips({
         <Text
           style={[
             sharedStyles.summaryChipText,
-            { color: isCredit ? colors.success : colors.text },
+            { color: isCredit ? colors.accentGreen : colors.text },
           ]}
         >
           {formatBigAmount(amountMinor, direction, currency)}
@@ -125,9 +135,10 @@ export const StepSummaryChips = memo(function StepSummaryChips({
             onPress={onGoToFrom}
             style={({ pressed }) => [
               sharedStyles.summaryChip,
+              chipShadow,
               {
                 backgroundColor: pressed ? colors.surface : colors.card,
-                borderColor: colors.separator,
+                borderColor: colors.cardBorderSoft,
                 borderRadius: radii.pill,
               },
             ]}
@@ -146,9 +157,10 @@ export const StepSummaryChips = memo(function StepSummaryChips({
           <View
             style={[
               sharedStyles.summaryChip,
+              chipShadow,
               {
                 backgroundColor: colors.card,
-                borderColor: colors.separator,
+                borderColor: colors.cardBorderSoft,
                 borderRadius: radii.pill,
               },
             ]}
@@ -170,9 +182,16 @@ export const StepSummaryChips = memo(function StepSummaryChips({
 });
 
 export const sharedStyles = StyleSheet.create({
+  lightCardShadow: {
+    boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
+  },
   fallbackCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    padding: 16,
     gap: 6,
-    marginBottom: 10,
+    marginBottom: 12,
   },
   fallbackTitleRow: {
     flexDirection: "row",
@@ -191,13 +210,13 @@ export const sharedStyles = StyleSheet.create({
   fallbackImage: {
     width: "100%",
     height: 140,
-    borderRadius: 10,
+    borderRadius: 12,
     marginTop: 4,
   },
   fallbackImageCompact: {
     width: "100%",
     height: 96,
-    borderRadius: 10,
+    borderRadius: 12,
     marginTop: 4,
   },
   stepContainer: {
@@ -213,8 +232,8 @@ export const sharedStyles = StyleSheet.create({
   },
   summaryChip: {
     borderWidth: 1,
-    paddingVertical: 5,
-    paddingHorizontal: 11,
+    paddingVertical: 6,
+    paddingHorizontal: 13,
     maxWidth: "100%",
   },
   summaryChipText: {
@@ -228,10 +247,18 @@ export const sharedStyles = StyleSheet.create({
     letterSpacing: -0.5,
     marginBottom: 14,
   },
+  cardTitle: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 15.5,
+    lineHeight: 21,
+    letterSpacing: -0.2,
+  },
   bottomPickerTray: {
+    borderRadius: 24,
     borderWidth: 1,
-    padding: 14,
-    gap: 10,
+    borderCurve: "continuous",
+    padding: 18,
+    gap: 12,
   },
   trayLabel: {
     marginTop: 0,
@@ -240,15 +267,15 @@ export const sharedStyles = StyleSheet.create({
   tagGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 10,
+    gap: 8,
   },
   tagCard: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    borderWidth: 1,
     paddingVertical: 9,
-    paddingHorizontal: 13,
+    paddingHorizontal: 14,
+    height: 44,
     maxWidth: "100%",
   },
   tagAvatar: {
@@ -268,6 +295,17 @@ export const sharedStyles = StyleSheet.create({
   },
   stepFooter: {
     paddingTop: 12,
+  },
+  primaryBtn: {
+    height: 50,
+    width: "100%",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  primaryBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    lineHeight: 20,
   },
   errorText: {
     fontFamily: FONT_FAMILY.semiBold,

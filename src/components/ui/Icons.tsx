@@ -123,81 +123,182 @@ export function PlusIcon({
   color,
   strokeWidth = 2.2,
 }: IconProps) {
-  const barLen = Math.round(size * 0.68);
   return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <View
-        style={{
-          position: "absolute",
-          width: barLen,
-          height: strokeWidth,
-          borderRadius: 999,
-          backgroundColor: color,
-        }}
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Line
+        x1="12"
+        y1="5"
+        x2="12"
+        y2="19"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
-      <View
-        style={{
-          position: "absolute",
-          width: strokeWidth,
-          height: barLen,
-          borderRadius: 999,
-          backgroundColor: color,
-        }}
+      <Line
+        x1="5"
+        y1="12"
+        x2="19"
+        y2="12"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
-    </View>
+    </Svg>
   );
 }
 
 export function SummaryIcon({
   size = 21,
   color,
+  strokeWidth = 2,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Line
+        x1="6"
+        y1="19"
+        x2="6"
+        y2="12"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Line
+        x1="12"
+        y1="19"
+        x2="12"
+        y2="5"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Line
+        x1="18"
+        y1="19"
+        x2="18"
+        y2="9"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function HomeIcon({
+  size = 21,
+  color,
+  strokeWidth = 1.9,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Path
+        d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5Z"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function ArrowUpIcon({
+  size = 18,
+  color,
   strokeWidth = 2.2,
 }: IconProps) {
-  const width = Math.round(size * 0.76);
-  const height = Math.round(size * 0.76);
-
   return (
-    <View
-      style={{
-        width,
-        height,
-        flexDirection: "row",
-        alignItems: "flex-end",
-        justifyContent: "space-between",
-      }}
-    >
-      <View
-        style={{
-          width: strokeWidth,
-          height: Math.round(height * 0.42),
-          borderRadius: 999,
-          backgroundColor: color,
-        }}
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Line
+        x1="12"
+        y1="19"
+        x2="12"
+        y2="5"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
-      <View
-        style={{
-          width: strokeWidth,
-          height,
-          borderRadius: 999,
-          backgroundColor: color,
-        }}
+      <Path
+        d="M6 11l6-6 6 6"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
-      <View
-        style={{
-          width: strokeWidth,
-          height: Math.round(height * 0.68),
-          borderRadius: 999,
-          backgroundColor: color,
-        }}
+    </Svg>
+  );
+}
+
+export function ArrowDownIcon({
+  size = 18,
+  color,
+  strokeWidth = 2.2,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Line
+        x1="12"
+        y1="5"
+        x2="12"
+        y2="19"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
       />
-    </View>
+      <Path
+        d="M18 13l-6 6-6-6"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function ArrowLeftIcon({
+  size = 20,
+  color,
+  strokeWidth = 2,
+}: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Line
+        x1="19"
+        y1="12"
+        x2="5"
+        y2="12"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <Path
+        d="M12 19l-7-7 7-7"
+        stroke={color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </Svg>
+  );
+}
+
+export function MoreDotsIcon({ size = 18, color }: IconProps) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+      <Circle cx="5" cy="12" r="1.8" fill={color} />
+      <Circle cx="12" cy="12" r="1.8" fill={color} />
+      <Circle cx="19" cy="12" r="1.8" fill={color} />
+    </Svg>
   );
 }
 

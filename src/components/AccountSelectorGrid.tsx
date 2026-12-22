@@ -28,14 +28,16 @@ export interface AccountSelectorGridProps {
     addedLabel: string | null;
     error: string | null;
   };
+  variant?: "plain" | "cards";
 }
 
 export function AccountSelectorGrid({
   selectedAccounts,
   onToggleAccount,
   onAddCustom,
+  variant = "plain",
 }: AccountSelectorGridProps) {
-  const { colors, radii } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const [addingCustom, setAddingCustom] = useState(false);
   const [customInput, setCustomInput] = useState("");
   const [customError, setCustomError] = useState<string | null>(null);
@@ -51,6 +53,26 @@ export function AccountSelectorGrid({
 
   const isSelected = (label: string) =>
     selectedAccounts.some((item) => item.toLowerCase() === label.toLowerCase());
+
+  const selectedPaymentCount = useMemo(
+    () =>
+      PAYMENT_METHOD_PRESETS.filter((preset) =>
+        selectedAccounts.some(
+          (item) => item.toLowerCase() === preset.label.toLowerCase()
+        )
+      ).length,
+    [selectedAccounts]
+  );
+
+  const selectedBankCount = useMemo(
+    () =>
+      BANK_ACCOUNT_PRESETS.filter((preset) =>
+        selectedAccounts.some(
+          (item) => item.toLowerCase() === preset.label.toLowerCase()
+        )
+      ).length,
+    [selectedAccounts]
+  );
 
   useEffect(() => {
     if (!addingCustom) {
@@ -80,10 +102,36 @@ export function AccountSelectorGrid({
     setAddingCustom(false);
   };
 
+  const isCards = variant === "cards";
+  const cardShadow = isDark ? undefined : styles.lightCardShadow;
+  const cardStyle = isCards
+    ? [
+        styles.card,
+        cardShadow,
+        {
+          backgroundColor: colors.card,
+          borderColor: colors.cardBorderSoft,
+        },
+      ]
+    : styles.section;
+
+  const addDisabled = !customInput.trim();
+
   return (
-    <View style={styles.sections}>
-      <View style={styles.section}>
-        <SectionLabel tight>Payment Methods</SectionLabel>
+    <View style={isCards ? styles.cardSections : styles.sections}>
+      <View style={cardStyle}>
+        {isCards ? (
+          <View style={styles.cardHead}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              Payment methods
+            </Text>
+            <Text style={[styles.cardMeta, { color: colors.textSecondary }]}>
+              {`${selectedPaymentCount} of ${PAYMENT_METHOD_PRESETS.length}`}
+            </Text>
+          </View>
+        ) : (
+          <SectionLabel tight>Payment Methods</SectionLabel>
+        )}
         <View style={styles.grid}>
           {PAYMENT_METHOD_PRESETS.map((preset) => (
             <AccountChip
@@ -96,8 +144,19 @@ export function AccountSelectorGrid({
         </View>
       </View>
 
-      <View style={styles.section}>
-        <SectionLabel tight>Banks</SectionLabel>
+      <View style={cardStyle}>
+        {isCards ? (
+          <View style={styles.cardHead}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              Banks
+            </Text>
+            <Text style={[styles.cardMeta, { color: colors.textSecondary }]}>
+              {`${selectedBankCount} of ${BANK_ACCOUNT_PRESETS.length}`}
+            </Text>
+          </View>
+        ) : (
+          <SectionLabel tight>Banks</SectionLabel>
+        )}
         <View style={styles.grid}>
           {BANK_ACCOUNT_PRESETS.map((preset) => (
             <AccountChip
@@ -110,8 +169,21 @@ export function AccountSelectorGrid({
         </View>
       </View>
 
-      <View style={styles.section}>
-        <SectionLabel tight>Custom</SectionLabel>
+      <View style={cardStyle}>
+        {isCards ? (
+          <View style={styles.cardHead}>
+            <Text style={[styles.cardTitle, { color: colors.text }]}>
+              Custom
+            </Text>
+            {customAccounts.length > 0 ? (
+              <Text style={[styles.cardMeta, { color: colors.textSecondary }]}>
+                {`${customAccounts.length}`}
+              </Text>
+            ) : null}
+          </View>
+        ) : (
+          <SectionLabel tight>Custom</SectionLabel>
+        )}
         <View style={styles.grid}>
           {customAccounts.map((label) => (
             <AccountChip
@@ -127,25 +199,55 @@ export function AccountSelectorGrid({
             accessibilityLabel="Add custom account"
             style={({ pressed }) => [
               styles.addChip,
-              {
-                backgroundColor: addingCustom
-                  ? colors.accentSoft
-                  : colors.surface,
-                borderColor: addingCustom ? colors.accent : colors.borderStrong,
-                borderRadius: radii.pill,
-                opacity: pressed ? 0.72 : 1,
-              },
+              isCards
+                ? {
+                    backgroundColor: addingCustom
+                      ? colors.inkIsland
+                      : colors.surface,
+                    borderColor: addingCustom
+                      ? colors.inkIslandBorder
+                      : colors.borderStrong,
+                    borderStyle: addingCustom ? "solid" : "dashed",
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.78 : 1,
+                  }
+                : {
+                    backgroundColor: addingCustom
+                      ? colors.accentSoft
+                      : colors.surface,
+                    borderColor: addingCustom
+                      ? colors.accent
+                      : colors.borderStrong,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.72 : 1,
+                  },
             ]}
           >
             <PlusIcon
               size={14}
-              color={addingCustom ? colors.accent : colors.text}
+              color={
+                isCards
+                  ? addingCustom
+                    ? colors.inkIslandText
+                    : colors.text
+                  : addingCustom
+                    ? colors.accent
+                    : colors.text
+              }
               strokeWidth={2.2}
             />
             <Text
               style={[
                 styles.addChipLabel,
-                { color: addingCustom ? colors.accent : colors.text },
+                {
+                  color: isCards
+                    ? addingCustom
+                      ? colors.inkIslandText
+                      : colors.text
+                    : addingCustom
+                      ? colors.accent
+                      : colors.text,
+                },
               ]}
             >
               Add custom
@@ -175,21 +277,49 @@ export function AccountSelectorGrid({
                   styles.customInput,
                   {
                     backgroundColor: colors.surface,
-                    borderColor: customError
-                      ? colors.danger
-                      : colors.separator,
-                    borderRadius: radii.sm,
+                    borderColor: customError ? colors.danger : colors.separator,
+                    borderRadius: isCards ? radii.pill : radii.sm,
                     color: colors.text,
+                    paddingHorizontal: isCards ? 16 : 12,
                   },
                 ]}
               />
-              <PillButton
-                label="Add"
-                variant="primary"
-                size="md"
-                disabled={!customInput.trim()}
-                onPress={handleSubmitCustom}
-              />
+              {isCards ? (
+                <Pressable
+                  onPress={handleSubmitCustom}
+                  disabled={addDisabled}
+                  accessibilityRole="button"
+                  accessibilityLabel="Add"
+                  accessibilityState={{ disabled: addDisabled }}
+                  style={({ pressed }) => [
+                    styles.cardAddBtn,
+                    {
+                      backgroundColor: colors.inkIsland,
+                      borderColor: colors.inkIslandBorder,
+                      borderWidth: isDark ? 1 : 0,
+                      borderRadius: radii.pill,
+                      opacity: addDisabled ? 0.4 : pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.cardAddBtnText,
+                      { color: colors.inkIslandText },
+                    ]}
+                  >
+                    Add
+                  </Text>
+                </Pressable>
+              ) : (
+                <PillButton
+                  label="Add"
+                  variant="primary"
+                  size="md"
+                  disabled={addDisabled}
+                  onPress={handleSubmitCustom}
+                />
+              )}
             </View>
             {customError ? (
               <Text
@@ -210,6 +340,37 @@ const styles = StyleSheet.create({
   sections: {
     gap: SPACING.lg,
     marginTop: SPACING.xs,
+  },
+  cardSections: {
+    gap: 12,
+  },
+  lightCardShadow: {
+    boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
+  },
+  card: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    padding: 18,
+    gap: 12,
+  },
+  cardHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  cardTitle: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 15.5,
+    lineHeight: 21,
+    letterSpacing: -0.2,
+  },
+  cardMeta: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12.5,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
   },
   section: {
     gap: SPACING.sm,
@@ -245,10 +406,21 @@ const styles = StyleSheet.create({
     flex: 1,
     height: 42,
     borderWidth: 1,
-    paddingHorizontal: 12,
     fontFamily: FONT_FAMILY.regular,
     fontSize: 14,
     textAlignVertical: "center",
+  },
+  cardAddBtn: {
+    height: 42,
+    paddingHorizontal: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  cardAddBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 13.5,
+    lineHeight: 18,
   },
   customError: {
     fontFamily: FONT_FAMILY.semiBold,

@@ -21,3 +21,16 @@ export function formatHomeGreeting(
   const clean = sanitizeUserName(userName);
   return clean.length > 0 ? `Hi! ${clean}` : null;
 }
+
+/**
+ * Returns the uppercased first character of the sanitized user name,
+ * or "M" when unset.
+ */
+export function getUserInitial(userName: string | null | undefined): string {
+  const clean = sanitizeUserName(userName);
+  if (!clean) {
+    return "M";
+  }
+  const firstChar = Array.from(clean)[0];
+  return firstChar ? firstChar.toLocaleUpperCase() : "M";
+}

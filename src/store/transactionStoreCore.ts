@@ -55,6 +55,7 @@ import {
 } from "@/features/categorization/categorizationService";
 import {
   DEFAULT_CATEGORY_ICON,
+  getCategoryIconColor,
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
 import { sanitizeAccountList } from "@/features/onboarding/accountsCatalog";
@@ -999,13 +1000,14 @@ export function createTransactionStoreState(
           return false;
         }
 
+        const resolvedIcon = input.icon
+          ? resolveCategoryIconKey(input.icon)
+          : DEFAULT_CATEGORY_ICON;
         const created = createCategory(db, {
           name: trimmed,
           direction,
-          color: input.color ?? "#64748B",
-          icon: input.icon
-            ? resolveCategoryIconKey(input.icon)
-            : DEFAULT_CATEGORY_ICON,
+          color: input.color ?? getCategoryIconColor(resolvedIcon),
+          icon: resolvedIcon,
         });
         set({
           categories: listCategories(db),

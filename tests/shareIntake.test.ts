@@ -603,16 +603,24 @@ describe("shareRouting", () => {
       resolveSupportedNotificationRoute("/categories?tab=rules", "id1:100"),
       {
         dedupeKey: "id1:100",
-        pathname: "/categories",
-        params: { tab: "rules" },
+        pathname: "/",
+        params: { tab: "categories", expandRules: "1" },
       }
     );
     assert.deepEqual(
       resolveSupportedNotificationRoute("/categorize", "id2:200"),
       {
         dedupeKey: "id2:200",
-        pathname: "/categories",
-        params: { tab: "rules" },
+        pathname: "/",
+        params: { tab: "categories", expandRules: "1" },
+      }
+    );
+    assert.deepEqual(
+      resolveSupportedNotificationRoute("/?tab=categories", "id_home_cat:210"),
+      {
+        dedupeKey: "id_home_cat:210",
+        pathname: "/",
+        params: { tab: "categories", expandRules: "1" },
       }
     );
     assert.deepEqual(

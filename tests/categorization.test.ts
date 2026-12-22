@@ -24,8 +24,10 @@ import {
 import {
   CATEGORY_ICON_GROUPS,
   CATEGORY_ICON_OPTIONS,
+  DEFAULT_CATEGORY_COLOR,
   DEFAULT_CATEGORY_ICON,
   getCategoryBadgePalette,
+  getCategoryIconColor,
   getCategoryIconOption,
   getContrastingIconColor,
   getGroupedCategoryIcons,
@@ -886,7 +888,18 @@ describe("categoryIcons catalog", () => {
       seenKeys.add(opt.key);
       assert.equal(groupKeys.has(opt.group), true);
       assert.ok(opt.keywords.length > 0);
+      assert.match(opt.color, /^#[0-9A-F]{6}$/i);
+      assert.notEqual(parseHexRgb(opt.color), null);
     }
+    assert.equal(getCategoryIconColor("utensils"), "#EA580C");
+    assert.equal(getCategoryIconColor("shopping-basket"), "#16A34A");
+    assert.equal(getCategoryIconColor("  CAR "), "#2563EB");
+    assert.equal(getCategoryIconColor("heart-pulse"), "#DC2626");
+    assert.equal(getCategoryIconColor("tag"), "#64748B");
+    assert.equal(getCategoryIconColor("unknown-icon"), DEFAULT_CATEGORY_COLOR);
+    assert.equal(getCategoryIconColor(""), DEFAULT_CATEGORY_COLOR);
+    assert.equal(getCategoryIconColor(null), DEFAULT_CATEGORY_COLOR);
+    assert.equal(getCategoryIconColor(undefined), DEFAULT_CATEGORY_COLOR);
     assert.equal(resolveCategoryIconKey("  WIFI "), "wifi");
     assert.equal(resolveCategoryIconKey("unknown-icon"), DEFAULT_CATEGORY_ICON);
     assert.equal(resolveCategoryIconKey(""), DEFAULT_CATEGORY_ICON);

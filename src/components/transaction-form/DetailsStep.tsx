@@ -14,7 +14,6 @@ import {
   CategoryBadge,
   ChevronIcon,
   CloseIcon,
-  PillButton,
   PlusIcon,
 } from "@/components/ui";
 import type { CashflowDirection } from "@/features/parser/types";
@@ -206,8 +205,12 @@ export const DetailsStep = memo(function DetailsStep({
   onSave,
   onDelete,
 }: DetailsStepProps) {
-  const { colors, radii, spacing } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const isCredit = direction === "credit";
+  const cardShadow = isDark ? undefined : sharedStyles.lightCardShadow;
+  const autoBadgeBg = isDark
+    ? "rgba(34, 197, 94, 0.16)"
+    : "rgba(22, 179, 100, 0.12)";
 
   const renderAccountRow = (label: string) => (
     <View style={styles.transferRow}>
@@ -323,13 +326,7 @@ export const DetailsStep = memo(function DetailsStep({
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
-      contentContainerStyle={[
-        styles.scrollContent,
-        {
-          paddingHorizontal: spacing.screenX,
-          paddingBottom: 24,
-        },
-      ]}
+      contentContainerStyle={styles.scrollContent}
     >
       <FallbackPreviewCard
         fallback={fallback}
@@ -356,7 +353,7 @@ export const DetailsStep = memo(function DetailsStep({
             minimumFontScale={0.55}
             style={[
               styles.amountText,
-              { color: isCredit ? colors.success : colors.text },
+              { color: isCredit ? colors.accentGreen : colors.text },
             ]}
           >
             {formatBigAmount(amountMinor, direction, currency)}
@@ -367,13 +364,13 @@ export const DetailsStep = memo(function DetailsStep({
         </Text>
       </View>
 
-      {/* Taller Dashed From / To Card */}
+      {/* From / To Card */}
       <View
         style={[
           styles.transferCard,
+          cardShadow,
           {
-            borderColor: colors.borderStrong,
-            borderRadius: radii.md,
+            borderColor: colors.cardBorderSoft,
             backgroundColor: colors.card,
           },
         ]}
@@ -407,10 +404,10 @@ export const DetailsStep = memo(function DetailsStep({
       <View
         style={[
           styles.detailList,
+          cardShadow,
           {
             backgroundColor: colors.card,
-            borderColor: colors.separator,
-            borderRadius: radii.md,
+            borderColor: colors.cardBorderSoft,
           },
         ]}
       >
@@ -447,12 +444,14 @@ export const DetailsStep = memo(function DetailsStep({
                 style={[
                   styles.autoBadge,
                   {
-                    backgroundColor: colors.successSoft,
+                    backgroundColor: autoBadgeBg,
                     borderRadius: radii.pill,
                   },
                 ]}
               >
-                <Text style={[styles.autoBadgeText, { color: colors.success }]}>
+                <Text
+                  style={[styles.autoBadgeText, { color: colors.accentGreen }]}
+                >
                   Auto
                 </Text>
               </View>
@@ -486,7 +485,7 @@ export const DetailsStep = memo(function DetailsStep({
               onValueChange={onChangeRememberForRecipient}
               trackColor={{
                 false: colors.separator,
-                true: colors.accent,
+                true: colors.accentGreen,
               }}
               thumbColor="#FFFFFF"
             />
@@ -497,7 +496,7 @@ export const DetailsStep = memo(function DetailsStep({
           style={[
             styles.detailRow,
             {
-              borderTopWidth: 1,
+              borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: colors.separator,
             },
           ]}
@@ -537,7 +536,7 @@ export const DetailsStep = memo(function DetailsStep({
           style={[
             styles.detailRow,
             {
-              borderTopWidth: 1,
+              borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: colors.separator,
             },
           ]}
@@ -565,7 +564,7 @@ export const DetailsStep = memo(function DetailsStep({
           style={[
             styles.detailRow,
             {
-              borderTopWidth: 1,
+              borderTopWidth: StyleSheet.hairlineWidth,
               borderTopColor: colors.separator,
             },
           ]}
@@ -618,23 +617,45 @@ export const DetailsStep = memo(function DetailsStep({
           </Text>
         ) : null}
 
-        <PillButton
-          label={isEditMode ? "Save Changes" : "Confirm"}
-          variant="primary"
-          size="lg"
-          fullWidth
+        <Pressable
           onPress={onSave}
-        />
+          accessibilityRole="button"
+          accessibilityLabel={isEditMode ? "Save Changes" : "Confirm"}
+          style={({ pressed }) => [
+            sharedStyles.primaryBtn,
+            {
+              backgroundColor: colors.inkIsland,
+              borderColor: colors.inkIslandBorder,
+              borderWidth: isDark ? 1 : 0,
+              borderRadius: radii.pill,
+              opacity: pressed ? 0.82 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              sharedStyles.primaryBtnText,
+              { color: colors.inkIslandText },
+            ]}
+          >
+            {isEditMode ? "Save Changes" : "Confirm"}
+          </Text>
+        </Pressable>
 
         {isEditMode ? (
-          <PillButton
-            label="Delete Transaction"
-            variant="dangerText"
-            size="md"
-            fullWidth
+          <Pressable
             onPress={onDelete}
-            style={styles.deleteBtn}
-          />
+            accessibilityRole="button"
+            accessibilityLabel="Delete Transaction"
+            style={({ pressed }) => [
+              styles.deleteBtn,
+              pressed && { opacity: 0.65 },
+            ]}
+          >
+            <Text style={[styles.deleteBtnText, { color: colors.danger }]}>
+              Delete Transaction
+            </Text>
+          </Pressable>
         ) : null}
       </View>
     </ScrollView>
@@ -644,7 +665,9 @@ export const DetailsStep = memo(function DetailsStep({
 const styles = StyleSheet.create({
   scrollContent: {
     flexGrow: 1,
+    paddingHorizontal: 18,
     paddingTop: 6,
+    paddingBottom: 24,
   },
   amountSection: {
     alignItems: "center",
@@ -658,7 +681,7 @@ const styles = StyleSheet.create({
     maxWidth: "100%",
   },
   amountText: {
-    fontFamily: FONT_FAMILY.semiBold,
+    fontFamily: FONT_FAMILY.bold,
     fontSize: 42,
     letterSpacing: -1.4,
     lineHeight: 48,
@@ -666,15 +689,16 @@ const styles = StyleSheet.create({
   },
   amountHint: {
     fontFamily: FONT_FAMILY.regular,
-    fontSize: 11,
+    fontSize: 12,
     marginTop: 2,
   },
   transferCard: {
+    borderRadius: 24,
     borderWidth: 1,
-    borderStyle: "dashed",
+    borderCurve: "continuous",
     paddingVertical: 6,
-    paddingHorizontal: 14,
-    marginBottom: 14,
+    paddingHorizontal: 18,
+    marginBottom: 12,
   },
   transferRow: {
     flexDirection: "row",
@@ -684,7 +708,7 @@ const styles = StyleSheet.create({
     minHeight: 54,
   },
   transferDivider: {
-    height: 1,
+    height: StyleSheet.hairlineWidth,
   },
   transferLabel: {
     fontFamily: FONT_FAMILY.regular,
@@ -733,8 +757,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   detailList: {
+    borderRadius: 24,
     borderWidth: 1,
-    paddingHorizontal: 14,
+    borderCurve: "continuous",
+    paddingHorizontal: 18,
     paddingVertical: 4,
     marginBottom: 14,
   },
@@ -834,7 +860,7 @@ const styles = StyleSheet.create({
     gap: 8,
     minHeight: 44,
     paddingVertical: 6,
-    borderTopWidth: 1,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   rememberMiniText: {
     flex: 1,
@@ -843,9 +869,17 @@ const styles = StyleSheet.create({
   },
   bottomActions: {
     marginTop: "auto",
-    paddingTop: 8,
+    paddingTop: 12,
+    gap: 6,
   },
   deleteBtn: {
-    marginTop: 6,
+    alignSelf: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  deleteBtnText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 14,
+    lineHeight: 18,
   },
 });

@@ -42,7 +42,7 @@ import {
   type FormStep,
   type ProductDraft,
 } from "@/components/transaction-form";
-import { CloseIcon, KeyboardAwareView, PillButton, TopBar } from "@/components/ui";
+import { ArrowLeftIcon, CloseIcon, KeyboardAwareView } from "@/components/ui";
 import {
   TRANSACTION_ACCOUNTS,
   type TransactionProduct,
@@ -110,7 +110,7 @@ export default function TransactionFormScreen() {
       : null;
   const isFallback = params.mode === "fallback";
 
-  const { colors, radii, spacing } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
@@ -1294,26 +1294,69 @@ export default function TransactionFormScreen() {
   if (hasEditingParam && existingTx === null && !isDeletingRef.current) {
     return (
       <SafeAreaView
-        style={[styles.screen, { backgroundColor: colors.bg }]}
+        style={[styles.screen, { backgroundColor: colors.canvas }]}
         edges={["top", "bottom"]}
       >
-        <TopBar variant="back" onBack={navigateExit} />
-        <View
-          style={[
-            styles.missingStateWrap,
-            { paddingHorizontal: spacing.screenX },
-          ]}
-        >
+        <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+          <Pressable
+            onPress={navigateExit}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+          </Pressable>
+          <View style={styles.topBarCenter} />
+          <View style={styles.topBarSpacer} />
+        </View>
+        <View style={styles.missingStateWrap}>
           {!initialized ? (
-            <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
-              Loading transaction...
-            </Text>
+            <View
+              style={[
+                styles.missingCard,
+                !isDark && styles.lightCardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <Text style={[styles.missingSub, { color: colors.textSecondary }]}>
+                Loading transaction...
+              </Text>
+            </View>
           ) : isTransferRedirect ? (
-            <Text style={[styles.missingTitle, { color: colors.textSecondary }]}>
-              Opening transfer editor...
-            </Text>
+            <View
+              style={[
+                styles.missingCard,
+                !isDark && styles.lightCardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
+              <Text style={[styles.missingSub, { color: colors.textSecondary }]}>
+                Opening transfer editor...
+              </Text>
+            </View>
           ) : (
-            <>
+            <View
+              style={[
+                styles.missingCard,
+                !isDark && styles.lightCardShadow,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.cardBorderSoft,
+                },
+              ]}
+            >
               <Text style={[styles.missingTitle, { color: colors.text }]}>
                 Transaction not found
               </Text>
@@ -1322,14 +1365,31 @@ export default function TransactionFormScreen() {
               >
                 This transaction may have been deleted or the link is invalid.
               </Text>
-              <PillButton
-                label="Go Back"
-                variant="primary"
-                size="md"
+              <Pressable
                 onPress={navigateExit}
-                style={styles.missingBtn}
-              />
-            </>
+                accessibilityRole="button"
+                accessibilityLabel="Go Back"
+                style={({ pressed }) => [
+                  styles.missingBtn,
+                  {
+                    backgroundColor: colors.inkIsland,
+                    borderColor: colors.inkIslandBorder,
+                    borderWidth: isDark ? 1 : 0,
+                    borderRadius: radii.pill,
+                    opacity: pressed ? 0.82 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.missingBtnText,
+                    { color: colors.inkIslandText },
+                  ]}
+                >
+                  Go Back
+                </Text>
+              </Pressable>
+            </View>
           )}
         </View>
       </SafeAreaView>
@@ -1338,89 +1398,115 @@ export default function TransactionFormScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.screen, { backgroundColor: colors.bg }]}
+      style={[styles.screen, { backgroundColor: colors.canvas }]}
       edges={["top", "bottom"]}
     >
-      <TopBar
-        variant={showBackButton ? "back" : "none"}
-        bordered
-        onBack={handleBack}
-        right={
-          <View style={styles.topBarRight}>
-            <View
+      <View style={[styles.topBar, { backgroundColor: colors.canvas }]}>
+        {showBackButton ? (
+          <Pressable
+            onPress={handleBack}
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
+          </Pressable>
+        ) : (
+          <View style={styles.topBarSpacer} />
+        )}
+
+        <View style={styles.topBarCenter}>
+          <View
+            style={[
+              styles.typeToggle,
+              !isDark && styles.lightCardShadow,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.cardBorderSoft,
+                borderRadius: radii.pill,
+              },
+            ]}
+          >
+            <Pressable
+              onPress={() => handleChangeDirection("debit")}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: !isCredit }}
               style={[
-                styles.typeToggle,
-                {
-                  backgroundColor: colors.surface,
-                  borderRadius: radii.pill,
+                styles.typeBtn,
+                { borderRadius: radii.pill },
+                !isCredit && {
+                  backgroundColor: colors.inkIsland,
+                  borderColor: colors.inkIslandBorder,
+                  borderWidth: isDark ? 1 : 0,
                 },
               ]}
             >
-              <Pressable
-                onPress={() => handleChangeDirection("debit")}
+              <Text
                 style={[
-                  styles.typeBtn,
-                  { borderRadius: radii.pill },
-                  !isCredit && { backgroundColor: colors.text },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.typeBtnText,
-                    { color: !isCredit ? colors.bg : colors.textSecondary },
-                  ]}
-                >
-                  Expense
-                </Text>
-              </Pressable>
-
-              <Pressable
-                onPress={() => handleChangeDirection("credit")}
-                style={[
-                  styles.typeBtn,
-                  { borderRadius: radii.pill },
-                  isCredit && { backgroundColor: colors.success },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.typeBtnText,
-                    {
-                      color: isCredit ? colors.onAccent : colors.textSecondary,
-                    },
-                  ]}
-                >
-                  Income
-                </Text>
-              </Pressable>
-            </View>
-            {!isEditMode ? (
-              <Pressable
-                onPress={handlePromptCancel}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel transaction"
-                style={({ pressed }) => [
-                  styles.cancelIconBtn,
+                  styles.typeBtnText,
                   {
-                    backgroundColor: pressed
-                      ? colors.borderStrong
-                      : colors.surface,
-                    borderColor: colors.separator,
-                    borderRadius: radii.pill,
+                    color: !isCredit
+                      ? colors.inkIslandText
+                      : colors.textSecondary,
                   },
                 ]}
               >
-                <CloseIcon size={12} color={colors.textSecondary} />
-              </Pressable>
-            ) : null}
+                Expense
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => handleChangeDirection("credit")}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: isCredit }}
+              style={[
+                styles.typeBtn,
+                { borderRadius: radii.pill },
+                isCredit && { backgroundColor: colors.accentGreen },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.typeBtnText,
+                  {
+                    color: isCredit ? "#FFFFFF" : colors.textSecondary,
+                  },
+                ]}
+              >
+                Income
+              </Text>
+            </Pressable>
           </View>
-        }
-      />
+        </View>
+
+        {!isEditMode ? (
+          <Pressable
+            onPress={handlePromptCancel}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel transaction"
+            style={({ pressed }) => [
+              styles.topBarBtn,
+              {
+                borderRadius: radii.pill,
+                backgroundColor: pressed ? colors.surface : "transparent",
+              },
+            ]}
+          >
+            <CloseIcon size={16} color={colors.text} strokeWidth={2} />
+          </Pressable>
+        ) : (
+          <View style={styles.topBarSpacer} />
+        )}
+      </View>
 
       {!isEditMode && step !== "details" ? (
-        <View
-          style={[styles.progressRow, { paddingHorizontal: spacing.screenX }]}
-        >
+        <View style={styles.progressRow}>
           {progressSteps.map((s, idx) => {
             const filled = idx <= currentProgressIdx;
             return (
@@ -1432,7 +1518,7 @@ export default function TransactionFormScreen() {
                     borderRadius: radii.pill,
                     backgroundColor: filled
                       ? isCredit
-                        ? colors.success
+                        ? colors.accentGreen
                         : colors.text
                       : colors.separator,
                   },
@@ -1650,36 +1736,60 @@ const styles = StyleSheet.create({
   stepContainer: {
     flex: 1,
   },
-  topBarRight: {
+  lightCardShadow: {
+    boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
+  },
+  topBar: {
+    minHeight: 54,
+    paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
   },
-  cancelIconBtn: {
-    width: 32,
-    height: 32,
-    borderWidth: 1,
+  topBarBtn: {
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
+  },
+  topBarSpacer: {
+    width: 44,
+    height: 44,
+    flexShrink: 0,
+  },
+  topBarCenter: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 8,
   },
   typeToggle: {
     flexDirection: "row",
+    borderWidth: 1,
     padding: 3,
     gap: 2,
   },
   typeBtn: {
     paddingVertical: 6,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
   },
   typeBtnText: {
     fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12,
+    fontSize: 12.5,
   },
   missingStateWrap: {
     flex: 1,
-    alignItems: "center",
     justifyContent: "center",
-    gap: 10,
+    paddingHorizontal: 18,
+  },
+  missingCard: {
+    borderRadius: 24,
+    borderWidth: 1,
+    borderCurve: "continuous",
+    paddingVertical: 28,
+    paddingHorizontal: 22,
+    alignItems: "center",
+    gap: 8,
   },
   missingTitle: {
     fontFamily: FONT_FAMILY.semiBold,
@@ -1693,11 +1803,19 @@ const styles = StyleSheet.create({
     marginBottom: 6,
   },
   missingBtn: {
-    minWidth: 140,
+    height: 40,
+    paddingHorizontal: 20,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  missingBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 14,
   },
   progressRow: {
     flexDirection: "row",
     gap: 6,
+    paddingHorizontal: 18,
     paddingTop: 4,
     paddingBottom: 4,
   },

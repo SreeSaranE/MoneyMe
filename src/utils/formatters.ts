@@ -54,6 +54,23 @@ export function formatMinorCurrency(
   return `${sign}${symbol}${grouped}.${fraction}`;
 }
 
+/**
+ * Formats integer minor units with Indian grouping and trims trailing ".00"
+ * for clean hero/row balances (e.g. 1845000 -> "₹18,450", 22542 -> "₹225.42").
+ */
+export function formatTrimmedCurrency(
+  amountMinor: number,
+  currency: string = "INR",
+  options?: { signed?: boolean }
+): string {
+  const rawMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
+  const safeMinor = rawMinor === 0 ? 0 : rawMinor;
+  const prefix = options?.signed && safeMinor > 0 ? "+" : "";
+  const formatted = formatMinorCurrency(safeMinor, currency);
+  const trimmed = formatted.endsWith(".00") ? formatted.slice(0, -3) : formatted;
+  return `${prefix}${trimmed}`;
+}
+
 export function formatSignedAmount(
   amountMinor: number,
   direction: TransactionDirection,

@@ -19,8 +19,11 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TAB_TRANSITION_EASING } from "@/components/tabTransition";
-import { EyeIcon, EyeOffIcon, StatusPill, TopBar } from "@/components/ui";
-import { formatHomeGreeting } from "@/features/onboarding/userName";
+import { EyeIcon, EyeOffIcon } from "@/components/ui";
+import {
+  getUserInitial,
+  sanitizeUserName,
+} from "@/features/onboarding/userName";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -90,14 +93,11 @@ export function TabsTopBar({
   const reduceMotion = useReduceMotion();
 
   const userName = useTransactionStore((s) => s.userName);
-  const pendingRecipientCount = useTransactionStore(
-    (s) => s.pendingRecipientCount
-  );
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const toggleHideAmounts = useTransactionStore((s) => s.toggleHideAmounts);
-  const accountCount = useTransactionStore((s) => s.accounts.length);
 
-  const greeting = useMemo(() => formatHomeGreeting(userName), [userName]);
+  const cleanName = useMemo(() => sanitizeUserName(userName), [userName]);
+  const userInitial = useMemo(() => getUserInitial(userName), [userName]);
 
   const routeKey = activeRouteName ?? "index";
   const hasMountedRef = useRef(false);
@@ -139,65 +139,49 @@ export function TabsTopBar({
 
   let topBarContent: React.JSX.Element;
   switch (activeRouteName) {
-    case "accounts":
-      topBarContent = (
-        <TopBar
-          variant="title"
-          title="Accounts"
-          right={
-            <>
-              <Text style={[styles.metaLabel, { color: colors.textTertiary }]}>
-                {accountCount} active
-              </Text>
-              {privacyToggle}
-            </>
-          }
-        />
-      );
-      break;
-    case "summary":
-      topBarContent = (
-        <TopBar
-          variant="title"
-          title="Summary"
-          right={
-            <>
-              <Text style={[styles.metaLabel, { color: colors.textTertiary }]}>
-                INR
-              </Text>
-              {privacyToggle}
-            </>
-          }
-        />
-      );
-      break;
-    case "settings":
-      topBarContent = <TopBar variant="title" title="Settings" />;
-      break;
     case "index":
     default:
       topBarContent = (
-        <TopBar
-          variant={greeting ? "title" : "brand"}
-          title={greeting ?? undefined}
-          right={
-            <>
-              {pendingRecipientCount > 0 ? (
-                <StatusPill
-                  label={`${pendingRecipientCount} uncategorized`}
-                  tone="warning"
-                  onPress={() =>
-                    router.push({
-                      pathname: "/categories",
-                      params: { tab: "rules" },
-                    })
-                  }
-                />
-              ) : null}
-              {privacyToggle}
-            </>
-          }
-        />
+        <View style={[styles.homeBar, { backgroundColor: colors.canvas }]}>
+          <Pressable
+            onPress={() => router.push("/settings")}
+            accessibilityRole="button"
+            accessibilityLabel="Profile, open settings"
+            style={({ pressed }) => [
+              styles.profileTrigger,
+              pressed && { opacity: 0.78 },
+            ]}
+          >
+            <View
+              style={[
+                styles.avatarCircle,
+                {
+                  backgroundColor: colors.avatarBg,
+                  borderRadius: radii.pill,
+                },
+              ]}
+            >
+              <Text style={[styles.avatarText, { color: colors.avatarFg }]}>
+                {userInitial}
+              </Text>
+            </View>
+            <View style={styles.greetingCol}>
+              <Text
+                style={[styles.greetHi, { color: colors.textSecondary }]}
+                numberOfLines={1}
+              >
+                Hi,
+              </Text>
+              <Text
+                style={[styles.greetName, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {cleanName || "MoneyMe"}
+              </Text>
+            </View>
+          </Pressable>
+          <View style={styles.homeRight}>{privacyToggle}</View>
+        </View>
       );
       break;
   }
@@ -208,7 +192,7 @@ export function TabsTopBar({
         styles.container,
         {
           paddingTop: insets.top,
-          backgroundColor: colors.bg,
+          backgroundColor: colors.canvas,
         },
       ]}
       onLayout={handleLayout}
@@ -232,16 +216,59 @@ const styles = StyleSheet.create({
     right: 0,
     zIndex: 20,
   },
+  homeBar: {
+    minHeight: 58,
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  profileTrigger: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flexShrink: 1,
+  },
+  avatarCircle: {
+    width: 38,
+    height: 38,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  avatarText: {
+    fontFamily: FONT_FAMILY.bold,
+    fontSize: 15,
+    lineHeight: 19,
+  },
+  greetingCol: {
+    justifyContent: "center",
+    flexShrink: 1,
+  },
+  greetHi: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 12,
+    lineHeight: 15,
+  },
+  greetName: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15,
+    lineHeight: 19,
+    letterSpacing: -0.25,
+  },
+  homeRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexShrink: 0,
+  },
   iconBtn: {
     width: 44,
     height: 44,
-    marginRight: -6,
+    marginRight: -10,
     alignItems: "center",
     justifyContent: "center",
-  },
-  metaLabel: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 12.5,
-    lineHeight: 17,
   },
 });
