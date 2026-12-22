@@ -163,7 +163,8 @@ describe("useTransactionStore core", () => {
       assert.equal(uncatOk, true);
       const stateAfterUncat = ctx.store.getState();
       assert.equal(stateAfterUncat.transactions[0].categoryId, null);
-      assert.equal(stateAfterUncat.uncategorizedCount, 1);
+      assert.equal(stateAfterUncat.pendingRecipientCount, 1);
+      assert.equal(stateAfterUncat.uncategorizedRecipients[0].transactionCount, 1);
 
       // Exact duplicate (same epoch second, amount, direction, recipient) is rejected.
       const dupOk = ctx.store.getState().addManualTransaction({
@@ -328,7 +329,6 @@ describe("useTransactionStore core", () => {
       const outcome1 = ctx.store.getState().handleIncomingShare(validShare);
       assert.equal(outcome1.kind, "created");
       assert.equal(notifications, 1);
-      assert.equal(ctx.store.getState().lastRawSharePayload, validShare);
       assert.equal(ctx.notifyCalls.length, 1);
       assert.deepEqual(ctx.notifyCalls[0], {
         pendingCount: 1,
@@ -835,7 +835,7 @@ describe("useTransactionStore core", () => {
       assert.equal(ctx.store.getState().hideBalanceOnStartup, false);
       assert.equal(getHideBalanceOnStartup(ctx.db), false);
 
-      ctx.store.getState().setHideAmounts(false);
+      ctx.store.getState().toggleHideAmounts();
       assert.equal(ctx.store.getState().hideAmounts, false);
       ctx.store.getState().applyStartupBalancePrivacy();
       assert.equal(ctx.store.getState().hideAmounts, false);
@@ -993,7 +993,6 @@ describe("useTransactionStore core", () => {
         true
       );
       assert.equal(ctx.store.getState().transactions.length, 1);
-      assert.equal(ctx.store.getState().uncategorizedCount, 0);
       assert.equal(ctx.store.getState().pendingRecipientCount, 0);
       assert.equal(ctx.store.getState().recipients.length, 0);
       assert.equal(ctx.store.getState().toast?.tone, "success");

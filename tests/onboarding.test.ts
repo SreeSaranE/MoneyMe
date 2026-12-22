@@ -26,7 +26,6 @@ import {
 } from "@/features/onboarding/steps";
 import {
   MAX_USER_NAME_LENGTH,
-  formatHomeGreeting,
   getUserInitial,
   sanitizeUserName,
 } from "@/features/onboarding/userName";
@@ -87,13 +86,6 @@ describe("onboarding user name helpers", () => {
 
     const overMax = "A".repeat(MAX_USER_NAME_LENGTH + 10);
     assert.equal(sanitizeUserName(overMax).length, MAX_USER_NAME_LENGTH);
-  });
-
-  it("formats the Home top bar greeting or returns null when unset", () => {
-    assert.equal(formatHomeGreeting(""), null);
-    assert.equal(formatHomeGreeting("   "), null);
-    assert.equal(formatHomeGreeting(null), null);
-    assert.equal(formatHomeGreeting("  Saran  "), "Hi! Saran");
   });
 
   it("extracts the uppercased user initial with M fallback", () => {
@@ -273,11 +265,6 @@ describe("onboarding persistence and store lifecycle", () => {
         "HDFC Bank",
         "Slice",
       ]);
-
-      // Replay flips in-memory gate without wiping SQLite persistence or userName.
-      store.getState().reopenOnboarding();
-      assert.equal(store.getState().onboardingCompleted, false);
-      assert.equal(store.getState().userName, "Saran");
 
       const relaunchedStore = makeStore();
       relaunchedStore.getState().bootstrap();

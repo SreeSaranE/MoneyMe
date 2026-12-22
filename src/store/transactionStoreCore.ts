@@ -155,13 +155,11 @@ export interface TransactionStoreState {
   lastDeletedTransaction: TransactionWithDetails | null;
   transactions: TransactionWithDetails[];
   categories: CategoryRecord[];
-  uncategorizedCount: number;
   uncategorizedRecipients: UncategorizedRecipientSummary[];
   learnedRecipients: LearnedRecipientSummary[];
   recipients: RecipientSummary[];
   pendingRecipientCount: number;
   toast: ToastMessage | null;
-  lastRawSharePayload: ShareIntent | null;
   pendingFallback: PendingShareFallback | null;
   pendingFallbackQueue: PendingShareFallback[];
 
@@ -222,8 +220,6 @@ export interface TransactionStoreState {
   ) => boolean;
   updateAccounts: (accounts: readonly string[]) => boolean;
   updateUserName: (userName: string) => boolean;
-  reopenOnboarding: () => void;
-  setHideAmounts: (hidden: boolean) => void;
   toggleHideAmounts: () => void;
   setHideBalanceOnStartup: (enabled: boolean) => void;
   applyStartupBalancePrivacy: () => void;
@@ -245,7 +241,6 @@ export interface TransactionStoreDeps {
 function readRecipientSlice(db: SqliteExecutor) {
   const stats = getRecipientStatsSnapshot(db);
   return {
-    uncategorizedCount: stats.pendingTransactionCount,
     uncategorizedRecipients: stats.uncategorizedRecipients,
     learnedRecipients: stats.learnedRecipients,
     recipients: stats.recipients,
@@ -320,13 +315,11 @@ export function createTransactionStoreState(
     lastDeletedTransaction: null,
     transactions: [],
     categories: [],
-    uncategorizedCount: 0,
     uncategorizedRecipients: [],
     learnedRecipients: [],
     recipients: [],
     pendingRecipientCount: 0,
     toast: null,
-    lastRawSharePayload: null,
     pendingFallback: null,
     pendingFallbackQueue: [],
 
@@ -435,7 +428,6 @@ export function createTransactionStoreState(
           const latestUncat = created.find((o) => o.needsCategorization);
           set({
             ...snapshot,
-            lastRawSharePayload: shareIntent,
             pendingFallbackQueue: nextQueue,
             pendingFallback: nextQueue[0] ?? null,
             toast: nextToast(
@@ -464,7 +456,6 @@ export function createTransactionStoreState(
 
         if (unmatched.length > 0) {
           set({
-            lastRawSharePayload: shareIntent,
             pendingFallbackQueue: nextQueue,
             pendingFallback: nextQueue[0] ?? null,
             toast: nextToast(
@@ -489,7 +480,6 @@ export function createTransactionStoreState(
             dup.transaction.currency
           );
           set({
-            lastRawSharePayload: shareIntent,
             toast: nextToast(
               "info",
               `Already recorded: ${amountLabel} (${dup.transaction.recipientDisplayName})`
@@ -506,7 +496,6 @@ export function createTransactionStoreState(
         const firstDup = duplicates[0];
         if (firstDup) {
           set({
-            lastRawSharePayload: shareIntent,
             toast: nextToast(
               "info",
               `Already recorded ${duplicates.length} transactions.`
@@ -535,7 +524,6 @@ export function createTransactionStoreState(
           },
         ];
         set({
-          lastRawSharePayload: shareIntent,
           pendingFallbackQueue: fallbackQueue,
           pendingFallback: fallbackQueue[0] ?? null,
           toast: nextToast(
@@ -576,7 +564,6 @@ export function createTransactionStoreState(
         ];
         set({
           ...recoveredSnapshot,
-          lastRawSharePayload: shareIntent,
           pendingFallbackQueue: nextQueue,
           pendingFallback: nextQueue[0] ?? null,
           toast: nextToast("error", `Share intake error: ${message}`),
@@ -1205,10 +1192,6 @@ export function createTransactionStoreState(
       }
     },
 
-    reopenOnboarding() {
-      set({ onboardingCompleted: false });
-    },
-
     updateAccounts(accounts) {
       const cleaned = sanitizeAccountList(accounts);
       if (cleaned.length === 0) {
@@ -1255,10 +1238,6 @@ export function createTransactionStoreState(
         });
         return false;
       }
-    },
-
-    setHideAmounts(hidden) {
-      set({ hideAmounts: hidden });
     },
 
     toggleHideAmounts() {

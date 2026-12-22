@@ -4,22 +4,17 @@ import { describe, it } from "node:test";
 import { ALL_DEFAULT_CATEGORIES } from "@/data/db/seed";
 import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import {
+  getRecipientByNormalizedName,
   getRecipientStatsSnapshot,
-  listLearnedRecipients,
-  listRecipientsWithStats,
-  listUncategorizedRecipients,
   upsertRecipient,
 } from "@/data/repositories/recipientRepository";
 import {
-  countUncategorizedTransactions,
   listTransactions,
   recordTransaction,
 } from "@/data/repositories/transactionRepository";
 import {
   forgetRecipientCategory,
-  getCategorizationQueue,
   learnRecipientCategory,
-  resolveLearnedCategoryId,
 } from "@/features/categorization/categorizationService";
 import {
   CATEGORY_ICON_GROUPS,
@@ -32,7 +27,6 @@ import {
   getContrastingIconColor,
   getGroupedCategoryIcons,
   getSuggestedCategoryIcons,
-  isValidCategoryIconKey,
   parseHexRgb,
   resolveCategoryIconKey,
 } from "@/features/categorization/categoryIcons";
@@ -51,8 +45,20 @@ import {
   SHARE_RESULT_CHANNEL_ID,
   type NotificationPlatformAdapter,
 } from "@/features/categorization/notificationController";
+import { normalizeRecipientName } from "@/features/parser/normalizer";
+import type { CashflowDirection } from "@/features/parser/types";
 import { processIncomingShareIntent } from "@/features/share-intake/processShareIntent";
 import { createTestDatabase } from "./sqliteTestHelper";
+
+function getLearnedCategoryId(
+  db: Parameters<typeof getRecipientByNormalizedName>[0],
+  name: string,
+  direction: CashflowDirection = "debit"
+): number | null {
+  const rec = getRecipientByNormalizedName(db, normalizeRecipientName(name));
+  if (!rec) return null;
+  return direction === "credit" ? rec.creditCategoryId : rec.categoryId;
+}
 
 describe("smart memory-based auto-categorization", () => {
   it("completes the full 5-step learn and auto-categorize loop across repeat GPay shares", () => {
@@ -83,11 +89,11 @@ describe("smart memory-based auto-categorization", () => {
       if (first.kind !== "created") return;
       assert.equal(first.needsCategorization, true);
 
-      const queueBefore = getCategorizationQueue(db);
+      const queueBefore = getRecipientStatsSnapshot(db);
       assert.equal(queueBefore.pendingRecipientCount, 1);
       assert.equal(queueBefore.pendingTransactionCount, 1);
       assert.equal(queueBefore.learnedRecipients.length, 0);
-      assert.equal(resolveLearnedCategoryId(db, "K M STORES"), null);
+      assert.equal(getLearnedCategoryId(db, "K M STORES"), null);
 
       // Step 3 & 4: User assigns category -> learn locally + backfill.
       const learned = learnRecipientCategory(db, {
@@ -96,9 +102,9 @@ describe("smart memory-based auto-categorization", () => {
       });
       assert.equal(learned.categoryName, "Groceries");
       assert.equal(learned.backfilledCount, 1);
-      assert.equal(resolveLearnedCategoryId(db, "  k m  stores "), groceries.id);
+      assert.equal(getLearnedCategoryId(db, "  k m  stores "), groceries.id);
 
-      const queueAfter = getCategorizationQueue(db);
+      const queueAfter = getRecipientStatsSnapshot(db);
       assert.equal(queueAfter.pendingRecipientCount, 0);
       assert.equal(queueAfter.pendingTransactionCount, 0);
       assert.equal(queueAfter.learnedRecipients.length, 1);
@@ -127,7 +133,7 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(repeat.needsCategorization, false);
       assert.equal(repeat.transaction.categoryId, groceries.id);
       assert.equal(repeat.transaction.categoryName, "Groceries");
-      assert.equal(getCategorizationQueue(db).pendingRecipientCount, 0);
+      assert.equal(getRecipientStatsSnapshot(db).pendingRecipientCount, 0);
     } finally {
       close();
     }
@@ -155,7 +161,7 @@ describe("smart memory-based auto-categorization", () => {
 
       const forgotten = forgetRecipientCategory(db, tx1.recipient.id);
       assert.equal(forgotten?.categoryId, null);
-      assert.equal(getCategorizationQueue(db).learnedRecipients.length, 0);
+      assert.equal(getRecipientStatsSnapshot(db).learnedRecipients.length, 0);
 
       // Historical transaction retains its assigned category.
       const history = listTransactions(db);
@@ -171,7 +177,7 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(tx2.status, "created");
       if (tx2.status !== "created") return;
       assert.equal(tx2.needsCategorization, true);
-      assert.equal(getCategorizationQueue(db).pendingRecipientCount, 1);
+      assert.equal(getRecipientStatsSnapshot(db).pendingRecipientCount, 1);
     } finally {
       close();
     }
@@ -232,7 +238,7 @@ describe("smart memory-based auto-categorization", () => {
     }
   });
 
-  it("matches single-query getRecipientStatsSnapshot against individual recipient queries", () => {
+  it("computes accurate recipient stats, uncategorized queues, and learned rules via getRecipientStatsSnapshot", () => {
     const { db, close } = createTestDatabase();
     try {
       const emptySnap = getRecipientStatsSnapshot(db);
@@ -347,17 +353,25 @@ describe("smart memory-based auto-categorization", () => {
       });
 
       const snap = getRecipientStatsSnapshot(db);
-      assert.deepEqual(snap.recipients, listRecipientsWithStats(db));
+      assert.equal(snap.recipients.length, 6);
       assert.deepEqual(
-        snap.uncategorizedRecipients,
-        listUncategorizedRecipients(db)
+        snap.uncategorizedRecipients.map((r) => [r.displayName, r.direction, r.transactionCount, r.totalAmountMinor]),
+        [
+          ["Friend Payback", "credit", 1, 8000],
+          ["Swiggy", "debit", 2, 7500],
+          ["K M STORES", "debit", 1, 2500],
+        ]
       );
-      assert.deepEqual(snap.learnedRecipients, listLearnedRecipients(db));
+      assert.deepEqual(
+        snap.learnedRecipients.map((r) => [r.displayName, r.direction, r.categoryName, r.transactionCount]),
+        [
+          ["Zerodha", "debit", "Other", 1],
+          ["Zerodha", "credit", "Dividend", 1],
+          ["Uber", "debit", "Transport", 1],
+          ["K M STORES", "debit", "Groceries", 2],
+        ]
+      );
       assert.equal(snap.pendingRecipientCount, snap.uncategorizedRecipients.length);
-      assert.equal(
-        snap.pendingTransactionCount,
-        countUncategorizedTransactions(db)
-      );
       assert.equal(snap.pendingTransactionCount, 4);
     } finally {
       close();
@@ -387,7 +401,7 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(credit1.status, "created");
       if (debit1.status !== "created" || credit1.status !== "created") return;
 
-      const queueBefore = getCategorizationQueue(db);
+      const queueBefore = getRecipientStatsSnapshot(db);
       assert.equal(queueBefore.pendingRecipientCount, 2);
       assert.equal(queueBefore.pendingTransactionCount, 2);
 
@@ -411,11 +425,11 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(learnedDebit.backfilledCount, 1);
       assert.equal(learnedDebit.direction, "debit");
       assert.equal(
-        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "debit"),
+        getLearnedCategoryId(db, "Zerodha Broking Ltd", "debit"),
         otherDebit.id
       );
       assert.equal(
-        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
+        getLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
         null
       );
 
@@ -428,7 +442,7 @@ describe("smart memory-based auto-categorization", () => {
       assert.equal(learnedCredit.backfilledCount, 1);
       assert.equal(learnedCredit.direction, "credit");
       assert.equal(
-        resolveLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
+        getLearnedCategoryId(db, "Zerodha Broking Ltd", "credit"),
         dividend.id
       );
 
@@ -459,7 +473,7 @@ describe("smart memory-based auto-categorization", () => {
       );
       assert.equal(afterForgetCredit?.categoryId, otherDebit.id);
       assert.equal(afterForgetCredit?.creditCategoryId, null);
-      assert.equal(getCategorizationQueue(db).learnedRecipients.length, 1);
+      assert.equal(getRecipientStatsSnapshot(db).learnedRecipients.length, 1);
     } finally {
       close();
     }
@@ -872,7 +886,7 @@ describe("categoryIcons catalog", () => {
   it("covers all default seed icons and resolves fallbacks safely", () => {
     for (const seed of ALL_DEFAULT_CATEGORIES) {
       assert.equal(
-        isValidCategoryIconKey(seed.icon),
+        CATEGORY_ICON_OPTIONS.some((o) => o.key === seed.icon),
         true,
         `Missing catalog icon for ${seed.name}: ${seed.icon}`
       );
@@ -905,8 +919,6 @@ describe("categoryIcons catalog", () => {
     assert.equal(resolveCategoryIconKey(""), DEFAULT_CATEGORY_ICON);
     assert.equal(resolveCategoryIconKey(null), DEFAULT_CATEGORY_ICON);
     assert.equal(resolveCategoryIconKey(undefined), DEFAULT_CATEGORY_ICON);
-    assert.equal(isValidCategoryIconKey("not-a-key"), false);
-    assert.equal(isValidCategoryIconKey(null), false);
   });
 
   it("groups all icons and suggests relevant icons by category name", () => {

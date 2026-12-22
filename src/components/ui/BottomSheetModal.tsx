@@ -5,9 +5,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type ComponentRef,
   type ReactNode,
-  type RefObject,
 } from "react";
 import {
   Keyboard,
@@ -15,7 +13,6 @@ import {
   Pressable,
   StyleSheet,
   View,
-  type LayoutChangeEvent,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -42,17 +39,11 @@ export interface BottomSheetModalProps {
   onClose: () => void;
   onDismissed?: () => void;
   backdropAccessibilityLabel?: string;
-  backdropRef?: RefObject<ComponentRef<typeof View> | null>;
-  onBackdropLayout?: (event: LayoutChangeEvent) => void;
   /**
    * Moves the sheet smoothly in lockstep with the native keyboard on both
    * Android and iOS using `react-native-keyboard-controller` spring physics.
    */
   avoidKeyboard?: boolean;
-  /**
-   * @deprecated Use `avoidKeyboard` instead. Kept as a backward-compatible alias.
-   */
-  avoidKeyboardOnIos?: boolean;
   /**
    * Bottom padding used when the keyboard is closed and `avoidKeyboard` is enabled.
    * Defaults to `Math.max(insets.bottom, 22)`.
@@ -146,10 +137,7 @@ export function BottomSheetModal({
   onClose,
   onDismissed,
   backdropAccessibilityLabel = "Close sheet",
-  backdropRef,
-  onBackdropLayout,
-  avoidKeyboard,
-  avoidKeyboardOnIos = false,
+  avoidKeyboard = false,
   closedBottomPadding,
   keyboardBottomPadding,
   sheetStyle,
@@ -161,7 +149,7 @@ export function BottomSheetModal({
   const portal = useBottomSheetPortal();
   const portalId = useId();
 
-  const shouldAvoidKeyboard = avoidKeyboard ?? avoidKeyboardOnIos;
+  const shouldAvoidKeyboard = avoidKeyboard;
   const resolvedClosedPadding =
     closedBottomPadding ?? Math.max(insets.bottom, 22);
   const resolvedOpenGap = keyboardBottomPadding ?? 14;
@@ -288,9 +276,7 @@ export function BottomSheetModal({
 
   const overlayNode = shouldRender ? (
     <View
-      ref={backdropRef}
       style={styles.backdrop}
-      onLayout={onBackdropLayout}
       pointerEvents={visible ? "auto" : "none"}
     >
       <Reanimated.View

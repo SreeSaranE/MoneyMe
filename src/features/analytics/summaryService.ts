@@ -124,11 +124,6 @@ function toValidDate(epochMs: number): Date {
   return Number.isNaN(date.getTime()) ? new Date() : date;
 }
 
-export function getMonthBucketFromEpoch(epochMs: number): MonthBucket {
-  const date = toValidDate(epochMs);
-  return buildMonthBucket(date.getFullYear(), date.getMonth());
-}
-
 /**
  * Returns distinct months present in transactions plus the current month,
  * ordered newest first.

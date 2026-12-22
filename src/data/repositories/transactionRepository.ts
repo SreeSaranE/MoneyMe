@@ -762,10 +762,3 @@ export function deleteTransaction(db: SqliteExecutor, id: number): boolean {
     return true;
   });
 }
-
-export function countUncategorizedTransactions(db: SqliteExecutor): number {
-  const row = db.getFirstSync<{ count: number }>(
-    "SELECT COUNT(*) AS count FROM transactions WHERE category_id IS NULL AND direction != 'transfer'"
-  );
-  return row?.count ?? 0;
-}

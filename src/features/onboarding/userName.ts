@@ -12,17 +12,6 @@ export function sanitizeUserName(raw: string | null | undefined): string {
 }
 
 /**
- * Formats the Home screen top bar greeting when a user name is set,
- * or returns null when unset so the UI falls back to the app brand.
- */
-export function formatHomeGreeting(
-  userName: string | null | undefined
-): string | null {
-  const clean = sanitizeUserName(userName);
-  return clean.length > 0 ? `Hi! ${clean}` : null;
-}
-
-/**
  * Returns the uppercased first character of the sanitized user name,
  * or "M" when unset.
  */

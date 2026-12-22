@@ -1,5 +1,3 @@
-import type { TransactionDirection } from "@/features/parser/types";
-
 const MONTHS = [
   "Jan",
   "Feb",
@@ -25,10 +23,6 @@ export function formatIndianInteger(whole: string): string {
   const leading = digits.slice(0, -3);
   const groupedLeading = leading.replace(/\B(?=(\d{2})+(?!\d))/g, ",");
   return `${negative ? "-" : ""}${groupedLeading},${lastThree}`;
-}
-
-function formatCompactScaled(value: number, suffix: string): string {
-  return `${value.toFixed(1).replace(/\.0$/, "")}${suffix}`;
 }
 
 /**
@@ -71,19 +65,6 @@ export function formatTrimmedCurrency(
   return `${prefix}${trimmed}`;
 }
 
-export function formatSignedAmount(
-  amountMinor: number,
-  direction: TransactionDirection,
-  currency: string = "INR"
-): string {
-  if (direction === "transfer") {
-    return formatMinorCurrency(amountMinor, currency);
-  }
-  const absMinor = Number.isFinite(amountMinor) ? Math.abs(amountMinor) : 0;
-  const prefix = direction === "credit" ? "+" : "-";
-  return `${prefix}${formatMinorCurrency(absMinor, currency)}`;
-}
-
 /**
  * Formats integer minor units for editing in a numeric TextInput ("10.00").
  */
@@ -118,92 +99,6 @@ export function formatTransactionDate(epochMs: number): string {
   return `${day} ${month} ${year}, ${hours12}:${minutes} ${meridiem}`;
 }
 
-/**
- * Formats minor units in compact Indian notation (e.g. "₹4,280", "₹12.5K", "₹1.5L").
- */
-export function formatCompactInr(
-  amountMinor: number,
-  options?: {
-    signed?: boolean;
-    currency?: string;
-    compactThresholdRupees?: number;
-  }
-): string {
-  const signed = options?.signed ?? false;
-  const currency = options?.currency ?? "INR";
-  const threshold = options?.compactThresholdRupees ?? 10000;
-
-  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
-  const sign = safeMinor < 0 ? "-" : signed && safeMinor > 0 ? "+" : "";
-  const symbol = currency === "INR" ? "₹" : `${currency} `;
-
-  const absMinor = Math.abs(safeMinor);
-  const absRupees = absMinor / 100;
-  const roundedRupees = Math.floor((absMinor + 50) / 100);
-
-  let body: string;
-  if (absRupees >= threshold || (absMinor >= 100 && roundedRupees >= threshold)) {
-    if (currency === "INR") {
-      if (
-        absRupees >= 10_000_000 ||
-        Math.round((absRupees / 100_000) * 10) >= 1000
-      ) {
-        body = formatCompactScaled(absRupees / 10_000_000, "Cr");
-      } else if (
-        absRupees >= 100_000 ||
-        Math.round((absRupees / 1_000) * 10) >= 1000
-      ) {
-        body = formatCompactScaled(absRupees / 100_000, "L");
-      } else {
-        body = formatCompactScaled(absRupees / 1_000, "K");
-      }
-    } else if (
-      absRupees >= 1_000_000_000 ||
-      Math.round((absRupees / 1_000_000) * 10) >= 10_000
-    ) {
-      body = formatCompactScaled(absRupees / 1_000_000_000, "B");
-    } else if (
-      absRupees >= 1_000_000 ||
-      Math.round((absRupees / 1_000) * 10) >= 10_000
-    ) {
-      body = formatCompactScaled(absRupees / 1_000_000, "M");
-    } else {
-      body = formatCompactScaled(absRupees / 1_000, "K");
-    }
-  } else if (absMinor > 0 && absMinor < 100) {
-    body = `0.${String(absMinor).padStart(2, "0")}`;
-  } else {
-    const whole = roundedRupees.toString();
-    body =
-      currency === "INR"
-        ? formatIndianInteger(whole)
-        : whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  }
-
-  return `${sign}${symbol}${body}`;
-}
-
-/**
- * Splits formatted minor currency into whole ("₹4,280") and decimal (".50") parts.
- */
-export function splitMinorCurrency(
-  amountMinor: number,
-  currency: string = "INR",
-  options?: { signed?: boolean }
-): { wholePart: string; decimalPart: string } {
-  const safeMinor = Number.isFinite(amountMinor) ? Math.trunc(amountMinor) : 0;
-  const prefix = options?.signed && safeMinor > 0 ? "+" : "";
-  const formatted = `${prefix}${formatMinorCurrency(safeMinor, currency)}`;
-  const dotIdx = formatted.lastIndexOf(".");
-  if (dotIdx === -1) {
-    return { wholePart: formatted, decimalPart: "" };
-  }
-  return {
-    wholePart: formatted.slice(0, dotIdx),
-    decimalPart: formatted.slice(dotIdx),
-  };
-}
-
 export const MASKED_AMOUNT_TEXT = "₹••••";
 
 export function formatMaskedCurrency(
@@ -215,21 +110,6 @@ export function formatMaskedCurrency(
     return formatted;
   }
   return currency === "INR" ? MASKED_AMOUNT_TEXT : `${currency} ••••`;
-}
-
-export function formatMaskedHeroAmount(
-  amountMinor: number,
-  hidden: boolean,
-  currency: string = "INR",
-  options?: { signed?: boolean }
-): { wholePart: string; decimalPart: string } {
-  if (hidden) {
-    return {
-      wholePart: currency === "INR" ? MASKED_AMOUNT_TEXT : `${currency} ••••`,
-      decimalPart: "",
-    };
-  }
-  return splitMinorCurrency(amountMinor, currency, options);
 }
 
 /**
@@ -278,17 +158,6 @@ function toValidDate(epochMs: number): Date {
   }
   const date = new Date(epochMs);
   return Number.isNaN(date.getTime()) ? new Date() : date;
-}
-
-export function getTimeOfDayGreeting(nowMs: number = Date.now()): string {
-  const hour = toValidDate(nowMs).getHours();
-  if (hour < 12) {
-    return "Good morning";
-  }
-  if (hour < 17) {
-    return "Good afternoon";
-  }
-  return "Good evening";
 }
 
 const MS_PER_DAY = 86_400_000;

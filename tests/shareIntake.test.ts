@@ -5,11 +5,6 @@ import { getCategoryByName } from "@/data/repositories/categoryRepository";
 import { assignRecipientCategory } from "@/data/repositories/recipientRepository";
 import { listTransactions } from "@/data/repositories/transactionRepository";
 import {
-  buildCapturedShareEvent,
-  checkGPayTitlePattern,
-  extractCandidateTitle,
-} from "@/features/share-intake/probeUtils";
-import {
   processIncomingShareIntent,
   processIncomingShareIntentBatch,
 } from "@/features/share-intake/processShareIntent";
@@ -338,41 +333,6 @@ describe("processIncomingShareIntent", () => {
     } finally {
       close();
     }
-  });
-});
-
-describe("probeUtils", () => {
-  it("matches GPay candidates across fileName, path, meta.title, and text consistently", () => {
-    const intentWithMeta = {
-      type: "media" as const,
-      files: [
-        {
-          fileName: "shared_image.png",
-          mimeType: "image/png",
-          path: "file:///cache/shared_image.png",
-          size: 1000,
-          width: 1080,
-          height: 2400,
-          duration: null,
-        },
-      ],
-      text: null,
-      webUrl: null,
-      meta: { title: "1796369482 - 10.00 To K M STORES on Google Pay" },
-    };
-
-    const event = buildCapturedShareEvent(intentWithMeta);
-    assert.equal(event.matchesGPayPattern, true);
-    assert.equal(
-      event.candidateTitle,
-      "1796369482 - 10.00 To K M STORES on Google Pay"
-    );
-    assert.equal(
-      extractCandidateTitle(intentWithMeta),
-      "1796369482 - 10.00 To K M STORES on Google Pay"
-    );
-    assert.equal(checkGPayTitlePattern(event.candidateTitle), true);
-    assert.equal(checkGPayTitlePattern(null), false);
   });
 });
 

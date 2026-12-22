@@ -1,121 +1,10 @@
 import { View } from "react-native";
-import Svg, { Circle, Line, Path, Rect } from "react-native-svg";
+import Svg, { Circle, Line, Path } from "react-native-svg";
 
 export interface IconProps {
   size?: number;
   color: string;
   strokeWidth?: number;
-}
-
-export function DashboardIcon({
-  size = 21,
-  color,
-  strokeWidth = 1.8,
-}: IconProps) {
-  const cell = Math.round(size * 0.34);
-  const gap = Math.max(2, Math.round(size * 0.14));
-  const boxSize = cell * 2 + gap;
-  const radius = Math.max(2, Math.round(cell * 0.25));
-
-  return (
-    <View
-      style={{
-        width: boxSize,
-        height: boxSize,
-        justifyContent: "space-between",
-      }}
-    >
-      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        <View
-          style={{
-            width: cell,
-            height: cell,
-            borderRadius: radius,
-            borderWidth: strokeWidth,
-            borderColor: color,
-          }}
-        />
-        <View
-          style={{
-            width: cell,
-            height: cell,
-            borderRadius: radius,
-            borderWidth: strokeWidth,
-            borderColor: color,
-          }}
-        />
-      </View>
-      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-        <View
-          style={{
-            width: cell,
-            height: cell,
-            borderRadius: radius,
-            borderWidth: strokeWidth,
-            borderColor: color,
-          }}
-        />
-        <View
-          style={{
-            width: cell,
-            height: cell,
-            borderRadius: radius,
-            borderWidth: strokeWidth,
-            borderColor: color,
-          }}
-        />
-      </View>
-    </View>
-  );
-}
-
-export function TransactionsIcon({
-  size = 21,
-  color,
-  strokeWidth = 1.8,
-}: IconProps) {
-  const dot = Math.max(2.5, strokeWidth * 1.4);
-  const lineWidth = Math.round(size * 0.62);
-  const height = Math.round(size * 0.66);
-
-  return (
-    <View
-      style={{
-        width: size,
-        height,
-        justifyContent: "space-between",
-        alignItems: "center",
-      }}
-    >
-      {[0, 1, 2].map((row) => (
-        <View
-          key={row}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            gap: Math.max(3, Math.round(size * 0.14)),
-          }}
-        >
-          <View
-            style={{
-              width: dot,
-              height: dot,
-              borderRadius: 999,
-              backgroundColor: color,
-            }}
-          />
-          <View
-            style={{
-              width: lineWidth,
-              height: strokeWidth,
-              borderRadius: 999,
-              backgroundColor: color,
-            }}
-          />
-        </View>
-      ))}
-    </View>
-  );
 }
 
 export function PlusIcon({
@@ -140,65 +29,6 @@ export function PlusIcon({
         y1="12"
         x2="19"
         y2="12"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-export function SummaryIcon({
-  size = 21,
-  color,
-  strokeWidth = 2,
-}: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Line
-        x1="6"
-        y1="19"
-        x2="6"
-        y2="12"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Line
-        x1="12"
-        y1="19"
-        x2="12"
-        y2="5"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Line
-        x1="18"
-        y1="19"
-        x2="18"
-        y2="9"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-export function HomeIcon({
-  size = 21,
-  color,
-  strokeWidth = 1.9,
-}: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5.5v-6.5h-5V21H4a1 1 0 0 1-1-1v-9.5Z"
         stroke={color}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
@@ -289,85 +119,6 @@ export function ArrowLeftIcon({
         strokeLinejoin="round"
       />
     </Svg>
-  );
-}
-
-export function MoreDotsIcon({ size = 18, color }: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Circle cx="5" cy="12" r="1.8" fill={color} />
-      <Circle cx="12" cy="12" r="1.8" fill={color} />
-      <Circle cx="19" cy="12" r="1.8" fill={color} />
-    </Svg>
-  );
-}
-
-export function SettingsIcon({
-  size = 20,
-  color,
-  strokeWidth = 1.8,
-}: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Circle
-        cx="12"
-        cy="12"
-        r="3"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-export function TagIcon({
-  size = 20,
-  color,
-  strokeWidth = 1.8,
-}: IconProps) {
-  const box = Math.round(size * 0.68);
-  return (
-    <View
-      style={{
-        width: size,
-        height: size,
-        alignItems: "center",
-        justifyContent: "center",
-      }}
-    >
-      <View
-        style={{
-          width: box,
-          height: box,
-          borderWidth: strokeWidth,
-          borderColor: color,
-          borderTopLeftRadius: 4,
-          borderTopRightRadius: 6,
-          borderBottomLeftRadius: 6,
-          borderBottomRightRadius: 4,
-          transform: [{ rotate: "45deg" }],
-          padding: 3,
-        }}
-      >
-        <View
-          style={{
-            width: Math.max(2.5, strokeWidth * 1.4),
-            height: Math.max(2.5, strokeWidth * 1.4),
-            borderRadius: 999,
-            backgroundColor: color,
-          }}
-        />
-      </View>
-    </View>
   );
 }
 
@@ -551,36 +302,6 @@ export function EyeOffIcon({
   );
 }
 
-export function AccountsIcon({
-  size = 20,
-  color,
-  strokeWidth = 1.8,
-}: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Rect
-        x="2.5"
-        y="5.5"
-        width="19"
-        height="13.5"
-        rx="2.5"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M16 10.25h5.5v4H16a2 2 0 0 1 0-4Z"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Circle cx="16.5" cy="12.25" r="0.9" fill={color} />
-    </Svg>
-  );
-}
-
 export function IncomeIcon({
   size = 20,
   color,
@@ -597,31 +318,6 @@ export function IncomeIcon({
       />
       <Path
         d="M16 17H7V8"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </Svg>
-  );
-}
-
-export function ExpenseIcon({
-  size = 20,
-  color,
-  strokeWidth = 2,
-}: IconProps) {
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
-      <Path
-        d="M7 17L17 7"
-        stroke={color}
-        strokeWidth={strokeWidth}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <Path
-        d="M8 7H17V16"
         stroke={color}
         strokeWidth={strokeWidth}
         strokeLinecap="round"

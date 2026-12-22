@@ -260,10 +260,6 @@ export const sharedStyles = StyleSheet.create({
     padding: 18,
     gap: 12,
   },
-  trayLabel: {
-    marginTop: 0,
-    marginBottom: 0,
-  },
   tagGrid: {
     flexDirection: "row",
     flexWrap: "wrap",

@@ -1629,15 +1629,6 @@ export function getSuggestedCategoryIcons(
   return scored.slice(0, limit).map((entry) => entry.option);
 }
 
-export function isValidCategoryIconKey(
-  icon: string | null | undefined
-): icon is CategoryIconKey {
-  if (typeof icon !== "string") {
-    return false;
-  }
-  return VALID_ICON_KEYS.has(icon.trim().toLowerCase());
-}
-
 export function resolveCategoryIconKey(
   icon: string | null | undefined
 ): CategoryIconKey {

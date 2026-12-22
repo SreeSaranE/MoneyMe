@@ -88,7 +88,6 @@ function RootNavigator() {
             <Stack.Screen name="settings" />
             <Stack.Screen name="transactions" />
             <Stack.Screen name="manage-accounts" />
-            <Stack.Screen name="probe" />
             <Stack.Screen name="transaction-form" options={formScreenOptions} />
             <Stack.Screen name="self-transfer" options={formScreenOptions} />
           </Stack.Protected>
