@@ -112,13 +112,13 @@ export function HomeOverviewPane({
           </Text>
         </Pressable>
 
-        {/* Nested Obsidian Pill */}
+        {/* Nested Flow Pod */}
         <View
           style={[
             styles.flowPill,
             {
-              backgroundColor: colors.inkIsland,
-              borderColor: colors.inkIslandBorder,
+              backgroundColor: colors.flowPodBg,
+              borderColor: colors.flowPodBorder,
               borderWidth: isDark ? 1 : 0,
             },
           ]}
@@ -137,20 +137,27 @@ export function HomeOverviewPane({
             <View
               style={[
                 styles.flowCircle,
-                { borderRadius: radii.pill },
+                {
+                  backgroundColor: colors.flowPodIconBg,
+                  borderRadius: radii.pill,
+                },
               ]}
             >
-              <ArrowDownIcon size={18} color="#0A0A0B" strokeWidth={2.2} />
+              <ArrowDownIcon
+                size={18}
+                color={colors.flowPodIconFg}
+                strokeWidth={2.2}
+              />
             </View>
             <View style={styles.flowMeta}>
               <Text
-                style={[styles.flowLabel, { color: colors.inkIslandMuted }]}
+                style={[styles.flowLabel, { color: colors.flowPodMuted }]}
                 numberOfLines={1}
               >
                 Income
               </Text>
               <Text
-                style={[styles.flowValue, { color: colors.inkIslandText }]}
+                style={[styles.flowValue, { color: colors.flowPodText }]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.7}
@@ -174,20 +181,27 @@ export function HomeOverviewPane({
             <View
               style={[
                 styles.flowCircle,
-                { borderRadius: radii.pill },
+                {
+                  backgroundColor: colors.flowPodIconBg,
+                  borderRadius: radii.pill,
+                },
               ]}
             >
-              <ArrowUpIcon size={18} color="#0A0A0B" strokeWidth={2.2} />
+              <ArrowUpIcon
+                size={18}
+                color={colors.flowPodIconFg}
+                strokeWidth={2.2}
+              />
             </View>
             <View style={styles.flowMeta}>
               <Text
-                style={[styles.flowLabel, { color: colors.inkIslandMuted }]}
+                style={[styles.flowLabel, { color: colors.flowPodMuted }]}
                 numberOfLines={1}
               >
                 Spending
               </Text>
               <Text
-                style={[styles.flowValue, { color: colors.inkIslandText }]}
+                style={[styles.flowValue, { color: colors.flowPodText }]}
                 numberOfLines={1}
                 adjustsFontSizeToFit
                 minimumFontScale={0.7}
@@ -354,7 +368,7 @@ export function HomeOverviewPane({
                   },
                 ]}
               >
-                <Text style={styles.addGreenText}>Add</Text>
+                <Text style={[styles.addGreenText, { color: colors.onAccentGreen }]}>Add</Text>
               </View>
               <ChevronIcon size={15} color={colors.text} direction="right" />
             </View>
@@ -429,7 +443,7 @@ export function HomeOverviewPane({
                             },
                           ]}
                         >
-                          <Text style={styles.addGreenText}>Add</Text>
+                          <Text style={[styles.addGreenText, { color: colors.onAccentGreen }]}>Add</Text>
                         </View>
                         <ChevronIcon
                           size={15}
@@ -710,7 +724,6 @@ const styles = StyleSheet.create({
   flowCircle: {
     width: 40,
     height: 40,
-    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
@@ -814,7 +827,6 @@ const styles = StyleSheet.create({
     fontFamily: FONT_FAMILY.semiBold,
     fontSize: 12.5,
     lineHeight: 16,
-    color: "#FFFFFF",
     letterSpacing: -0.1,
   },
   acctExpand: {

@@ -1475,7 +1475,9 @@ export default function TransactionFormScreen() {
                 style={[
                   styles.typeBtnText,
                   {
-                    color: isCredit ? "#FFFFFF" : colors.textSecondary,
+                    color: isCredit
+                      ? colors.onAccentGreen
+                      : colors.textSecondary,
                   },
                 ]}
               >

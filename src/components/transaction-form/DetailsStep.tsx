@@ -208,9 +208,7 @@ export const DetailsStep = memo(function DetailsStep({
   const { colors, isDark, radii } = useTheme();
   const isCredit = direction === "credit";
   const cardShadow = isDark ? undefined : sharedStyles.lightCardShadow;
-  const autoBadgeBg = isDark
-    ? "rgba(34, 197, 94, 0.16)"
-    : "rgba(22, 179, 100, 0.12)";
+  const autoBadgeBg = colors.accentGreenSoft;
 
   const renderAccountRow = (label: string) => (
     <View style={styles.transferRow}>
@@ -484,7 +482,7 @@ export const DetailsStep = memo(function DetailsStep({
               value={rememberForRecipient}
               onValueChange={onChangeRememberForRecipient}
               trackColor={{
-                false: colors.separator,
+                false: colors.borderStrong,
                 true: colors.accentGreen,
               }}
               thumbColor="#FFFFFF"

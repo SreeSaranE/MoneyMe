@@ -213,10 +213,10 @@ export function AccountSelectorGrid({
                   }
                 : {
                     backgroundColor: addingCustom
-                      ? colors.accentSoft
+                      ? colors.inkIsland
                       : colors.surface,
                     borderColor: addingCustom
-                      ? colors.accent
+                      ? colors.inkIslandBorder
                       : colors.borderStrong,
                     borderRadius: radii.pill,
                     opacity: pressed ? 0.72 : 1,
@@ -226,13 +226,7 @@ export function AccountSelectorGrid({
             <PlusIcon
               size={14}
               color={
-                isCards
-                  ? addingCustom
-                    ? colors.inkIslandText
-                    : colors.text
-                  : addingCustom
-                    ? colors.accent
-                    : colors.text
+                addingCustom ? colors.inkIslandText : colors.text
               }
               strokeWidth={2.2}
             />
@@ -240,13 +234,7 @@ export function AccountSelectorGrid({
               style={[
                 styles.addChipLabel,
                 {
-                  color: isCards
-                    ? addingCustom
-                      ? colors.inkIslandText
-                      : colors.text
-                    : addingCustom
-                      ? colors.accent
-                      : colors.text,
+                  color: addingCustom ? colors.inkIslandText : colors.text,
                 },
               ]}
             >

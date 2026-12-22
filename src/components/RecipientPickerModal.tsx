@@ -94,7 +94,7 @@ const RecipientRowItem = memo(function RecipientRowItem({
           <View style={styles.rowMeta}>
             {catName ? (
               <>
-                <StatusDot size={7} color={catColor ?? colors.success} />
+                <StatusDot size={7} color={catColor ?? colors.accentGreen} />
                 <Text
                   style={[styles.rowMetaText, { color: colors.textSecondary }]}
                   numberOfLines={1}
@@ -394,20 +394,25 @@ export function RecipientPickerModal({
               style={({ pressed }) => [
                 styles.createRow,
                 {
-                  backgroundColor: colors.accentSoft,
-                  borderColor: colors.accent,
+                  backgroundColor: colors.surface,
+                  borderColor: colors.separator,
                   borderRadius: radii.md,
                   opacity: pressed ? 0.85 : 1,
                 },
               ]}
             >
               <Text
-                style={[styles.createTitle, { color: colors.accent }]}
+                style={[styles.createTitle, { color: colors.text }]}
                 numberOfLines={1}
               >
                 + Add "{trimmed}"
               </Text>
-              <Text style={[styles.createBadge, { color: colors.accent }]}>
+              <Text
+                style={[
+                  styles.createBadge,
+                  { color: colors.textSecondary },
+                ]}
+              >
                 New
               </Text>
             </Pressable>

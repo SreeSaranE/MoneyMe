@@ -417,7 +417,7 @@ export function HomeCategoriesPane({
                   >
                     <CategoryBadge
                       icon={rule.categoryIcon}
-                      color={rule.categoryColor ?? colors.success}
+                      color={rule.categoryColor ?? colors.accentGreen}
                       size={32}
                     />
                     <View style={styles.rowText}>

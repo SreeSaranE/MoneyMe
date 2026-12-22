@@ -149,7 +149,7 @@ export default function ShareProbeScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.safeArea, { backgroundColor: colors.bg }]}
+      style={[styles.safeArea, { backgroundColor: colors.canvas }]}
       edges={["top", "bottom"]}
     >
       <TopBar
@@ -190,7 +190,7 @@ export default function ShareProbeScreen() {
             valueColor={
               sqliteStatus.startsWith("SQLite Error")
                 ? colors.danger
-                : colors.success
+                : colors.accentGreen
             }
             isFirst
           />

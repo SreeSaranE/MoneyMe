@@ -65,7 +65,7 @@ const AccountPickerRow = memo(function AccountPickerRow({
           name={account}
           size={30}
           shape="circle"
-          selected={selected}
+          selected={false}
         />
         <Text
           style={[
@@ -80,7 +80,7 @@ const AccountPickerRow = memo(function AccountPickerRow({
           {account}
         </Text>
       </View>
-      {selected ? <CheckIcon size={16} color={colors.accent} /> : null}
+      {selected ? <CheckIcon size={16} color={colors.text} /> : null}
     </Pressable>
   );
 });

@@ -786,7 +786,7 @@ export default function SettingsScreen() {
                 onValueChange={setHideBalanceOnStartup}
                 accessibilityLabel="Hide balance on startup"
                 trackColor={{
-                  false: colors.separator,
+                  false: colors.borderStrong,
                   true: colors.accentGreen,
                 }}
                 thumbColor="#FFFFFF"

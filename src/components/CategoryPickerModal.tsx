@@ -373,7 +373,7 @@ export function CategoryPickerModal({
       >
         {suggestedCategories.length > 0 ? (
           <View style={styles.suggestedSection}>
-            <Text style={[styles.suggestedLabel, { color: colors.accent }]}>
+            <Text style={[styles.suggestedLabel, { color: colors.text }]}>
               Suggested
             </Text>
             <View style={styles.suggestedRow}>

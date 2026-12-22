@@ -193,7 +193,7 @@ export function ToastBanner({ bottomOffset = 16 }: { bottomOffset?: number }) {
               style={[
                 styles.container,
                 {
-                  backgroundColor: colors.text,
+                  backgroundColor: colors.inkIsland,
                   borderRadius: radii.lg,
                   borderCurve: "continuous",
                 },
@@ -202,7 +202,7 @@ export function ToastBanner({ bottomOffset = 16 }: { bottomOffset?: number }) {
             >
               <StatusDot size={7} tone={TONE_DOT_MAP[activeToast.tone]} />
               <Text
-                style={[styles.message, { color: colors.bg }]}
+                style={[styles.message, { color: colors.inkIslandText }]}
                 numberOfLines={2}
               >
                 {activeToast.message}
@@ -225,7 +225,7 @@ export function ToastBanner({ bottomOffset = 16 }: { bottomOffset?: number }) {
                     },
                   ]}
                 >
-                  <Text style={[styles.actionText, { color: colors.bg }]}>
+                  <Text style={[styles.actionText, { color: colors.inkIslandText }]}>
                     {activeToast.action.label}
                   </Text>
                 </Pressable>

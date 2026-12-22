@@ -31,7 +31,7 @@ export const HomeTransactionRow = memo(function HomeTransactionRow({
   isFirst = false,
   isLast = false,
 }: HomeTransactionRowProps) {
-  const { colors, isDark, radii } = useTheme();
+  const { colors, radii } = useTheme();
   const isCredit = transaction.direction === "credit";
   const isTransfer = transaction.direction === "transfer";
   const isUncategorized = !isTransfer && transaction.categoryId === null;
@@ -62,10 +62,8 @@ export const HomeTransactionRow = memo(function HomeTransactionRow({
     isUncategorized && onPressUncategorizedBadge
   );
 
-  const incomeSoftBg = isDark
-    ? "rgba(34, 197, 94, 0.16)"
-    : "rgba(22, 179, 100, 0.12)";
-  const warningTextFg = isDark ? colors.warning : "#B45309";
+  const incomeSoftBg = colors.accentGreenSoft;
+  const warningTextFg = colors.warning;
 
   const handleQuickCategorize = (e: { stopPropagation: () => void }) => {
     e.stopPropagation();

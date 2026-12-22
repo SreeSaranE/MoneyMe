@@ -124,7 +124,7 @@ const PartyListRow = memo(function PartyListRow({
           <View style={styles.partyListRowMeta}>
             {catName ? (
               <>
-                <StatusDot size={6.5} color={catColor ?? colors.success} />
+                <StatusDot size={6.5} color={catColor ?? colors.accentGreen} />
                 <Text
                   style={[
                     styles.partyListRowMetaText,

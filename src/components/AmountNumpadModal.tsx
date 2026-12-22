@@ -90,7 +90,7 @@ function AmountNumpadContent({
           minimumFontScale={0.55}
           style={[
             styles.display,
-            { color: direction === "credit" ? colors.success : colors.text },
+            { color: direction === "credit" ? colors.accentGreen : colors.text },
           ]}
         >
           {prefix}

@@ -362,8 +362,6 @@ export function HomeInsightsPane({
                           backgroundColor: emphasized
                             ? colors.inkIsland
                             : colors.surface,
-                          borderWidth: emphasized && isDark ? 1 : 0,
-                          borderColor: colors.inkIslandBorder,
                           opacity: dimmed ? 0.45 : 1,
                         },
                       ]}
@@ -586,8 +584,6 @@ export function HomeInsightsPane({
                             ? colors.warning
                             : colors.inkIsland,
                           borderRadius: radii.pill,
-                          borderWidth: !isUncat && isDark ? 0.5 : 0,
-                          borderColor: "rgba(255, 255, 255, 0.2)",
                         },
                       ]}
                     />
