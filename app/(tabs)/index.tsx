@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+} from "react";
 import {
   Alert,
   AppState,
@@ -8,9 +15,19 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
+  type LayoutChangeEvent,
 } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import Reanimated, {
+  Extrapolation,
+  interpolate,
+  runOnJS,
+  useAnimatedScrollHandler,
+  useAnimatedStyle,
+  useSharedValue,
+} from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
@@ -23,6 +40,7 @@ import { HomeInsightsPane } from "@/components/home/HomeInsightsPane";
 import { HomeOverviewPane } from "@/components/home/HomeOverviewPane";
 import { useTabsHeaderHeight } from "@/components/TabsTopBar";
 import { PillButton, SurfaceCard } from "@/components/ui";
+import { useReduceMotion } from "@/hooks/useReduceMotion";
 import type { CategoryRecord, TransactionWithDetails } from "@/data/db/types";
 import type {
   LearnedRecipientSummary,
@@ -81,6 +99,10 @@ const SUB_TABS: readonly { key: HomeSubTab; label: string }[] = [
   { key: "categories", label: "Categories" },
 ];
 
+function getSubTabIndex(tab: HomeSubTab): number {
+  return tab === "overview" ? 0 : tab === "insights" ? 1 : 2;
+}
+
 export default function DashboardScreen() {
   const params = useLocalSearchParams<{
     tab?: string | string[];
@@ -89,6 +111,8 @@ export default function DashboardScreen() {
   const { colors, isDark, radii, typography } = useTheme();
   const insets = useSafeAreaInsets();
   const headerHeight = useTabsHeaderHeight();
+  const reduceMotion = useReduceMotion();
+  const { width: windowWidth } = useWindowDimensions();
 
   const initialized = useTransactionStore((s) => s.initialized);
   const initError = useTransactionStore((s) => s.initError);
@@ -117,6 +141,185 @@ export default function DashboardScreen() {
   const dismissToast = useTransactionStore((s) => s.dismissToast);
 
   const [activeSubTab, setActiveSubTab] = useState<HomeSubTab>("overview");
+  const activeSubTabIndex = getSubTabIndex(activeSubTab);
+  const activeSubTabIndexRef = useRef(activeSubTabIndex);
+  activeSubTabIndexRef.current = activeSubTabIndex;
+
+  const [pagerWidth, setPagerWidth] = useState(windowWidth);
+  const pagerWidthSV = useSharedValue(windowWidth);
+  const pagerRef = useRef<ComponentRef<typeof Reanimated.ScrollView>>(null);
+  const scrollProgress = useSharedValue(0);
+  const lastReportedIndexSV = useSharedValue(0);
+  const programmaticTargetSV = useSharedValue(-1);
+
+  const tabX0 = useSharedValue(0);
+  const tabX1 = useSharedValue(0);
+  const tabX2 = useSharedValue(0);
+  const tabW0 = useSharedValue(0);
+  const tabW1 = useSharedValue(0);
+  const tabW2 = useSharedValue(0);
+  const measuredMaskRef = useRef(0);
+  const [pillsMeasured, setPillsMeasured] = useState(false);
+
+  useEffect(() => {
+    pagerWidthSV.value = pagerWidth;
+  }, [pagerWidth, pagerWidthSV]);
+
+  useEffect(() => {
+    if (!initialized || pagerWidth <= 0) {
+      return;
+    }
+    const targetIdx = activeSubTabIndexRef.current;
+    scrollProgress.value = targetIdx;
+    lastReportedIndexSV.value = targetIdx;
+    programmaticTargetSV.value = -1;
+    pagerRef.current?.scrollTo({
+      x: targetIdx * pagerWidth,
+      y: 0,
+      animated: false,
+    });
+  }, [
+    initialized,
+    pagerWidth,
+    scrollProgress,
+    lastReportedIndexSV,
+    programmaticTargetSV,
+  ]);
+
+  const handlePagerLayout = useCallback((e: LayoutChangeEvent) => {
+    const nextWidth = e.nativeEvent.layout.width;
+    if (nextWidth > 0) {
+      setPagerWidth((prev) =>
+        Math.abs(prev - nextWidth) < 0.5 ? prev : nextWidth
+      );
+    }
+  }, []);
+
+  const handleTabPillLayout = useCallback(
+    (index: number, e: LayoutChangeEvent) => {
+      const { x, width } = e.nativeEvent.layout;
+      if (width <= 0) {
+        return;
+      }
+      if (index === 0) {
+        tabX0.value = x;
+        tabW0.value = width;
+      } else if (index === 1) {
+        tabX1.value = x;
+        tabW1.value = width;
+      } else if (index === 2) {
+        tabX2.value = x;
+        tabW2.value = width;
+      }
+      measuredMaskRef.current |= 1 << index;
+      if (measuredMaskRef.current === 0b111) {
+        setPillsMeasured(true);
+      }
+    },
+    [tabX0, tabX1, tabX2, tabW0, tabW1, tabW2]
+  );
+
+  const handleSwipeTabChange = useCallback((index: number) => {
+    const nextTab = SUB_TABS[index]?.key;
+    if (nextTab) {
+      setActiveSubTab(nextTab);
+    }
+  }, []);
+
+  const selectSubTab = useCallback(
+    (nextTab: HomeSubTab, animated: boolean = !reduceMotion) => {
+      const nextIndex = getSubTabIndex(nextTab);
+      setActiveSubTab(nextTab);
+      lastReportedIndexSV.value = nextIndex;
+      if (!initialized || pagerWidth <= 0) {
+        scrollProgress.value = nextIndex;
+        programmaticTargetSV.value = -1;
+        return;
+      }
+      if (animated) {
+        programmaticTargetSV.value = nextIndex;
+      } else {
+        programmaticTargetSV.value = -1;
+        scrollProgress.value = nextIndex;
+      }
+      pagerRef.current?.scrollTo({
+        x: nextIndex * pagerWidth,
+        y: 0,
+        animated,
+      });
+    },
+    [
+      initialized,
+      pagerWidth,
+      reduceMotion,
+      lastReportedIndexSV,
+      scrollProgress,
+      programmaticTargetSV,
+    ]
+  );
+
+  const pagerScrollHandler = useAnimatedScrollHandler({
+    onBeginDrag: () => {
+      programmaticTargetSV.value = -1;
+    },
+    onScroll: (e) => {
+      const w = pagerWidthSV.value;
+      if (w <= 0) {
+        return;
+      }
+      const progress = Math.min(2, Math.max(0, e.contentOffset.x / w));
+      scrollProgress.value = progress;
+
+      if (programmaticTargetSV.value !== -1) {
+        if (Math.abs(progress - programmaticTargetSV.value) < 0.02) {
+          programmaticTargetSV.value = -1;
+        }
+        return;
+      }
+
+      const rounded = Math.round(progress);
+      if (rounded !== lastReportedIndexSV.value) {
+        lastReportedIndexSV.value = rounded;
+        runOnJS(handleSwipeTabChange)(rounded);
+      }
+    },
+    onMomentumEnd: (e) => {
+      const w = pagerWidthSV.value;
+      if (w <= 0) {
+        return;
+      }
+      const settled = Math.min(
+        2,
+        Math.max(0, Math.round(e.contentOffset.x / w))
+      );
+      programmaticTargetSV.value = -1;
+      scrollProgress.value = settled;
+      if (settled !== lastReportedIndexSV.value) {
+        lastReportedIndexSV.value = settled;
+        runOnJS(handleSwipeTabChange)(settled);
+      }
+    },
+  });
+
+  const pillIndicatorStyle = useAnimatedStyle(() => {
+    const p = Math.min(2, Math.max(0, scrollProgress.value));
+    const translateX = interpolate(
+      p,
+      [0, 1, 2],
+      [tabX0.value, tabX1.value, tabX2.value],
+      Extrapolation.CLAMP
+    );
+    const width = interpolate(
+      p,
+      [0, 1, 2],
+      [tabW0.value, tabW1.value, tabW2.value],
+      Extrapolation.CLAMP
+    );
+    return {
+      width,
+      transform: [{ translateX }],
+    };
+  });
   const [selectedCategoryDirection, setSelectedCategoryDirection] =
     useState<CashflowDirection>("debit");
   const [autoCatExpandSignal, setAutoCatExpandSignal] = useState(0);
@@ -151,13 +354,13 @@ export default function DashboardScreen() {
       tabParam === "insights" ||
       tabParam === "categories"
     ) {
-      setActiveSubTab(tabParam);
+      selectSubTab(tabParam, false);
     }
     if (tabParam === "categories" && expandRulesParam === "1") {
       setAutoCatExpandSignal((prev) => prev + 1);
     }
     router.setParams({ tab: undefined, expandRules: undefined });
-  }, [tabParam, expandRulesParam]);
+  }, [tabParam, expandRulesParam, selectSubTab]);
 
   const debitCategories = useMemo(
     () => categories.filter((c) => c.direction === "debit"),
@@ -302,8 +505,8 @@ export default function DashboardScreen() {
   }, []);
 
   const handleOpenInsights = useCallback(() => {
-    setActiveSubTab("insights");
-  }, []);
+    selectSubTab("insights");
+  }, [selectSubTab]);
 
   const handleOpenIncome = useCallback(() => {
     router.push({
@@ -688,83 +891,88 @@ export default function DashboardScreen() {
         { backgroundColor: colors.canvas, paddingTop: headerHeight },
       ]}
     >
-      {/* Sub-Tab Pill Row */}
+      {/* Sub-Tab Pill Row with Sliding Obsidian Indicator */}
       <View style={[styles.subTabsRow, { backgroundColor: colors.canvas }]}>
-        {SUB_TABS.map((tab) => {
-          const isActive = activeSubTab === tab.key;
-          const showPendingDot =
-            tab.key === "categories" && pendingRecipientCount > 0;
-          return (
-            <Pressable
-              key={tab.key}
-              onPress={() => setActiveSubTab(tab.key)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: isActive }}
-              accessibilityLabel={
-                showPendingDot
-                  ? `${tab.label}, ${pendingRecipientCount} pending`
-                  : tab.label
-              }
-              style={({ pressed }) => [
-                styles.subTabPill,
+        <View style={styles.subTabsTrack}>
+          {pillsMeasured ? (
+            <Reanimated.View
+              pointerEvents="none"
+              style={[
+                styles.subTabIndicator,
                 {
                   borderRadius: radii.pill,
-                  backgroundColor: isActive ? colors.inkIsland : "transparent",
-                  borderWidth: isActive && isDark ? 1 : 0,
+                  backgroundColor: colors.inkIsland,
+                  borderWidth: isDark ? 1 : 0,
                   borderColor: colors.inkIslandBorder,
-                  opacity: pressed ? 0.78 : 1,
                 },
+                pillIndicatorStyle,
               ]}
-            >
-              <Text
-                style={[
-                  styles.subTabText,
+            />
+          ) : null}
+          {SUB_TABS.map((tab, idx) => {
+            const isActive = activeSubTab === tab.key;
+            const showPendingDot =
+              tab.key === "categories" && pendingRecipientCount > 0;
+            return (
+              <Pressable
+                key={tab.key}
+                onLayout={(e) => handleTabPillLayout(idx, e)}
+                onPress={() => selectSubTab(tab.key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: isActive }}
+                accessibilityLabel={
+                  showPendingDot
+                    ? `${tab.label}, ${pendingRecipientCount} pending`
+                    : tab.label
+                }
+                style={({ pressed }) => [
+                  styles.subTabPill,
                   {
-                    color: isActive
-                      ? colors.inkIslandText
-                      : colors.textSecondary,
-                    fontFamily: isActive
-                      ? FONT_FAMILY.semiBold
-                      : FONT_FAMILY.medium,
+                    borderRadius: radii.pill,
+                    backgroundColor:
+                      !pillsMeasured && isActive
+                        ? colors.inkIsland
+                        : "transparent",
+                    borderWidth: !pillsMeasured && isActive && isDark ? 1 : 0,
+                    borderColor: colors.inkIslandBorder,
+                    opacity: pressed ? 0.78 : 1,
                   },
                 ]}
-                numberOfLines={1}
               >
-                {tab.label}
-              </Text>
-              {showPendingDot ? (
-                <View
+                <Text
                   style={[
-                    styles.pendingDot,
-                    { backgroundColor: colors.warning },
+                    styles.subTabText,
+                    {
+                      color: isActive
+                        ? colors.inkIslandText
+                        : colors.textSecondary,
+                      fontFamily: isActive
+                        ? FONT_FAMILY.semiBold
+                        : FONT_FAMILY.medium,
+                    },
                   ]}
-                />
-              ) : null}
-            </Pressable>
-          );
-        })}
+                  numberOfLines={1}
+                >
+                  {tab.label}
+                </Text>
+                {showPendingDot ? (
+                  <View
+                    style={[
+                      styles.pendingDot,
+                      { backgroundColor: colors.warning },
+                    ]}
+                  />
+                ) : null}
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
 
-      <ScrollView
-        contentContainerStyle={[
-          styles.content,
-          {
-            paddingBottom: Math.max(insets.bottom, 16) + 20,
-          },
-        ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            tintColor={colors.textSecondary}
-            colors={[colors.text]}
-            progressBackgroundColor={colors.card}
-          />
-        }
-      >
-        {!initialized && initError ? (
-          errorCard
-        ) : !initialized ? (
+      {!initialized && initError ? (
+        <View style={styles.content}>{errorCard}</View>
+      ) : !initialized ? (
+        <View style={styles.content}>
           <View
             style={[
               styles.loadingCard,
@@ -778,65 +986,141 @@ export default function DashboardScreen() {
               Loading transactions...
             </Text>
           </View>
-        ) : (
-          <>
-            {errorCard}
+        </View>
+      ) : (
+        <View style={styles.pagerContainer}>
+          {errorCard ? <View style={styles.errorWrap}>{errorCard}</View> : null}
 
-            {activeSubTab === "overview" ? (
-              <HomeOverviewPane
-                monthSummary={monthSummary}
-                accountItems={accountSummary.items}
-                recentTransactions={recentTransactions}
-                hideAmounts={hideAmounts}
-                onOpenSummary={handleOpenInsights}
-                onOpenIncome={handleOpenIncome}
-                onOpenSpending={handleOpenSpending}
-                onOpenAllTransactions={handleOpenAllTransactions}
-                onOpenAccounts={handleOpenAccounts}
-                onOpenAccountTransactions={handleOpenAccountTransactions}
-                onAddExpense={handleAddExpense}
-                onAddIncome={handleAddIncome}
-                onAddTransfer={handleAddTransfer}
-                onOpenManageAccounts={handleOpenManageAccounts}
-                onEditTransaction={handleOpenEdit}
-                onQuickCategorize={handleQuickCategorizeTx}
-              />
-            ) : activeSubTab === "insights" ? (
-              <HomeInsightsPane
-                months={availableMonths}
-                activeMonth={activeInsightMonth}
-                monthSummary={insightSummary}
-                isCurrentMonth={isCurrentInsightMonth}
-                last7Days={last7Days}
-                hideAmounts={hideAmounts}
-                onSelectMonthKey={setSelectedInsightMonthKey}
-                onInspectDay={handleInspectDay}
-                onOpenCategory={handleOpenCategory}
-              />
-            ) : (
-              <HomeCategoriesPane
-                uncategorizedRecipients={uncategorizedRecipients}
-                learnedRecipients={learnedRecipients}
-                debitCategories={debitCategories}
-                creditCategories={creditCategories}
-                debitUsageMap={debitUsageMap}
-                creditUsageMap={creditUsageMap}
-                ruleCountByCategoryId={ruleCountByCategoryId}
-                selectedDirection={selectedCategoryDirection}
-                onSelectDirection={setSelectedCategoryDirection}
-                pendingRecipientCount={pendingRecipientCount}
-                hideAmounts={hideAmounts}
-                autoCatExpandSignal={autoCatExpandSignal}
-                onChooseRecipientCategory={handleChooseRecipientCategory}
-                onCreateCategory={handleOpenCreateCategory}
-                onEditCategory={handleOpenEditCategory}
-                onEditLearnedRule={handleEditLearnedRule}
-                onRemoveLearnedRule={handleRemoveLearnedRule}
-              />
-            )}
-          </>
-        )}
-      </ScrollView>
+          <View style={styles.pagerViewport} onLayout={handlePagerLayout}>
+            <Reanimated.ScrollView
+              ref={pagerRef}
+              horizontal
+              pagingEnabled
+              directionalLockEnabled
+              bounces={false}
+              overScrollMode="never"
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
+              onScroll={pagerScrollHandler}
+            >
+              <ScrollView
+                style={[styles.pagerPage, { width: pagerWidth }]}
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={[
+                  styles.content,
+                  {
+                    paddingBottom: Math.max(insets.bottom, 16) + 20,
+                  },
+                ]}
+                refreshControl={
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={handleRefresh}
+                    tintColor={colors.textSecondary}
+                    colors={[colors.text]}
+                    progressBackgroundColor={colors.card}
+                  />
+                }
+              >
+                <HomeOverviewPane
+                  monthSummary={monthSummary}
+                  accountItems={accountSummary.items}
+                  recentTransactions={recentTransactions}
+                  hideAmounts={hideAmounts}
+                  onOpenSummary={handleOpenInsights}
+                  onOpenIncome={handleOpenIncome}
+                  onOpenSpending={handleOpenSpending}
+                  onOpenAllTransactions={handleOpenAllTransactions}
+                  onOpenAccounts={handleOpenAccounts}
+                  onOpenAccountTransactions={handleOpenAccountTransactions}
+                  onAddExpense={handleAddExpense}
+                  onAddIncome={handleAddIncome}
+                  onAddTransfer={handleAddTransfer}
+                  onOpenManageAccounts={handleOpenManageAccounts}
+                  onEditTransaction={handleOpenEdit}
+                  onQuickCategorize={handleQuickCategorizeTx}
+                />
+              </ScrollView>
+
+              <ScrollView
+                style={[styles.pagerPage, { width: pagerWidth }]}
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={[
+                  styles.content,
+                  {
+                    paddingBottom: Math.max(insets.bottom, 16) + 20,
+                  },
+                ]}
+                refreshControl={
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={handleRefresh}
+                    tintColor={colors.textSecondary}
+                    colors={[colors.text]}
+                    progressBackgroundColor={colors.card}
+                  />
+                }
+              >
+                <HomeInsightsPane
+                  months={availableMonths}
+                  activeMonth={activeInsightMonth}
+                  monthSummary={insightSummary}
+                  isCurrentMonth={isCurrentInsightMonth}
+                  last7Days={last7Days}
+                  hideAmounts={hideAmounts}
+                  onSelectMonthKey={setSelectedInsightMonthKey}
+                  onInspectDay={handleInspectDay}
+                  onOpenCategory={handleOpenCategory}
+                />
+              </ScrollView>
+
+              <ScrollView
+                style={[styles.pagerPage, { width: pagerWidth }]}
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={[
+                  styles.content,
+                  {
+                    paddingBottom: Math.max(insets.bottom, 16) + 20,
+                  },
+                ]}
+                refreshControl={
+                  <RefreshControl
+                    refreshing={refreshing}
+                    onRefresh={handleRefresh}
+                    tintColor={colors.textSecondary}
+                    colors={[colors.text]}
+                    progressBackgroundColor={colors.card}
+                  />
+                }
+              >
+                <HomeCategoriesPane
+                  uncategorizedRecipients={uncategorizedRecipients}
+                  learnedRecipients={learnedRecipients}
+                  debitCategories={debitCategories}
+                  creditCategories={creditCategories}
+                  debitUsageMap={debitUsageMap}
+                  creditUsageMap={creditUsageMap}
+                  ruleCountByCategoryId={ruleCountByCategoryId}
+                  selectedDirection={selectedCategoryDirection}
+                  onSelectDirection={setSelectedCategoryDirection}
+                  pendingRecipientCount={pendingRecipientCount}
+                  hideAmounts={hideAmounts}
+                  autoCatExpandSignal={autoCatExpandSignal}
+                  onChooseRecipientCategory={handleChooseRecipientCategory}
+                  onCreateCategory={handleOpenCreateCategory}
+                  onEditCategory={handleOpenEditCategory}
+                  onEditLearnedRule={handleEditLearnedRule}
+                  onRemoveLearnedRule={handleRemoveLearnedRule}
+                />
+              </ScrollView>
+            </Reanimated.ScrollView>
+          </View>
+        </View>
+      )}
 
       <CategoryPickerModal
         visible={pickerVisible}
@@ -892,9 +1176,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 4,
     paddingBottom: 14,
+  },
+  subTabsTrack: {
+    position: "relative",
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
+  },
+  subTabIndicator: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    height: 36,
   },
   subTabPill: {
     height: 36,
@@ -903,6 +1196,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
+  },
+  pagerContainer: {
+    flex: 1,
+  },
+  errorWrap: {
+    paddingHorizontal: 18,
+    paddingTop: 2,
+    marginBottom: 8,
+  },
+  pagerViewport: {
+    flex: 1,
+  },
+  pagerPage: {
+    flex: 1,
   },
   subTabText: {
     fontSize: 14,
