@@ -455,7 +455,7 @@ function RestoreBackupSheet({
 
 export default function SettingsScreen() {
   const { colors, isDark, radii } = useTheme();
-  const appVersion = Constants.expoConfig?.version ?? "1.0.0";
+  const appVersion = Constants.expoConfig?.version ?? "1.0.1";
 
   const handleBack = useCallback(() => {
     Keyboard.dismiss();
