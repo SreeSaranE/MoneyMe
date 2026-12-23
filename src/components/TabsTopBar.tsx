@@ -2,7 +2,9 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
+  useRef,
 } from "react";
 import {
   Pressable,
@@ -11,7 +13,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from "react-native";
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EyeIcon, EyeOffIcon } from "@/components/ui";
@@ -44,6 +46,41 @@ export function TabsTopBar({ onHeightChange }: TabsTopBarProps) {
   const hideAmounts = useTransactionStore((s) => s.hideAmounts);
   const toggleHideAmounts = useTransactionStore((s) => s.toggleHideAmounts);
 
+  const pathname = usePathname();
+  const navigatingRef = useRef(false);
+  const resetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    navigatingRef.current = false;
+    if (resetTimerRef.current !== null) {
+      clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+  }, [pathname]);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleOpenSettings = useCallback(() => {
+    if (navigatingRef.current) {
+      return;
+    }
+    navigatingRef.current = true;
+    router.push("/settings");
+    if (resetTimerRef.current !== null) {
+      clearTimeout(resetTimerRef.current);
+    }
+    resetTimerRef.current = setTimeout(() => {
+      resetTimerRef.current = null;
+      navigatingRef.current = false;
+    }, 600);
+  }, []);
+
   const cleanName = useMemo(() => sanitizeUserName(userName), [userName]);
   const userInitial = useMemo(() => getUserInitial(userName), [userName]);
 
@@ -70,7 +107,7 @@ export function TabsTopBar({ onHeightChange }: TabsTopBarProps) {
     >
       <View style={[styles.homeBar, { backgroundColor: colors.canvas }]}>
         <Pressable
-          onPress={() => router.push("/settings")}
+          onPress={handleOpenSettings}
           accessibilityRole="button"
           accessibilityLabel="Profile, open settings"
           style={({ pressed }) => [

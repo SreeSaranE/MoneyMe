@@ -8,7 +8,7 @@ import {
   Text,
   View,
 } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect, type Href } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import {
@@ -67,6 +67,22 @@ export default function AccountsScreen() {
         clearTimeout(refreshTimerRef.current);
       }
     };
+  }, []);
+
+  const navigatingRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      navigatingRef.current = false;
+    }, [])
+  );
+
+  const pushGuarded = useCallback((target: Href) => {
+    if (navigatingRef.current) {
+      return;
+    }
+    navigatingRef.current = true;
+    router.push(target);
   }, []);
 
   const handleBack = useCallback(() => {
@@ -448,7 +464,7 @@ export default function AccountsScreen() {
                 expenses per account.
               </Text>
               <Pressable
-                onPress={() => router.push("/manage-accounts")}
+                onPress={() => pushGuarded("/manage-accounts")}
                 accessibilityRole="button"
                 accessibilityLabel="Manage Accounts"
                 style={({ pressed }) => [
@@ -509,12 +525,12 @@ export default function AccountsScreen() {
                   onPress={
                     isEmpty
                       ? () =>
-                          router.push({
+                          pushGuarded({
                             pathname: "/transaction-form",
                             params: { direction: "debit" },
                           })
                       : () =>
-                          router.push({
+                          pushGuarded({
                             pathname: "/transactions",
                             params: selectedMonth
                               ? {
@@ -634,7 +650,7 @@ export default function AccountsScreen() {
 
         {accountSummary.items.length > 0 ? (
           <Pressable
-            onPress={() => router.push("/manage-accounts")}
+            onPress={() => pushGuarded("/manage-accounts")}
             accessibilityRole="button"
             accessibilityLabel="Add or manage accounts"
             style={({ pressed }) => [

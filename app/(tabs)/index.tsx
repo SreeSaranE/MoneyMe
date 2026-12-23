@@ -19,7 +19,7 @@ import {
   View,
   type LayoutChangeEvent,
 } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import Reanimated, {
   Extrapolation,
   interpolate,
@@ -496,75 +496,100 @@ export default function DashboardScreen() {
     [transactions]
   );
 
-  const handleOpenEdit = useCallback((tx: TransactionWithDetails) => {
-    router.push({
-      pathname:
-        tx.direction === "transfer" ? "/self-transfer" : "/transaction-form",
-      params: { id: String(tx.id) },
-    });
+  const navigatingRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      navigatingRef.current = false;
+    }, [])
+  );
+
+  const pushGuarded = useCallback((target: Href) => {
+    if (navigatingRef.current) {
+      return;
+    }
+    navigatingRef.current = true;
+    router.push(target);
   }, []);
+
+  const handleOpenEdit = useCallback(
+    (tx: TransactionWithDetails) => {
+      pushGuarded({
+        pathname:
+          tx.direction === "transfer" ? "/self-transfer" : "/transaction-form",
+        params: { id: String(tx.id) },
+      });
+    },
+    [pushGuarded]
+  );
 
   const handleOpenInsights = useCallback(() => {
     selectSubTab("insights");
   }, [selectSubTab]);
 
   const handleOpenIncome = useCallback(() => {
-    router.push({
+    pushGuarded({
       pathname: "/transactions",
       params: { direction: "credit", month: monthSummary.month.key },
     });
-  }, [monthSummary.month.key]);
+  }, [monthSummary.month.key, pushGuarded]);
 
   const handleOpenSpending = useCallback(() => {
-    router.push({
+    pushGuarded({
       pathname: "/transactions",
       params: { direction: "debit", month: monthSummary.month.key },
     });
-  }, [monthSummary.month.key]);
+  }, [monthSummary.month.key, pushGuarded]);
 
   const handleOpenAllTransactions = useCallback(() => {
-    router.push("/transactions");
-  }, []);
+    pushGuarded("/transactions");
+  }, [pushGuarded]);
 
   const handleOpenAccounts = useCallback(() => {
-    router.push("/accounts");
-  }, []);
+    pushGuarded("/accounts");
+  }, [pushGuarded]);
 
-  const handleOpenAccountTransactions = useCallback((accountName: string) => {
-    router.push({
-      pathname: "/transactions",
-      params: { account: accountName },
-    });
-  }, []);
+  const handleOpenAccountTransactions = useCallback(
+    (accountName: string) => {
+      pushGuarded({
+        pathname: "/transactions",
+        params: { account: accountName },
+      });
+    },
+    [pushGuarded]
+  );
 
   const handleAddExpense = useCallback(() => {
-    router.push({
+    pushGuarded({
       pathname: "/transaction-form",
       params: { direction: "debit" },
     });
-  }, []);
+  }, [pushGuarded]);
 
   const handleAddIncome = useCallback(() => {
-    router.push({
+    pushGuarded({
       pathname: "/transaction-form",
       params: { direction: "credit" },
     });
-  }, []);
+  }, [pushGuarded]);
 
   const handleAddTransfer = useCallback(() => {
-    router.push("/self-transfer");
-  }, []);
+    pushGuarded("/self-transfer");
+  }, [pushGuarded]);
 
   const handleOpenManageAccounts = useCallback(() => {
-    router.push("/manage-accounts");
-  }, []);
+    pushGuarded("/manage-accounts");
+  }, [pushGuarded]);
 
-  const handleInspectDay = useCallback((dateKey: string) => {
-    router.push({
-      pathname: "/transactions",
-      params: { date: dateKey, direction: "debit" },
-    });
-  }, []);
+  const handleInspectDay = useCallback(
+    (dateKey: string) => {
+      pushGuarded({
+        pathname: "/transactions",
+        params: { date: dateKey, direction: "debit" },
+      });
+    },
+    [pushGuarded]
+  );
 
   const handleOpenCategory = useCallback(
     (
@@ -572,7 +597,7 @@ export default function DashboardScreen() {
       monthKey: string,
       direction: CashflowDirection
     ) => {
-      router.push({
+      pushGuarded({
         pathname: "/transactions",
         params: {
           category: categoryId === null ? "uncategorized" : String(categoryId),
@@ -581,7 +606,7 @@ export default function DashboardScreen() {
         },
       });
     },
-    []
+    [pushGuarded]
   );
 
   const openPicker = useCallback((target: PickerTarget) => {

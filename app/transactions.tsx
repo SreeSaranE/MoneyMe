@@ -146,6 +146,7 @@ export default function TransactionsScreen() {
     () => normalizedDirectionParam
   );
   const [filterModalOpen, setFilterModalOpen] = useState(false);
+  const [filterModalMounted, setFilterModalMounted] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -246,6 +247,9 @@ export default function TransactionsScreen() {
     (dateFilter ? 1 : 0);
 
   const filterAccountOptions = useMemo(() => {
+    if (!filterModalMounted) {
+      return [];
+    }
     const seen = new Set<string>();
     const options: string[] = [];
     const add = (raw: string | null | undefined) => {
@@ -270,11 +274,11 @@ export default function TransactionsScreen() {
       }
     }
     return options;
-  }, [storeAccounts, transactions]);
+  }, [filterModalMounted, storeAccounts, transactions]);
 
   const availableMonths = useMemo(
-    () => getAvailableMonths(transactions),
-    [transactions]
+    () => (filterModalMounted ? getAvailableMonths(transactions) : []),
+    [filterModalMounted, transactions]
   );
 
   const handleApplyFilters = useCallback(
@@ -293,23 +297,33 @@ export default function TransactionsScreen() {
     [dateFilter]
   );
 
+  const shouldComputeSummary =
+    hasActiveFilter && filteredTransactions.length > 0;
+
   const filteredSummary = useMemo(
-    () => computeFilteredTransactionsSummary(filteredTransactions),
-    [filteredTransactions]
+    () =>
+      shouldComputeSummary
+        ? computeFilteredTransactionsSummary(filteredTransactions)
+        : null,
+    [shouldComputeSummary, filteredTransactions]
   );
 
   const summaryHeadline = useMemo(
-    () => formatFilteredSummaryHeadline(filteredSummary, directionFilter),
+    () =>
+      filteredSummary
+        ? formatFilteredSummaryHeadline(filteredSummary, directionFilter)
+        : null,
     [filteredSummary, directionFilter]
   );
 
-  const summaryValueColor = hideAmounts
-    ? colors.textSecondary
-    : summaryHeadline.tone === "success"
-      ? colors.accentGreen
-      : summaryHeadline.tone === "accent"
-        ? colors.accent
-        : colors.text;
+  const summaryValueColor =
+    hideAmounts || !summaryHeadline
+      ? colors.textSecondary
+      : summaryHeadline.tone === "success"
+        ? colors.accentGreen
+        : summaryHeadline.tone === "accent"
+          ? colors.accent
+          : colors.text;
 
   const listItems = useMemo<TransactionListItem[]>(() => {
     const sections = groupTransactionsByMonth(filteredTransactions);
@@ -551,6 +565,7 @@ export default function TransactionsScreen() {
           <Pressable
             onPress={() => {
               Keyboard.dismiss();
+              setFilterModalMounted(true);
               setFilterModalOpen(true);
             }}
             accessibilityRole="button"
@@ -714,7 +729,7 @@ export default function TransactionsScreen() {
           </View>
         ) : null}
 
-        {hasActiveFilter && filteredTransactions.length > 0 ? (
+        {summaryHeadline ? (
           <View
             accessible
             accessibilityLabel={`${summaryHeadline.countLabel}, ${
@@ -767,7 +782,7 @@ export default function TransactionsScreen() {
         renderItem={renderItem}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
-        initialNumToRender={16}
+        initialNumToRender={10}
         maxToRenderPerBatch={12}
         windowSize={7}
         removeClippedSubviews
@@ -869,18 +884,20 @@ export default function TransactionsScreen() {
       />
       </AnimatedPaneTransition>
 
-      <TransactionFilterModal
-        visible={filterModalOpen}
-        accounts={filterAccountOptions}
-        categories={categories}
-        months={availableMonths}
-        directionFilter={directionFilter}
-        initialAccount={accountFilter}
-        initialCategory={categoryFilter}
-        initialMonth={monthFilter}
-        onApply={handleApplyFilters}
-        onClose={() => setFilterModalOpen(false)}
-      />
+      {filterModalMounted ? (
+        <TransactionFilterModal
+          visible={filterModalOpen}
+          accounts={filterAccountOptions}
+          categories={categories}
+          months={availableMonths}
+          directionFilter={directionFilter}
+          initialAccount={accountFilter}
+          initialCategory={categoryFilter}
+          initialMonth={monthFilter}
+          onApply={handleApplyFilters}
+          onClose={() => setFilterModalOpen(false)}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }
