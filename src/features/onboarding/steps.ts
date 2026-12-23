@@ -1,3 +1,5 @@
+import { sanitizeUserName } from "./userName";
+
 // The onboarding wizard mounts a single top bar across all screens to keep it
 // stationary during page transitions. Step index is derived from the route pathname.
 
@@ -31,4 +33,17 @@ export function stepFromPathname(pathname: string): number {
   const target = `/${lastSegment}`;
   const index = ONBOARDING_ROUTES.indexOf(target as OnboardingRoute);
   return index >= 0 ? index : 0;
+}
+
+/**
+ * Formats the Finish step heading, personalizing it when a user name was set.
+ */
+export function formatFinishHeading(
+  rawUserName: string | null | undefined
+): string {
+  const cleaned = sanitizeUserName(rawUserName);
+  if (!cleaned) {
+    return "That's it!\nYou're all set.";
+  }
+  return `You're all set,\n${cleaned}.`;
 }

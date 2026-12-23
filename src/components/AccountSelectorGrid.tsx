@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -31,7 +32,7 @@ export interface AccountSelectorGridProps {
   variant?: "plain" | "cards";
 }
 
-export function AccountSelectorGrid({
+export const AccountSelectorGrid = memo(function AccountSelectorGrid({
   selectedAccounts,
   onToggleAccount,
   onAddCustom,
@@ -322,7 +323,7 @@ export function AccountSelectorGrid({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   sections: {

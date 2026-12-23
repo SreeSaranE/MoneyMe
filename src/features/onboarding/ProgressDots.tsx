@@ -8,9 +8,14 @@ export function ProgressDots({ step, total }: { step: number; total: number }) {
   const { colors, spacing } = useTheme();
   const reduceMotion = useReduceMotion();
 
-  const [anims] = useState(() =>
+  const [anims, setAnims] = useState(() =>
     Array.from({ length: total }, (_, i) => new Animated.Value(i === step ? 1 : 0))
   );
+  if (anims.length !== total) {
+    setAnims(
+      Array.from({ length: total }, (_, i) => new Animated.Value(i === step ? 1 : 0))
+    );
+  }
 
   useEffect(() => {
     const animation = Animated.parallel(
@@ -25,6 +30,7 @@ export function ProgressDots({ step, total }: { step: number; total: number }) {
     );
 
     animation.start();
+
     return () => {
       animation.stop();
     };
@@ -34,7 +40,9 @@ export function ProgressDots({ step, total }: { step: number; total: number }) {
     <View
       style={[styles.row, { gap: spacing.xs + 2 }]}
       accessible
+      accessibilityRole="progressbar"
       accessibilityLabel={`Step ${step + 1} of ${total}`}
+      accessibilityValue={{ min: 1, max: total, now: step + 1 }}
       accessibilityLiveRegion="polite"
     >
       {anims.map((anim, i) => {

@@ -4,6 +4,7 @@ import { Alert, StyleSheet, Text, View } from "react-native";
 import { AccountLogo, StatusDot } from "@/components/ui";
 import { useOnboarding } from "@/features/onboarding/OnboardingContext";
 import { PrimaryButton, StepShell } from "@/features/onboarding/StepShell";
+import { formatFinishHeading } from "@/features/onboarding/steps";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
 
@@ -13,6 +14,7 @@ export default function FinishScreen() {
   const completeOnboarding = useTransactionStore((s) => s.completeOnboarding);
   const [saving, setSaving] = useState(false);
   const cardShadow = isDark ? undefined : styles.lightCardShadow;
+  const heading = formatFinishHeading(userName);
 
   const handleStart = () => {
     setSaving(true);
@@ -34,7 +36,7 @@ export default function FinishScreen() {
           style={[styles.title, { color: colors.text }]}
           accessibilityRole="header"
         >
-          {"That's it!\nYou're all set."}
+          {heading}
         </Text>
       }
       subtitle="MoneyMe is ready on your device. Share any Google Pay receipt screenshot or add an entry from your home screen offline."

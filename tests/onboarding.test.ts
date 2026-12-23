@@ -22,6 +22,7 @@ import {
 import {
   ONBOARDING_ROUTES,
   TOTAL_STEPS,
+  formatFinishHeading,
   stepFromPathname,
 } from "@/features/onboarding/steps";
 import {
@@ -44,6 +45,16 @@ describe("onboarding steps", () => {
     assert.equal(stepFromPathname("/accounts"), 0);
     assert.equal(stepFromPathname(""), 0);
     assert.equal(stepFromPathname("/unknown"), 0);
+  });
+
+  it("formats finish heading with optional personalized name", () => {
+    assert.equal(formatFinishHeading(""), "That's it!\nYou're all set.");
+    assert.equal(formatFinishHeading("   "), "That's it!\nYou're all set.");
+    assert.equal(formatFinishHeading(null), "That's it!\nYou're all set.");
+    assert.equal(
+      formatFinishHeading("  Saran   Kumar  "),
+      "You're all set,\nSaran Kumar."
+    );
   });
 
   it("keeps onboarding routes disjoint from tab routes and backed by files", () => {

@@ -34,8 +34,7 @@ export default function OnboardingLayout() {
         <Stack
           screenOptions={{
             headerShown: false,
-            animation: reduceMotion ? "none" : "ios_from_right",
-            ...(reduceMotion ? null : { animationDuration: 260 }),
+            animation: reduceMotion ? "none" : "slide_from_right",
             contentStyle: { backgroundColor: colors.canvas },
           }}
         />

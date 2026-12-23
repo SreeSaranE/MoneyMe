@@ -16,7 +16,7 @@ export const AccountChip = memo(function AccountChip({
   onPress,
 }: AccountChipProps) {
   const { colors, radii } = useTheme();
-  const fg = selected ? colors.bg : colors.text;
+  const fg = selected ? colors.inkIslandText : colors.text;
 
   return (
     <Pressable
@@ -27,7 +27,7 @@ export const AccountChip = memo(function AccountChip({
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: selected ? colors.text : colors.surface,
+          backgroundColor: selected ? colors.inkIsland : colors.surface,
           borderRadius: radii.pill,
           opacity: pressed ? 0.72 : 1,
         },

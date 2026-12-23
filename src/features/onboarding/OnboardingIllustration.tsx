@@ -1,3 +1,4 @@
+import { memo, useMemo } from "react";
 import { StyleSheet, useWindowDimensions } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
@@ -10,23 +11,21 @@ interface OnboardingIllustrationProps {
 /**
  * Continuous edge-aligned Bezier line art matching FeedMe's onboarding wizard.
  */
-export function OnboardingIllustration({ step }: OnboardingIllustrationProps) {
+export const OnboardingIllustration = memo(function OnboardingIllustration({
+  step,
+}: OnboardingIllustrationProps) {
   const { width: W, height: H } = useWindowDimensions();
   const { colors } = useTheme();
 
-  // Matching edge junction heights between consecutive screens
-  const YA = H * 0.146;
-  const YB = H * 0.755;
-  const YD = H * 0.295;
-  const YE = H * 0.375;
-  const YF = H * 0.21;
-  const YG = H * 0.52;
+  const paths = useMemo(() => {
+    // Matching edge junction heights between consecutive screens
+    const YA = H * 0.146;
+    const YB = H * 0.755;
+    const YD = H * 0.295;
+    const YE = H * 0.375;
+    const YF = H * 0.21;
+    const YG = H * 0.52;
 
-  const strokeColor = colors.borderStrong;
-  const strokeOpacity = 0.9;
-  const strokeWidth = 2.4;
-
-  const getPaths = (): string[] => {
     switch (step) {
       case 0:
         return [
@@ -54,9 +53,9 @@ export function OnboardingIllustration({ step }: OnboardingIllustrationProps) {
           `M 0 ${YG} C ${W * 0.28} ${YG + H * 0.02}, ${W * 0.62} ${H * 0.6}, ${W * 0.78} ${H * 0.74} C ${W * 0.88} ${H * 0.84}, ${W * 0.82} ${H * 0.96}, ${W * 0.64} ${H * 1.0}`,
         ];
     }
-  };
+  }, [step, W, H]);
 
-  const paths = getPaths();
+  const strokeColor = colors.borderStrong;
 
   return (
     <Svg
@@ -64,6 +63,9 @@ export function OnboardingIllustration({ step }: OnboardingIllustrationProps) {
       height={H}
       style={StyleSheet.absoluteFill}
       pointerEvents="none"
+      accessible={false}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
     >
       {paths.map((d, index) => (
         <Path
@@ -71,11 +73,11 @@ export function OnboardingIllustration({ step }: OnboardingIllustrationProps) {
           d={d}
           fill="none"
           stroke={strokeColor}
-          strokeWidth={strokeWidth}
-          strokeOpacity={strokeOpacity}
+          strokeWidth={2.4}
+          strokeOpacity={0.9}
           strokeLinecap="round"
         />
       ))}
     </Svg>
   );
-}
+});

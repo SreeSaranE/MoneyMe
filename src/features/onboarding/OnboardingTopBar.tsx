@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Animated, Easing, Pressable, StyleSheet, View } from "react-native";
+import { Animated, Pressable, StyleSheet, View } from "react-native";
 import { usePathname, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -7,11 +7,16 @@ import { ArrowLeftIcon } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTheme } from "@/theme";
 import { ProgressDots } from "./ProgressDots";
-import { BAR_HEIGHT, TOTAL_STEPS, stepFromPathname } from "./steps";
+import {
+  BAR_HEIGHT,
+  ONBOARDING_ROUTES,
+  TOTAL_STEPS,
+  stepFromPathname,
+} from "./steps";
 
 /**
- * Fixed top bar overlay for the onboarding wizard so dots and back chevron stay
- * stationary during horizontal screen transitions.
+ * Fixed top bar overlay for the onboarding wizard matching FeedMe: stationary
+ * during slide transitions, with an easing progress indicator and back fade/scale.
  */
 export function OnboardingTopBar() {
   const pathname = usePathname();
@@ -27,11 +32,11 @@ export function OnboardingTopBar() {
     const animation = Animated.timing(anim, {
       toValue: step > 0 ? 1 : 0,
       duration: reduceMotion ? 0 : 200,
-      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     });
 
     animation.start();
+
     return () => {
       animation.stop();
     };
@@ -60,6 +65,8 @@ export function OnboardingTopBar() {
               onPress={() => {
                 if (router.canGoBack()) {
                   router.back();
+                } else if (step > 0) {
+                  router.replace(ONBOARDING_ROUTES[step - 1]);
                 }
               }}
               disabled={step === 0}
@@ -78,11 +85,7 @@ export function OnboardingTopBar() {
                 },
               ]}
             >
-              <ArrowLeftIcon
-                size={20}
-                color={colors.text}
-                strokeWidth={2}
-              />
+              <ArrowLeftIcon size={20} color={colors.text} strokeWidth={2} />
             </Pressable>
           </Animated.View>
         </View>

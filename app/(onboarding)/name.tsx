@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState, type ComponentRef } from "react";
-import { Keyboard, StyleSheet, TextInput, View } from "react-native";
+import { Keyboard, Pressable, StyleSheet, TextInput, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 
+import { CloseIcon } from "@/components/ui";
 import { useOnboarding } from "@/features/onboarding/OnboardingContext";
 import {
   PrimaryButton,
@@ -17,7 +18,7 @@ import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
 
 export default function NameScreen() {
   const router = useRouter();
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, radii } = useTheme();
   const reduceMotion = useReduceMotion();
   const { userName, savedUserName, setUserName } = useOnboarding();
   const [focused, setFocused] = useState(false);
@@ -43,7 +44,7 @@ export default function NameScreen() {
             inputRef.current?.focus();
           }
         },
-        reduceMotion ? 60 : 250
+        reduceMotion ? 60 : 420
       );
       return clearFocusTimer;
     }, [reduceMotion, clearFocusTimer])
@@ -72,6 +73,11 @@ export default function NameScreen() {
     Keyboard.dismiss();
     setUserName(savedUserName);
     router.push("/finish");
+  };
+
+  const handleClear = () => {
+    setUserName("");
+    inputRef.current?.focus();
   };
 
   return (
@@ -121,6 +127,23 @@ export default function NameScreen() {
             },
           ]}
         />
+        {userName.length > 0 ? (
+          <Pressable
+            onPress={handleClear}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Clear name"
+            style={({ pressed }) => [
+              styles.clearBtn,
+              {
+                backgroundColor: pressed ? colors.separator : colors.surface,
+                borderRadius: radii.pill,
+              },
+            ]}
+          >
+            <CloseIcon size={13} color={colors.textSecondary} strokeWidth={2.4} />
+          </Pressable>
+        ) : null}
       </View>
     </StepShell>
   );
@@ -129,6 +152,8 @@ export default function NameScreen() {
 const styles = StyleSheet.create({
   inputContainer: {
     marginTop: SPACING.xs,
+    position: "relative",
+    justifyContent: "center",
   },
   lightCardShadow: {
     boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
@@ -137,10 +162,19 @@ const styles = StyleSheet.create({
     height: 54,
     borderRadius: 18,
     borderCurve: "continuous",
-    paddingHorizontal: 18,
+    paddingLeft: 18,
+    paddingRight: 46,
     fontFamily: FONT_FAMILY.medium,
     fontSize: 16,
     textAlignVertical: "center",
+  },
+  clearBtn: {
+    position: "absolute",
+    right: 12,
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
   },
   footerContainer: {
     gap: SPACING.xs,
