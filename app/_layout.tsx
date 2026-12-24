@@ -13,7 +13,12 @@ import { AppState, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
 import { ToastBanner } from "@/components/ToastBanner";
-import { BottomSheetPortalHost, BottomSheetPortalProvider } from "@/components/ui/BottomSheetPortal";
+import {
+  BottomSheetPortalHost,
+  BottomSheetPortalProvider,
+  ConfirmDialogHost,
+  ConfirmDialogProvider,
+} from "@/components/ui";
 import { ShareIntentListener } from "@/features/share-intake/ShareIntentListener";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
@@ -96,6 +101,7 @@ function RootNavigator() {
         </Stack>
       )}
       <BottomSheetPortalHost />
+      <ConfirmDialogHost />
       <ToastBanner />
     </View>
   );
@@ -124,7 +130,9 @@ export default function RootLayout() {
       <KeyboardProvider statusBarTranslucent navigationBarTranslucent>
         <ThemeProvider>
           <BottomSheetPortalProvider>
-            <RootNavigator />
+            <ConfirmDialogProvider>
+              <RootNavigator />
+            </ConfirmDialogProvider>
           </BottomSheetPortalProvider>
         </ThemeProvider>
       </KeyboardProvider>

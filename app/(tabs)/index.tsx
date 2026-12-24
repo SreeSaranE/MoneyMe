@@ -7,7 +7,6 @@ import {
   type ComponentRef,
 } from "react";
 import {
-  Alert,
   AppState,
   Keyboard,
   Pressable,
@@ -39,7 +38,7 @@ import { HomeCategoriesPane } from "@/components/home/HomeCategoriesPane";
 import { HomeInsightsPane } from "@/components/home/HomeInsightsPane";
 import { HomeOverviewPane } from "@/components/home/HomeOverviewPane";
 import { useTabsHeaderHeight } from "@/components/TabsTopBar";
-import { PillButton, SurfaceCard } from "@/components/ui";
+import { PillButton, SurfaceCard, useConfirmDialog } from "@/components/ui";
 import { useReduceMotion } from "@/hooks/useReduceMotion";
 import type { CategoryRecord, TransactionWithDetails } from "@/data/db/types";
 import type {
@@ -109,6 +108,7 @@ export default function DashboardScreen() {
     expandRules?: string | string[];
   }>();
   const { colors, isDark, radii, typography } = useTheme();
+  const { confirm } = useConfirmDialog();
   const insets = useSafeAreaInsets();
   const headerHeight = useTabsHeaderHeight();
   const reduceMotion = useReduceMotion();
@@ -659,22 +659,22 @@ export default function DashboardScreen() {
   const handleRemoveLearnedRule = useCallback(
     (rule: LearnedRecipientSummary) => {
       const directionWord = rule.direction === "credit" ? "income" : "expense";
-      Alert.alert(
-        "Remove auto-categorization?",
-        `Stop auto-categorizing future ${directionWord} transactions for ${rule.displayName}? Past transactions will keep their category.`,
-        [
-          { text: "Cancel", style: "cancel" },
+      confirm({
+        title: "Remove auto-categorization?",
+        message: `Stop auto-categorizing future ${directionWord} transactions for ${rule.displayName}? Past transactions will keep their category.`,
+        actions: [
+          { label: "Cancel", tone: "cancel" },
           {
-            text: "Remove",
-            style: "destructive",
+            label: "Remove",
+            tone: "danger",
             onPress: () => {
               clearLearnedRecipientCategory(rule.id, rule.direction);
             },
           },
-        ]
-      );
+        ],
+      });
     },
-    [clearLearnedRecipientCategory]
+    [confirm, clearLearnedRecipientCategory]
   );
 
   const handleClosePicker = useCallback(() => {
@@ -827,14 +827,14 @@ export default function DashboardScreen() {
           ? (creditUsageMap.get(category.id) ?? 0)
           : (debitUsageMap.get(category.id) ?? 0);
       const ruleCount = ruleCountByCategoryId.get(category.id) ?? 0;
-      Alert.alert(
-        `Delete "${category.name}"?`,
-        formatCategoryDeleteMessage(entryCount, ruleCount),
-        [
-          { text: "Cancel", style: "cancel" },
+      confirm({
+        title: `Delete "${category.name}"?`,
+        message: formatCategoryDeleteMessage(entryCount, ruleCount),
+        actions: [
+          { label: "Cancel", tone: "cancel" },
           {
-            text: "Delete",
-            style: "destructive",
+            label: "Delete",
+            tone: "danger",
             onPress: () => {
               if (
                 removeCategory(category.id) &&
@@ -844,10 +844,11 @@ export default function DashboardScreen() {
               }
             },
           },
-        ]
-      );
+        ],
+      });
     },
     [
+      confirm,
       creditUsageMap,
       debitUsageMap,
       ruleCountByCategoryId,

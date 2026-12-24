@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Keyboard,
   Pressable,
   ScrollView,
@@ -24,6 +23,7 @@ import {
   EyeOffIcon,
   UploadIcon,
   UserIcon,
+  useConfirmDialog,
 } from "@/components/ui";
 import {
   pickBackupJsonFile,
@@ -455,6 +455,7 @@ function RestoreBackupSheet({
 
 export default function SettingsScreen() {
   const { colors, isDark, radii } = useTheme();
+  const { confirm } = useConfirmDialog();
   const appVersion = Constants.expoConfig?.version ?? "1.0.1";
 
   const handleBack = useCallback(() => {
@@ -564,14 +565,17 @@ export default function SettingsScreen() {
       setBusyOp(null);
     };
 
-    Alert.alert(
-      "Replace all local data?",
-      "This will permanently delete your current local transactions, categories, and learned rules before restoring the backup file.",
-      [
-        { text: "Cancel", style: "cancel", onPress: release },
+    confirm({
+      title: "Replace all local data?",
+      message:
+        "This will permanently delete your current local transactions, categories, and learned rules before restoring the backup file.",
+      cancelable: true,
+      onDismiss: release,
+      actions: [
+        { label: "Cancel", tone: "cancel", onPress: release },
         {
-          text: "Replace All",
-          style: "destructive",
+          label: "Replace All",
+          tone: "danger",
           onPress: () => {
             if (resolved) {
               return;
@@ -590,8 +594,7 @@ export default function SettingsScreen() {
           },
         },
       ],
-      { cancelable: true, onDismiss: release }
-    );
+    });
   };
 
   return (
@@ -629,6 +632,7 @@ export default function SettingsScreen() {
       </View>
 
       <ScrollView
+        style={styles.scroll}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={styles.content}
       >
@@ -879,10 +883,14 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     letterSpacing: -0.3,
   },
+  scroll: {
+    flex: 1,
+  },
   content: {
+    flexGrow: 1,
     paddingHorizontal: 18,
     paddingTop: 6,
-    paddingBottom: 28,
+    paddingBottom: 20,
   },
   lightCardShadow: {
     boxShadow: "0px 1px 2px rgba(10, 10, 11, 0.03)",
@@ -1007,7 +1015,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     textAlign: "center",
-    marginTop: 8,
+    marginTop: "auto",
+    paddingTop: 24,
   },
   sheet: {
     paddingHorizontal: 20,

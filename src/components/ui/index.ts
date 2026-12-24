@@ -5,6 +5,7 @@ export * from "./BottomSheetPortal";
 export * from "./Calendar";
 export * from "./calendarUtils";
 export * from "./CategoryIcon";
+export * from "./ConfirmDialog";
 export * from "./DateTimeScheduler";
 export * from "./Icons";
 export * from "./KeyboardAwareView";

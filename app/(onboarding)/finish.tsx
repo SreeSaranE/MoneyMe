@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
-import { AccountLogo, StatusDot } from "@/components/ui";
+import { AccountLogo, StatusDot, useConfirmDialog } from "@/components/ui";
 import { useOnboarding } from "@/features/onboarding/OnboardingContext";
 import { PrimaryButton, StepShell } from "@/features/onboarding/StepShell";
 import { formatFinishHeading } from "@/features/onboarding/steps";
@@ -10,6 +10,7 @@ import { FONT_FAMILY, SPACING, useTheme } from "@/theme";
 
 export default function FinishScreen() {
   const { colors, isDark, radii } = useTheme();
+  const { confirm } = useConfirmDialog();
   const { selectedAccounts, userName } = useOnboarding();
   const completeOnboarding = useTransactionStore((s) => s.completeOnboarding);
   const [saving, setSaving] = useState(false);
@@ -21,10 +22,11 @@ export default function FinishScreen() {
     const ok = completeOnboarding(selectedAccounts, userName);
     if (!ok) {
       setSaving(false);
-      Alert.alert(
-        "Could not save",
-        "Something went wrong saving your setup. Please try again."
-      );
+      confirm({
+        title: "Could not save",
+        message: "Something went wrong saving your setup. Please try again.",
+        actions: [{ label: "OK", tone: "primary" }],
+      });
     }
   };
 
