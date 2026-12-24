@@ -7,7 +7,6 @@ import {
   type ComponentRef,
 } from "react";
 import {
-  Alert,
   Animated,
   BackHandler,
   Easing,
@@ -34,6 +33,7 @@ import {
   CloseIcon,
   KeyboardAwareView,
   TransferIcon,
+  useConfirmDialog,
 } from "@/components/ui";
 import {
   TRANSACTION_ACCOUNTS,
@@ -47,8 +47,11 @@ import {
   formatTrimmedCurrency,
 } from "@/utils/formatters";
 import {
-  applyNumpadKey,
+  applyCalculatorKey,
   applyQuickAmountPreset,
+  evaluateCalculatorExpression,
+  hasAmountInput,
+  hasCalculatorExpression,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
 } from "@/utils/numpadUtils";
@@ -85,6 +88,7 @@ export default function SelfTransferScreen() {
       : null;
 
   const { colors, isDark, radii } = useTheme();
+  const { confirm } = useConfirmDialog();
   const cardShadow = isDark ? undefined : styles.lightCardShadow;
   const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
@@ -289,21 +293,21 @@ export default function SelfTransferScreen() {
 
   const handlePromptCancel = useCallback(() => {
     const hasInput =
-      (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0 ||
+      hasAmountInput(amountBuf) ||
       description.trim().length > 0;
     if (!hasInput) {
       navigateExit();
       return;
     }
-    Alert.alert("Cancel self transfer?", "Discard this unsaved transfer?", [
-      { text: "Keep Editing", style: "cancel" },
-      {
-        text: "Discard",
-        style: "destructive",
-        onPress: navigateExit,
-      },
-    ]);
-  }, [amountBuf, description, navigateExit]);
+    confirm({
+      title: "Cancel self transfer?",
+      message: "Discard this unsaved transfer?",
+      actions: [
+        { label: "Keep Editing", tone: "cancel" },
+        { label: "Discard", tone: "danger", onPress: navigateExit },
+      ],
+    });
+  }, [amountBuf, confirm, description, navigateExit]);
 
   const handleBack = useCallback(() => {
     Keyboard.dismiss();
@@ -405,10 +409,15 @@ export default function SelfTransferScreen() {
 
   const handleNumpadKeyPress = useCallback(
     (k: string) => {
-      const next = applyNumpadKey(amountBuf, k);
+      const next = applyCalculatorKey(amountBuf, k);
       setValidationError(null);
       setAmountBuf(next);
-      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+      if (hasCalculatorExpression(next)) {
+        const res = evaluateCalculatorExpression(next);
+        setAmountMinor(res.ok ? res.amountMinor : 0);
+      } else {
+        setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+      }
     },
     [amountBuf]
   );
@@ -416,9 +425,11 @@ export default function SelfTransferScreen() {
   const handleQuickPresetPress = useCallback(
     (addRupees: number) => {
       const next = applyQuickAmountPreset(amountBuf, addRupees);
-      setValidationError(null);
-      setAmountBuf(next);
-      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+      if (next !== amountBuf) {
+        setValidationError(null);
+        setAmountBuf(next);
+        setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+      }
     },
     [amountBuf]
   );
@@ -430,6 +441,18 @@ export default function SelfTransferScreen() {
   }, []);
 
   const handleAmountNext = useCallback(() => {
+    if (hasCalculatorExpression(amountBuf)) {
+      const evaluated = evaluateCalculatorExpression(amountBuf);
+      if (!evaluated.ok) {
+        setValidationError(evaluated.message);
+        return;
+      }
+      setAmountBuf(evaluated.formattedBuffer);
+      setAmountMinor(evaluated.amountMinor);
+      setValidationError(null);
+      return;
+    }
+
     const parsed = parseNumpadBufferToMinor(amountBuf);
     if (parsed === null || parsed <= 0) {
       setValidationError("Enter a positive amount.");
@@ -574,14 +597,14 @@ export default function SelfTransferScreen() {
     if (!existingTx) {
       return;
     }
-    Alert.alert(
-      "Delete self transfer?",
-      `Remove ${existingTx.account} → ${existingTx.toAccount} from your history?`,
-      [
-        { text: "Cancel", style: "cancel" },
+    confirm({
+      title: "Delete self transfer?",
+      message: `Remove ${existingTx.account} → ${existingTx.toAccount} from your history?`,
+      actions: [
+        { label: "Cancel", tone: "cancel" },
         {
-          text: "Delete",
-          style: "destructive",
+          label: "Delete",
+          tone: "danger",
           onPress: () => {
             if (isDeletingRef.current) {
               return;
@@ -594,9 +617,9 @@ export default function SelfTransferScreen() {
             }
           },
         },
-      ]
-    );
-  }, [existingTx, navigateExit, removeTransaction]);
+      ],
+    });
+  }, [confirm, existingTx, navigateExit, removeTransaction]);
 
   const symbol = currency === "INR" ? "₹" : `${currency} `;
   const isStepAmountValid = (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0;

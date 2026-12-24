@@ -9,11 +9,17 @@ import {
   toggleAmPmMs,
 } from "@/utils/clockUtils";
 import {
+  CALCULATOR_KEY_ROWS,
+  applyCalculatorKey,
   applyNumpadKey,
   applyQuickAmountPreset,
+  evaluateCalculatorExpression,
+  formatCalculatorExpression,
   formatNumpadBuffer,
+  hasAmountInput,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
+  previewCalculatorExpression,
   sanitizeProductAmountInput,
 } from "@/utils/numpadUtils";
 
@@ -85,6 +91,170 @@ describe("numpadUtils", () => {
     assert.equal(applyQuickAmountPreset("100", -50), "100");
     assert.equal(applyQuickAmountPreset("100", 12.5), "100");
     assert.equal(applyQuickAmountPreset("100", Number.NaN), "100");
+  });
+
+  it("matches exact 4x4 calculator key layout", () => {
+    assert.deepEqual(CALCULATOR_KEY_ROWS, [
+      ["1", "2", "3", "/"],
+      ["4", "5", "6", "*"],
+      ["7", "8", "9", "-"],
+      ["0", ".", "+", "⌫"],
+    ]);
+  });
+
+  it("builds and edits calculator expressions safely with applyCalculatorKey", () => {
+    // Ignore leading operators on empty buffer
+    for (const op of ["+", "-", "*", "/", "÷", "×", "−"]) {
+      assert.equal(applyCalculatorKey("", op), "");
+    }
+
+    // Build expression and replace consecutive operators
+    let expr = "";
+    for (const key of ["5", "0", "+", "*", "2"]) {
+      expr = applyCalculatorKey(expr, key);
+    }
+    assert.equal(expr, "50*2");
+
+    // Strip trailing dot before operator and insert 0. after operator
+    assert.equal(applyCalculatorKey("50.", "+"), "50+");
+    assert.equal(applyCalculatorKey("50+", "."), "50+0.");
+
+    // Independent decimal & integer caps per operand
+    assert.equal(applyCalculatorKey("10.25", "9"), "10.25");
+    assert.equal(applyCalculatorKey("10+12.34", "5"), "10+12.34");
+    assert.equal(applyCalculatorKey("10+12.3", "."), "10+12.3");
+    assert.equal(applyCalculatorKey("10+12345678", "9"), "10+12345678");
+    assert.equal(applyCalculatorKey("10+0", "7"), "10+7");
+
+    // Symbol aliases and backspace
+    assert.equal(applyCalculatorKey("12", "÷"), "12/");
+    assert.equal(applyCalculatorKey("12", "×"), "12*");
+    assert.equal(applyCalculatorKey("12", "−"), "12-");
+    assert.equal(applyCalculatorKey("12+3", "<"), "12+");
+    assert.equal(applyCalculatorKey("12+", "⌫"), "12");
+    assert.equal(applyCalculatorKey("12", "x"), "12");
+  });
+
+  it("evaluates calculator expressions with exact BigInt rational precision and precedence", () => {
+    assert.deepEqual(evaluateCalculatorExpression("10+20"), {
+      ok: true,
+      amountMinor: 3000,
+      formattedBuffer: "30",
+    });
+    assert.deepEqual(evaluateCalculatorExpression("100-35.5"), {
+      ok: true,
+      amountMinor: 6450,
+      formattedBuffer: "64.50",
+    });
+    assert.deepEqual(evaluateCalculatorExpression("19.99*3"), {
+      ok: true,
+      amountMinor: 5997,
+      formattedBuffer: "59.97",
+    });
+    assert.deepEqual(evaluateCalculatorExpression("10.1+20.2"), {
+      ok: true,
+      amountMinor: 3030,
+      formattedBuffer: "30.30",
+    });
+    assert.deepEqual(evaluateCalculatorExpression("100/3*3"), {
+      ok: true,
+      amountMinor: 10000,
+      formattedBuffer: "100",
+    });
+
+    // Standard precedence (* and / before + and -)
+    assert.deepEqual(evaluateCalculatorExpression("100+50*2"), {
+      ok: true,
+      amountMinor: 20000,
+      formattedBuffer: "200",
+    });
+    assert.deepEqual(evaluateCalculatorExpression("200-100/4"), {
+      ok: true,
+      amountMinor: 17500,
+      formattedBuffer: "175",
+    });
+
+    // Half-up rounding to paise
+    assert.deepEqual(evaluateCalculatorExpression("100/3"), {
+      ok: true,
+      amountMinor: 3333,
+      formattedBuffer: "33.33",
+    });
+    assert.deepEqual(evaluateCalculatorExpression("200/3"), {
+      ok: true,
+      amountMinor: 6667,
+      formattedBuffer: "66.67",
+    });
+
+    // Trailing operator collapse
+    assert.deepEqual(evaluateCalculatorExpression("120+"), {
+      ok: true,
+      amountMinor: 12000,
+      formattedBuffer: "120",
+    });
+
+    // Error cases
+    assert.equal(evaluateCalculatorExpression("").ok, false);
+    const expectErrorReason = (expr: string, expected: string) => {
+      const res = evaluateCalculatorExpression(expr);
+      assert.equal(res.ok, false);
+      if (!res.ok) {
+        assert.equal(res.reason, expected);
+      }
+    };
+    expectErrorReason("10/0", "divide_by_zero");
+    expectErrorReason("10/0.00", "divide_by_zero");
+    expectErrorReason("50-50", "non_positive");
+    expectErrorReason("50-100", "non_positive");
+    expectErrorReason("99999999*2", "overflow");
+  });
+
+  it("previews live expression results and formats expressions with Indian grouping", () => {
+    assert.deepEqual(previewCalculatorExpression(""), { kind: "none" });
+    assert.deepEqual(previewCalculatorExpression("120"), { kind: "none" });
+    assert.deepEqual(previewCalculatorExpression("120+"), { kind: "none" });
+    assert.deepEqual(previewCalculatorExpression("100+50"), {
+      kind: "value",
+      signedMinor: 15000,
+      isNegative: false,
+    });
+    assert.deepEqual(previewCalculatorExpression("50-50"), {
+      kind: "value",
+      signedMinor: 0,
+      isNegative: false,
+    });
+    assert.deepEqual(previewCalculatorExpression("50-100"), {
+      kind: "value",
+      signedMinor: -5000,
+      isNegative: true,
+    });
+    assert.equal(previewCalculatorExpression("10/0").kind, "error");
+    assert.equal(previewCalculatorExpression("99999999*2").kind, "error");
+
+    assert.equal(formatCalculatorExpression(""), "0");
+    assert.equal(formatCalculatorExpression("125000"), "1,25,000");
+    assert.equal(
+      formatCalculatorExpression("12000+4500.5"),
+      "12,000 + 4,500.5"
+    );
+    assert.equal(formatCalculatorExpression("120+"), "120 +");
+    assert.equal(formatCalculatorExpression("100/2*3-1"), "100 ÷ 2 × 3 − 1");
+  });
+
+  it("supports quick presets on expressions and detects expression input", () => {
+    assert.equal(applyQuickAmountPreset("100+50", 50), "200");
+    assert.equal(applyQuickAmountPreset("120+", 50), "170");
+    assert.equal(applyQuickAmountPreset("50-50", 50), "50");
+    assert.equal(applyQuickAmountPreset("50-100", 50), "50-100");
+    assert.equal(applyQuickAmountPreset("10/0", 50), "10/0");
+    assert.equal(applyQuickAmountPreset("99999999+1", 50), "99999999+1");
+
+    assert.equal(hasAmountInput(""), false);
+    assert.equal(hasAmountInput("0"), false);
+    assert.equal(hasAmountInput("0.00"), false);
+    assert.equal(hasAmountInput("10"), true);
+    assert.equal(hasAmountInput("10+"), true);
+    assert.equal(hasAmountInput("50-50"), true);
   });
 });
 

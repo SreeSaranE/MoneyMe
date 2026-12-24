@@ -41,8 +41,7 @@ interface PartyStepProps {
   normalizedPartyQuery: string;
   normalizedCounterparty: string;
   recipients: readonly RecipientSummary[];
-  frequentRecipients: readonly RecipientSummary[];
-  otherRecipients: readonly RecipientSummary[];
+  displayedRecipients: readonly RecipientSummary[];
   isCustomCounterparty: boolean;
   hasExactPartyMatch: boolean;
   validationError: string | null;
@@ -176,8 +175,7 @@ export const PartyStep = memo(function PartyStep({
   normalizedPartyQuery,
   normalizedCounterparty,
   recipients,
-  frequentRecipients,
-  otherRecipients,
+  displayedRecipients,
   isCustomCounterparty,
   hasExactPartyMatch,
   validationError,
@@ -451,7 +449,7 @@ export const PartyStep = memo(function PartyStep({
             </Pressable>
           ) : null}
 
-          {otherRecipients.length > 0 ? (
+          {displayedRecipients.length > 0 ? (
             <View
               style={[
                 styles.partyListCard,
@@ -464,14 +462,10 @@ export const PartyStep = memo(function PartyStep({
             >
               <View style={styles.partyListCardHead}>
                 <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
-                  {trimmedPartyQuery
-                    ? "Matches"
-                    : frequentRecipients.length > 0
-                      ? "More"
-                      : "All"}
+                  {trimmedPartyQuery ? "Matches" : "All"}
                 </Text>
               </View>
-              {otherRecipients.map((r, idx) => (
+              {displayedRecipients.map((r, idx) => (
                 <PartyListRow
                   key={r.id}
                   recipient={r}
@@ -482,7 +476,7 @@ export const PartyStep = memo(function PartyStep({
                 />
               ))}
             </View>
-          ) : !trimmedPartyQuery && frequentRecipients.length === 0 ? (
+          ) : !trimmedPartyQuery && displayedRecipients.length === 0 ? (
             <Text
               style={[styles.emptyPartyHint, { color: colors.textSecondary }]}
             >
@@ -491,75 +485,6 @@ export const PartyStep = memo(function PartyStep({
             </Text>
           ) : null}
         </View>
-
-        {!trimmedPartyQuery && frequentRecipients.length > 0 ? (
-          <View
-            style={[
-              sharedStyles.bottomPickerTray,
-              styles.frequentBottomSection,
-              cardShadow,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.cardBorderSoft,
-              },
-            ]}
-          >
-            <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
-              Frequently used
-            </Text>
-            <View style={sharedStyles.tagGrid}>
-              {frequentRecipients.map((r) => {
-                const active = isRecipientSelected(r);
-                return (
-                  <Pressable
-                    key={r.id}
-                    onPress={() => onPickRecipientItem(r)}
-                    style={({ pressed }) => [
-                      sharedStyles.tagCard,
-                      {
-                        backgroundColor: active ? colors.text : colors.surface,
-                        borderRadius: radii.pill,
-                        opacity: pressed ? 0.76 : 1,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        sharedStyles.tagAvatar,
-                        {
-                          borderRadius: radii.pill,
-                          backgroundColor: active ? colors.bg : colors.card,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          sharedStyles.tagAvatarText,
-                          {
-                            color: colors.text,
-                          },
-                        ]}
-                      >
-                        {(r.displayName[0] || "?").toUpperCase()}
-                      </Text>
-                    </View>
-                    <Text
-                      style={[
-                        sharedStyles.tagLabel,
-                        {
-                          color: active ? colors.bg : colors.text,
-                        },
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {r.displayName}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-        ) : null}
       </ScrollView>
 
       <View style={sharedStyles.stepFooter}>
@@ -629,9 +554,6 @@ const styles = StyleSheet.create({
   partyResultsWrap: {
     gap: 12,
     paddingBottom: 14,
-  },
-  frequentBottomSection: {
-    marginTop: "auto",
   },
   createPartyRow: {
     flexDirection: "row",

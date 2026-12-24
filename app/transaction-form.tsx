@@ -7,7 +7,6 @@ import {
   type ComponentRef,
 } from "react";
 import {
-  Alert,
   Animated,
   BackHandler,
   Easing,
@@ -42,7 +41,12 @@ import {
   type FormStep,
   type ProductDraft,
 } from "@/components/transaction-form";
-import { ArrowLeftIcon, CloseIcon, KeyboardAwareView } from "@/components/ui";
+import {
+  ArrowLeftIcon,
+  CloseIcon,
+  KeyboardAwareView,
+  useConfirmDialog,
+} from "@/components/ui";
 import {
   TRANSACTION_ACCOUNTS,
   type TransactionProduct,
@@ -56,8 +60,11 @@ import { useReduceMotion } from "@/hooks/useReduceMotion";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
-  applyNumpadKey,
+  applyCalculatorKey,
   applyQuickAmountPreset,
+  evaluateCalculatorExpression,
+  hasAmountInput,
+  hasCalculatorExpression,
   minorToNumpadBuffer,
   parseNumpadBufferToMinor,
   sanitizeProductAmountInput,
@@ -70,7 +77,6 @@ import {
 } from "@/utils/wizardStepFlow";
 
 const EMPTY_RECIPIENTS: RecipientSummary[] = [];
-const EMPTY_ACCOUNTS: readonly string[] = [];
 
 const STEP_ORDER: Record<FormStep, number> = {
   amount: 0,
@@ -111,6 +117,7 @@ export default function TransactionFormScreen() {
   const isFallback = params.mode === "fallback";
 
   const { colors, isDark, radii } = useTheme();
+  const { confirm } = useConfirmDialog();
   const isFocused = useIsFocused();
   const reduceMotion = useReduceMotion();
 
@@ -405,25 +412,9 @@ export default function TransactionFormScreen() {
     [recipients, normalizedCounterparty]
   );
 
-  const frequentRecipients = useMemo(() => {
+  const orderedAccounts = useMemo(() => {
     if (isEditMode) {
-      return EMPTY_RECIPIENTS;
-    }
-    return [...recipients]
-      .sort(
-        (a, b) =>
-          b.transactionCount - a.transactionCount ||
-          b.lastSeenAt - a.lastSeenAt
-      )
-      .slice(0, 3);
-  }, [isEditMode, recipients]);
-
-  const { frequentAccounts, otherAccounts } = useMemo(() => {
-    if (isEditMode) {
-      return {
-        frequentAccounts: EMPTY_ACCOUNTS,
-        otherAccounts: availableAccounts,
-      };
+      return availableAccounts;
     }
     const stats = new Map<string, { count: number; lastSeenAt: number }>();
     for (const tx of transactions) {
@@ -437,29 +428,32 @@ export default function TransactionFormScreen() {
         stats.set(tx.account, { count: 1, lastSeenAt: tx.occurredAt });
       }
     }
-    const rankedFrequent = [...availableAccounts]
-      .filter((src) => (stats.get(src)?.count ?? 0) > 0)
-      .sort((a, b) => {
-        const sa = stats.get(a) ?? { count: 0, lastSeenAt: 0 };
-        const sb = stats.get(b) ?? { count: 0, lastSeenAt: 0 };
-        return sb.count - sa.count || sb.lastSeenAt - sa.lastSeenAt;
-      })
-      .slice(0, 3);
-    const frequentSet = new Set<string>(rankedFrequent);
-    const remaining = availableAccounts.filter(
-      (src) => !frequentSet.has(src)
-    );
-    return { frequentAccounts: rankedFrequent, otherAccounts: remaining };
+    return [...availableAccounts].sort((a, b) => {
+      const sa = stats.get(a) ?? { count: 0, lastSeenAt: 0 };
+      const sb = stats.get(b) ?? { count: 0, lastSeenAt: 0 };
+      return sb.count - sa.count || sb.lastSeenAt - sa.lastSeenAt;
+    });
   }, [isEditMode, transactions, availableAccounts]);
 
-  const sortedRecipients = useMemo(() => {
+  const orderedRecipients = useMemo(() => {
     if (isEditMode) {
       return EMPTY_RECIPIENTS;
     }
-    return [...recipients].sort(
-      (a, b) =>
-        b.lastSeenAt - a.lastSeenAt || b.transactionCount - a.transactionCount
-    );
+    const frequentTop = [...recipients]
+      .sort(
+        (a, b) =>
+          b.transactionCount - a.transactionCount ||
+          b.lastSeenAt - a.lastSeenAt
+      )
+      .slice(0, 3);
+    const frequentIds = new Set(frequentTop.map((r) => r.id));
+    const restByRecency = recipients
+      .filter((r) => !frequentIds.has(r.id))
+      .sort(
+        (a, b) =>
+          b.lastSeenAt - a.lastSeenAt || b.transactionCount - a.transactionCount
+      );
+    return [...frequentTop, ...restByRecency];
   }, [isEditMode, recipients]);
 
   const filteredRecipients = useMemo(() => {
@@ -467,9 +461,9 @@ export default function TransactionFormScreen() {
       return EMPTY_RECIPIENTS;
     }
     if (!lowerPartyQuery) {
-      return sortedRecipients;
+      return orderedRecipients;
     }
-    return sortedRecipients.filter((r) => {
+    return orderedRecipients.filter((r) => {
       const catName =
         (direction === "credit" ? r.creditCategoryName : r.categoryName) ?? "";
       return (
@@ -480,7 +474,13 @@ export default function TransactionFormScreen() {
         catName.toLowerCase().includes(lowerPartyQuery)
       );
     });
-  }, [isEditMode, sortedRecipients, lowerPartyQuery, normalizedPartyQuery, direction]);
+  }, [
+    isEditMode,
+    orderedRecipients,
+    lowerPartyQuery,
+    normalizedPartyQuery,
+    direction,
+  ]);
 
   const hasExactPartyMatch = useMemo(() => {
     if (isEditMode || !normalizedPartyQuery) {
@@ -488,20 +488,6 @@ export default function TransactionFormScreen() {
     }
     return recipients.some((r) => r.normalizedName === normalizedPartyQuery);
   }, [isEditMode, recipients, normalizedPartyQuery]);
-
-  const frequentIds = useMemo(
-    () => new Set(frequentRecipients.map((r) => r.id)),
-    [frequentRecipients]
-  );
-
-  const otherRecipients = useMemo(() => {
-    if (isEditMode) {
-      return EMPTY_RECIPIENTS;
-    }
-    return !trimmedPartyQuery
-      ? filteredRecipients.filter((r) => !frequentIds.has(r.id))
-      : filteredRecipients;
-  }, [isEditMode, filteredRecipients, frequentIds, trimmedPartyQuery]);
 
   const isCustomCounterparty = useMemo(() => {
     if (isEditMode) {
@@ -608,19 +594,27 @@ export default function TransactionFormScreen() {
 
   const handlePromptCancel = useCallback(() => {
     if (isFallback && pendingFallbackQueueLength > 1) {
-      Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
-        { text: "Keep Editing", style: "cancel" },
-        { text: "Skip This", onPress: handleCancel },
-        {
-          text: "Discard All",
-          style: "destructive",
-          onPress: handleDiscardAllFallbacks,
-        },
-      ]);
+      confirm({
+        title: "Cancel transaction?",
+        message: "Discard this unsaved transaction?",
+        actions: [
+          {
+            label: "Discard All",
+            tone: "danger",
+            onPress: handleDiscardAllFallbacks,
+          },
+          {
+            label: "Skip This",
+            tone: "secondary",
+            onPress: handleCancel,
+          },
+          { label: "Keep Editing", tone: "cancel" },
+        ],
+      });
       return;
     }
     const hasInput =
-      (parseNumpadBufferToMinor(amountBuf) ?? 0) > 0 ||
+      hasAmountInput(amountBuf) ||
       counterparty.trim().length > 0 ||
       partyQuery.trim().length > 0 ||
       description.trim().length > 0 ||
@@ -631,16 +625,17 @@ export default function TransactionFormScreen() {
       handleCancel();
       return;
     }
-    Alert.alert("Cancel transaction?", "Discard this unsaved transaction?", [
-      { text: "Keep Editing", style: "cancel" },
-      {
-        text: "Discard",
-        style: "destructive",
-        onPress: handleCancel,
-      },
-    ]);
+    confirm({
+      title: "Cancel transaction?",
+      message: "Discard this unsaved transaction?",
+      actions: [
+        { label: "Keep Editing", tone: "cancel" },
+        { label: "Discard", tone: "danger", onPress: handleCancel },
+      ],
+    });
   }, [
     amountBuf,
+    confirm,
     counterparty,
     partyQuery,
     description,
@@ -799,10 +794,15 @@ export default function TransactionFormScreen() {
 
   const handleNumpadKeyPress = useCallback(
     (k: string) => {
-      const next = applyNumpadKey(amountBuf, k);
+      const next = applyCalculatorKey(amountBuf, k);
       setValidationError(null);
       setAmountBuf(next);
-      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+      if (hasCalculatorExpression(next)) {
+        const res = evaluateCalculatorExpression(next);
+        setAmountMinor(res.ok ? res.amountMinor : 0);
+      } else {
+        setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+      }
     },
     [amountBuf]
   );
@@ -810,9 +810,11 @@ export default function TransactionFormScreen() {
   const handleQuickPresetPress = useCallback(
     (addRupees: number) => {
       const next = applyQuickAmountPreset(amountBuf, addRupees);
-      setValidationError(null);
-      setAmountBuf(next);
-      setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+      if (next !== amountBuf) {
+        setValidationError(null);
+        setAmountBuf(next);
+        setAmountMinor(parseNumpadBufferToMinor(next) ?? 0);
+      }
     },
     [amountBuf]
   );
@@ -824,6 +826,18 @@ export default function TransactionFormScreen() {
   }, []);
 
   const handleAmountNext = useCallback(() => {
+    if (hasCalculatorExpression(amountBuf)) {
+      const evaluated = evaluateCalculatorExpression(amountBuf);
+      if (!evaluated.ok) {
+        setValidationError(evaluated.message);
+        return;
+      }
+      setAmountBuf(evaluated.formattedBuffer);
+      setAmountMinor(evaluated.amountMinor);
+      setValidationError(null);
+      return;
+    }
+
     const parsed = parseNumpadBufferToMinor(amountBuf);
     if (parsed === null || parsed <= 0) {
       setValidationError("Enter a positive amount.");
@@ -1252,14 +1266,14 @@ export default function TransactionFormScreen() {
       return;
     }
 
-    Alert.alert(
-      "Delete transaction?",
-      `Remove ${existingTx.recipientDisplayName} from your transaction history?`,
-      [
-        { text: "Cancel", style: "cancel" },
+    confirm({
+      title: "Delete transaction?",
+      message: `Remove ${existingTx.recipientDisplayName} from your transaction history?`,
+      actions: [
+        { label: "Cancel", tone: "cancel" },
         {
-          text: "Delete",
-          style: "destructive",
+          label: "Delete",
+          tone: "danger",
           onPress: () => {
             if (isDeletingRef.current) {
               return;
@@ -1272,9 +1286,9 @@ export default function TransactionFormScreen() {
             }
           },
         },
-      ]
-    );
-  }, [existingTx, removeTransaction, navigateExit]);
+      ],
+    });
+  }, [confirm, existingTx, removeTransaction, navigateExit]);
 
   const symbol = currency === "INR" ? "₹" : `${currency} `;
   const amountPrefix = isCredit ? `+${symbol}` : symbol;
@@ -1569,9 +1583,7 @@ export default function TransactionFormScreen() {
                 currency={currency}
                 account={account}
                 counterparty={counterparty}
-                availableAccounts={availableAccounts}
-                frequentAccounts={frequentAccounts}
-                otherAccounts={otherAccounts}
+                accounts={orderedAccounts}
                 validationError={validationError}
                 onGoToAmount={handleGoToAmount}
                 onGoToFrom={handleGoToFrom}
@@ -1594,8 +1606,7 @@ export default function TransactionFormScreen() {
                 normalizedPartyQuery={normalizedPartyQuery}
                 normalizedCounterparty={normalizedCounterparty}
                 recipients={recipients}
-                frequentRecipients={frequentRecipients}
-                otherRecipients={otherRecipients}
+                displayedRecipients={filteredRecipients}
                 isCustomCounterparty={isCustomCounterparty}
                 hasExactPartyMatch={hasExactPartyMatch}
                 validationError={validationError}

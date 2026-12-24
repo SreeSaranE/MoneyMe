@@ -20,9 +20,7 @@ interface AccountStepProps {
   currency: string;
   account: string;
   counterparty: string;
-  availableAccounts: readonly string[];
-  frequentAccounts: readonly string[];
-  otherAccounts: readonly string[];
+  accounts: readonly string[];
   validationError: string | null;
   onGoToAmount: () => void;
   onGoToFrom: () => void;
@@ -39,9 +37,7 @@ export const AccountStep = memo(function AccountStep({
   currency,
   account,
   counterparty,
-  availableAccounts,
-  frequentAccounts,
-  otherAccounts,
+  accounts,
   validationError,
   onGoToAmount,
   onGoToFrom,
@@ -107,78 +103,29 @@ export const AccountStep = memo(function AccountStep({
         {stepTitle}
       </Text>
 
-      {frequentAccounts.length > 0 ? (
-        <View style={styles.accountStepBody}>
-          <ScrollView
-            style={styles.accountListScrollView}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.accountListScroll}
-          >
-            {otherAccounts.length > 0 ? (
-              <View
-                style={[
-                  sharedStyles.bottomPickerTray,
-                  cardShadow,
-                  {
-                    backgroundColor: colors.card,
-                    borderColor: colors.cardBorderSoft,
-                  },
-                ]}
-              >
-                <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
-                  More
-                </Text>
-                <View style={sharedStyles.tagGrid}>
-                  {otherAccounts.map(renderAccountChip)}
-                </View>
-              </View>
-            ) : null}
-          </ScrollView>
-
-          <View
-            style={[
-              sharedStyles.bottomPickerTray,
-              styles.frequentBottomSection,
-              cardShadow,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.cardBorderSoft,
-              },
-            ]}
-          >
-            <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
-              Frequently used
-            </Text>
-            <View style={sharedStyles.tagGrid}>
-              {frequentAccounts.map(renderAccountChip)}
-            </View>
+      <ScrollView
+        style={styles.accountListScrollView}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={styles.accountListScroll}
+      >
+        <View
+          style={[
+            sharedStyles.bottomPickerTray,
+            cardShadow,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.cardBorderSoft,
+            },
+          ]}
+        >
+          <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
+            Accounts
+          </Text>
+          <View style={sharedStyles.tagGrid}>
+            {accounts.map(renderAccountChip)}
           </View>
         </View>
-      ) : (
-        <ScrollView
-          style={styles.tagStepScrollView}
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={styles.tagStepScroll}
-        >
-          <View
-            style={[
-              sharedStyles.bottomPickerTray,
-              cardShadow,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.cardBorderSoft,
-              },
-            ]}
-          >
-            <Text style={[sharedStyles.cardTitle, { color: colors.text }]}>
-              Accounts
-            </Text>
-            <View style={sharedStyles.tagGrid}>
-              {availableAccounts.map(renderAccountChip)}
-            </View>
-          </View>
-        </ScrollView>
-      )}
+      </ScrollView>
 
       <View style={sharedStyles.stepFooter}>
         {validationError ? (
@@ -220,27 +167,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 18,
   },
-  accountStepBody: {
-    flex: 1,
-    minHeight: 0,
-  },
   accountListScrollView: {
     flex: 1,
   },
   accountListScroll: {
     paddingBottom: 16,
     gap: 12,
-  },
-  frequentBottomSection: {
-    marginTop: 8,
-    marginBottom: 16,
-  },
-  tagStepScrollView: {
-    flex: 1,
-  },
-  tagStepScroll: {
-    flexGrow: 1,
-    justifyContent: "flex-end",
-    paddingBottom: 16,
   },
 });

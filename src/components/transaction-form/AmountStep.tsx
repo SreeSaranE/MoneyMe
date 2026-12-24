@@ -1,12 +1,16 @@
 import { memo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { CalculatorKeypad } from "@/components/ui";
 import type { PendingShareFallback } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
 import {
-  NUMPAD_KEYS,
   QUICK_AMOUNT_PRESETS,
+  formatCalculatorExpression,
   formatNumpadBuffer,
+  hasCalculatorExpression,
+  minorToNumpadBuffer,
+  previewCalculatorExpression,
 } from "@/utils/numpadUtils";
 import { FallbackPreviewCard, sharedStyles } from "./shared";
 
@@ -38,7 +42,29 @@ export const AmountStep = memo(function AmountStep({
   onNext,
 }: AmountStepProps) {
   const { colors, isDark, radii } = useTheme();
-  const cardShadow = isDark ? undefined : sharedStyles.lightCardShadow;
+  const chipBg = isDark ? colors.surface : colors.separator;
+
+  const isExpression = hasCalculatorExpression(amountBuf);
+  const preview = previewCalculatorExpression(amountBuf);
+  const formattedDisplay = formatCalculatorExpression(amountBuf);
+  const actionDisabled = !isExpression && !isStepAmountValid;
+
+  const baseSymbol = amountPrefix.startsWith("+")
+    ? amountPrefix.slice(1)
+    : amountPrefix;
+
+  let previewLabel: string | null = null;
+  if (preview.kind === "value") {
+    const absText = formatNumpadBuffer(
+      minorToNumpadBuffer(Math.abs(preview.signedMinor))
+    );
+    const previewPrefix = preview.isNegative
+      ? `−${baseSymbol}`
+      : preview.signedMinor === 0
+        ? baseSymbol
+        : amountPrefix;
+    previewLabel = `= ${previewPrefix}${absText}`;
+  }
 
   return (
     <View style={[sharedStyles.stepContainer, styles.root]}>
@@ -55,20 +81,33 @@ export const AmountStep = memo(function AmountStep({
         <Text
           numberOfLines={1}
           adjustsFontSizeToFit
-          minimumFontScale={0.55}
+          minimumFontScale={0.42}
           style={[
             styles.amountStepDisplay,
             { color: isCredit ? colors.accentGreen : colors.text },
           ]}
         >
           {amountPrefix}
-          {formatNumpadBuffer(amountBuf)}
+          {formattedDisplay}
         </Text>
-        {validationError ? (
-          <Text style={[sharedStyles.errorText, { color: colors.danger }]}>
-            {validationError}
-          </Text>
-        ) : null}
+        <View style={styles.secondarySlot}>
+          {validationError ? (
+            <Text style={[styles.errorText, { color: colors.danger }]}>
+              {validationError}
+            </Text>
+          ) : preview.kind === "error" ? (
+            <Text style={[styles.errorText, { color: colors.danger }]}>
+              {preview.message}
+            </Text>
+          ) : previewLabel ? (
+            <Text
+              numberOfLines={1}
+              style={[styles.previewText, { color: colors.textSecondary }]}
+            >
+              {previewLabel}
+            </Text>
+          ) : null}
+        </View>
       </View>
 
       <View style={styles.numpadBottom}>
@@ -81,10 +120,8 @@ export const AmountStep = memo(function AmountStep({
               accessibilityLabel={`Add ${preset}`}
               style={({ pressed }) => [
                 styles.presetPill,
-                cardShadow,
                 {
-                  backgroundColor: pressed ? colors.surface : colors.card,
-                  borderColor: colors.cardBorderSoft,
+                  backgroundColor: pressed ? colors.borderStrong : chipBg,
                   borderRadius: radii.pill,
                 },
               ]}
@@ -96,52 +133,32 @@ export const AmountStep = memo(function AmountStep({
           ))}
         </View>
 
-        <View style={styles.numpadGrid}>
-          {NUMPAD_KEYS.map((k) => (
-            <Pressable
-              key={k}
-              onPress={() => onKeyPress(k)}
-              onLongPress={k === "⌫" ? onBackspaceLongPress : undefined}
-              style={({ pressed }) => [
-                styles.numpadKey,
-                cardShadow,
-                {
-                  backgroundColor: pressed ? colors.surface : colors.card,
-                  borderColor: colors.cardBorderSoft,
-                },
-              ]}
-            >
-              <Text style={[styles.numpadKeyText, { color: colors.text }]}>
-                {k}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <CalculatorKeypad
+          onKeyPress={onKeyPress}
+          onBackspaceLongPress={onBackspaceLongPress}
+        />
 
         <Pressable
           onPress={onNext}
-          disabled={!isStepAmountValid}
+          disabled={actionDisabled}
           accessibilityRole="button"
-          accessibilityLabel="Next"
-          accessibilityState={{ disabled: !isStepAmountValid }}
+          accessibilityLabel={isExpression ? "Equals" : "OK"}
+          accessibilityState={{ disabled: actionDisabled }}
           style={({ pressed }) => [
-            sharedStyles.primaryBtn,
+            styles.actionBtn,
             {
               backgroundColor: colors.inkIsland,
-              borderColor: colors.inkIslandBorder,
-              borderWidth: isDark ? 1 : 0,
-              borderRadius: radii.pill,
-              opacity: !isStepAmountValid ? 0.4 : pressed ? 0.82 : 1,
+              opacity: actionDisabled ? 0.35 : pressed ? 0.82 : 1,
             },
           ]}
         >
           <Text
             style={[
-              sharedStyles.primaryBtnText,
+              isExpression ? styles.actionBtnEqualsText : styles.actionBtnText,
               { color: colors.inkIslandText },
             ]}
           >
-            Next
+            {isExpression ? "=" : "OK"}
           </Text>
         </Pressable>
       </View>
@@ -157,7 +174,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    paddingBottom: 16,
+    paddingBottom: 12,
   },
   stepEyebrow: {
     fontFamily: FONT_FAMILY.regular,
@@ -172,6 +189,23 @@ const styles = StyleSheet.create({
     lineHeight: 54,
     fontVariant: ["tabular-nums"],
   },
+  secondarySlot: {
+    minHeight: 24,
+    marginTop: 6,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  previewText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 16,
+    lineHeight: 22,
+    fontVariant: ["tabular-nums"],
+  },
+  errorText: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 13,
+    lineHeight: 18,
+  },
   numpadBottom: {
     gap: 10,
   },
@@ -181,34 +215,31 @@ const styles = StyleSheet.create({
   },
   presetPill: {
     flex: 1,
-    height: 36,
-    borderWidth: 1,
+    height: 34,
     alignItems: "center",
     justifyContent: "center",
   },
   presetText: {
-    fontFamily: FONT_FAMILY.semiBold,
+    fontFamily: FONT_FAMILY.medium,
     fontSize: 13,
     fontVariant: ["tabular-nums"],
   },
-  numpadGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "space-between",
-    rowGap: 8,
-  },
-  numpadKey: {
-    width: "31.8%",
-    height: 52,
-    borderRadius: 16,
+  actionBtn: {
+    height: 50,
+    width: "100%",
+    borderRadius: 14,
     borderCurve: "continuous",
-    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
-  numpadKeyText: {
-    fontFamily: FONT_FAMILY.medium,
-    fontSize: 21,
-    fontVariant: ["tabular-nums"],
+  actionBtnText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 15.5,
+    lineHeight: 20,
+  },
+  actionBtnEqualsText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 22,
+    lineHeight: 26,
   },
 });
