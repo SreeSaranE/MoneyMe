@@ -1,5 +1,6 @@
 export const CHANNEL_ID = "moneyme-uncategorized";
 export const SHARE_RESULT_CHANNEL_ID = "moneyme-share-intake";
+export const RECURRING_REMINDER_CHANNEL_ID = "moneyme-recurring-reminders";
 export const REMINDER_NOTIFICATION_ID = "moneyme-uncategorized-reminder";
 
 export interface NotificationPlatformAdapter {
@@ -65,6 +66,9 @@ export function createNotificationController(
         if (adapter.isAndroid) {
           await adapter.setNotificationChannelAsync(CHANNEL_ID);
           await adapter.setNotificationChannelAsync(SHARE_RESULT_CHANNEL_ID);
+          await adapter.setNotificationChannelAsync(
+            RECURRING_REMINDER_CHANNEL_ID
+          );
         }
       } catch {
         failedSynchronously = true;

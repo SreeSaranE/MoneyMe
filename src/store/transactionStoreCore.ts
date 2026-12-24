@@ -4,10 +4,20 @@ import { createStore, type StateCreator, type StoreApi } from "zustand/vanilla";
 import {
   TRANSACTION_ACCOUNTS,
   type CategoryRecord,
+  type RecurringPaymentWithDetails,
   type SqliteExecutor,
   type TransactionProduct,
   type TransactionWithDetails,
 } from "@/data/db/types";
+import {
+  createRecurringPayment,
+  deleteRecurringPayment,
+  listRecurringPayments,
+  setRecurringPaymentPaused as persistRecurringPaused,
+  updateRecurringPayment,
+  type CreateRecurringPaymentInput,
+  type UpdateRecurringPaymentInput,
+} from "@/data/repositories/recurringRepository";
 import {
   completeOnboarding as persistCompleteOnboarding,
   getHideBalanceOnStartup,
@@ -60,6 +70,10 @@ import {
 } from "@/features/categorization/categoryIcons";
 import { sanitizeAccountList } from "@/features/onboarding/accountsCatalog";
 import type { CashflowDirection } from "@/features/parser/types";
+import {
+  logRecurringPaymentAsTransaction,
+  processDueAutoLogRecurring,
+} from "@/features/recurring/recurringService";
 import {
   processIncomingShareIntentBatch,
   type ShareIntakeOutcome,
@@ -154,6 +168,7 @@ export interface TransactionStoreState {
   lastBackupAt: number | null;
   lastDeletedTransaction: TransactionWithDetails | null;
   transactions: TransactionWithDetails[];
+  recurringPayments: RecurringPaymentWithDetails[];
   categories: CategoryRecord[];
   uncategorizedRecipients: UncategorizedRecipientSummary[];
   learnedRecipients: LearnedRecipientSummary[];
@@ -204,6 +219,15 @@ export interface TransactionStoreState {
     }
   ) => boolean;
   removeCategory: (id: number) => boolean;
+  addRecurringPayment: (input: CreateRecurringPaymentInput) => boolean;
+  editRecurringPayment: (
+    id: number,
+    patch: UpdateRecurringPaymentInput
+  ) => boolean;
+  removeRecurringPayment: (id: number) => boolean;
+  setRecurringPaymentPaused: (id: number, isPaused: boolean) => boolean;
+  logRecurringPaymentNow: (id: number) => boolean;
+  runDueAutoLogRecurring: () => number;
   exportBackup: () => Promise<boolean>;
   restoreBackup: (
     backup: MoneyMeBackupV1,
@@ -236,6 +260,9 @@ export interface TransactionStoreDeps {
     latestRecipientName: string
   ) => Promise<void>;
   clearUncategorizedNotification: () => Promise<void>;
+  syncRecurringReminders?: (
+    items: readonly RecurringPaymentWithDetails[]
+  ) => Promise<void>;
 }
 
 function readRecipientSlice(db: SqliteExecutor) {
@@ -259,6 +286,7 @@ function readCategoriesAndLedgerSnapshot(db: SqliteExecutor) {
   return {
     categories: listCategories(db),
     transactions: listTransactions(db),
+    recurringPayments: listRecurringPayments(db),
     ...readRecipientSlice(db),
   };
 }
@@ -278,6 +306,7 @@ function readFullSnapshot(db: SqliteExecutor) {
     lastBackupAt: getLastBackupAt(db),
     categories: listCategories(db),
     transactions: listTransactions(db),
+    recurringPayments: listRecurringPayments(db),
     ...readRecipientSlice(db),
   };
 }
@@ -314,6 +343,7 @@ export function createTransactionStoreState(
     lastBackupAt: null,
     lastDeletedTransaction: null,
     transactions: [],
+    recurringPayments: [],
     categories: [],
     uncategorizedRecipients: [],
     learnedRecipients: [],
@@ -329,13 +359,23 @@ export function createTransactionStoreState(
       }
       try {
         const db = deps.getDatabase();
+        const autoLogged = processDueAutoLogRecurring(db);
         const snapshot = readFullSnapshot(db);
         set({
           initialized: true,
           initError: null,
           ...snapshot,
           hideAmounts: snapshot.hideBalanceOnStartup,
+          ...(autoLogged.loggedCount > 0
+            ? {
+                toast: nextToast(
+                  "info",
+                  `Auto-logged ${autoLogged.loggedCount} recurring ${autoLogged.loggedCount === 1 ? "payment" : "payments"}.`
+                ),
+              }
+            : null),
         });
+        void deps.syncRecurringReminders?.(snapshot.recurringPayments);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         set({
@@ -1088,6 +1128,147 @@ export function createTransactionStoreState(
       }
     },
 
+    addRecurringPayment(input) {
+      try {
+        const db = deps.getDatabase();
+        const created = createRecurringPayment(db, input);
+        const recurringPayments = listRecurringPayments(db);
+        set({
+          recurringPayments,
+          toast: nextToast("success", `Added ${created.name}.`),
+        });
+        void deps.syncRecurringReminders?.(recurringPayments);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ toast: nextToast("error", message) });
+        return false;
+      }
+    },
+
+    editRecurringPayment(id, patch) {
+      try {
+        const db = deps.getDatabase();
+        const updated = updateRecurringPayment(db, id, patch);
+        if (!updated) {
+          set({ toast: nextToast("error", "Recurring payment not found.") });
+          return false;
+        }
+        const recurringPayments = listRecurringPayments(db);
+        set({
+          recurringPayments,
+          toast: nextToast("success", `Updated ${updated.name}.`),
+        });
+        void deps.syncRecurringReminders?.(recurringPayments);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ toast: nextToast("error", message) });
+        return false;
+      }
+    },
+
+    removeRecurringPayment(id) {
+      try {
+        const db = deps.getDatabase();
+        const deleted = deleteRecurringPayment(db, id);
+        if (!deleted) {
+          set({ toast: nextToast("error", "Recurring payment not found.") });
+          return false;
+        }
+        const recurringPayments = listRecurringPayments(db);
+        set({
+          recurringPayments,
+          toast: nextToast("info", "Recurring payment deleted."),
+        });
+        void deps.syncRecurringReminders?.(recurringPayments);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ toast: nextToast("error", message) });
+        return false;
+      }
+    },
+
+    setRecurringPaymentPaused(id, isPaused) {
+      try {
+        const db = deps.getDatabase();
+        const updated = persistRecurringPaused(db, id, isPaused);
+        if (!updated) {
+          set({ toast: nextToast("error", "Recurring payment not found.") });
+          return false;
+        }
+        const recurringPayments = listRecurringPayments(db);
+        set({
+          recurringPayments,
+          toast: nextToast(
+            "info",
+            isPaused ? `Paused ${updated.name}.` : `Resumed ${updated.name}.`
+          ),
+        });
+        void deps.syncRecurringReminders?.(recurringPayments);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ toast: nextToast("error", message) });
+        return false;
+      }
+    },
+
+    logRecurringPaymentNow(id) {
+      try {
+        const db = deps.getDatabase();
+        const result = logRecurringPaymentAsTransaction(db, id);
+        const snapshot = readLedgerSnapshot(db);
+        const recurringPayments = listRecurringPayments(db);
+        if (snapshot.pendingRecipientCount === 0) {
+          void deps.clearUncategorizedNotification();
+        }
+        const amountLabel = formatMinorCurrency(
+          result.transaction.amountMinor,
+          result.transaction.currency
+        );
+        set({
+          ...snapshot,
+          recurringPayments,
+          toast: nextToast(
+            "success",
+            `Logged ${result.recurring.name} (${amountLabel})`
+          ),
+        });
+        void deps.syncRecurringReminders?.(recurringPayments);
+        return true;
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        set({ toast: nextToast("error", message) });
+        return false;
+      }
+    },
+
+    runDueAutoLogRecurring() {
+      try {
+        const db = deps.getDatabase();
+        const autoLogged = processDueAutoLogRecurring(db);
+        if (autoLogged.loggedCount === 0) {
+          return 0;
+        }
+        const snapshot = readLedgerSnapshot(db);
+        const recurringPayments = listRecurringPayments(db);
+        set({
+          ...snapshot,
+          recurringPayments,
+          toast: nextToast(
+            "info",
+            `Auto-logged ${autoLogged.loggedCount} recurring ${autoLogged.loggedCount === 1 ? "payment" : "payments"}.`
+          ),
+        });
+        void deps.syncRecurringReminders?.(recurringPayments);
+        return autoLogged.loggedCount;
+      } catch {
+        return 0;
+      }
+    },
+
     async exportBackup() {
       try {
         const db = deps.getDatabase();
@@ -1123,6 +1304,7 @@ export function createTransactionStoreState(
             `Restored ${result.transactionsImported} transactions (${result.transactionsSkipped} duplicates skipped).`
           ),
         });
+        void deps.syncRecurringReminders?.(snapshot.recurringPayments);
         return result;
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);

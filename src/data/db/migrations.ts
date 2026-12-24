@@ -259,6 +259,43 @@ export const MIGRATIONS: readonly Migration[] = [
       `);
     },
   },
+  {
+    version: 7,
+    name: "recurring_payments",
+    up(db) {
+      db.execSync(`
+        CREATE TABLE IF NOT EXISTS recurring_payments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          normalized_name TEXT NOT NULL,
+          amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+          currency TEXT NOT NULL DEFAULT 'INR',
+          direction TEXT NOT NULL DEFAULT 'debit' CHECK (direction IN ('debit', 'credit')),
+          interval TEXT NOT NULL CHECK (interval IN ('daily', 'weekly', 'monthly', 'yearly')),
+          day_of_month INTEGER CHECK (day_of_month IS NULL OR (day_of_month BETWEEN 1 AND 31)),
+          day_of_week INTEGER CHECK (day_of_week IS NULL OR (day_of_week BETWEEN 0 AND 6)),
+          month_of_year INTEGER CHECK (month_of_year IS NULL OR (month_of_year BETWEEN 0 AND 11)),
+          start_date INTEGER NOT NULL,
+          account TEXT NOT NULL DEFAULT 'GPay',
+          category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
+          note TEXT,
+          auto_log INTEGER NOT NULL DEFAULT 0 CHECK (auto_log IN (0, 1)),
+          reminder_days_before INTEGER CHECK (reminder_days_before IS NULL OR reminder_days_before IN (0, 1, 3)),
+          is_paused INTEGER NOT NULL DEFAULT 0 CHECK (is_paused IN (0, 1)),
+          last_logged_cycle TEXT,
+          last_logged_at INTEGER,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_recurring_payments_active
+          ON recurring_payments (is_paused, created_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_recurring_payments_category_id
+          ON recurring_payments (category_id);
+      `);
+    },
+  },
 ];
 
 export function getSchemaVersion(db: SqliteExecutor): number {

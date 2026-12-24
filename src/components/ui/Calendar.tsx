@@ -866,6 +866,9 @@ const styles = StyleSheet.create({
   },
   dayText: {
     fontSize: 13,
+    textAlign: "center",
+    textAlignVertical: "center",
+    includeFontPadding: false,
     fontVariant: ["tabular-nums"],
   },
   outsideText: {
@@ -904,6 +907,9 @@ const styles = StyleSheet.create({
   pickerText: {
     fontFamily: FONT_FAMILY.medium,
     fontSize: 13,
+    textAlign: "center",
+    textAlignVertical: "center",
+    includeFontPadding: false,
   },
   tabular: {
     fontVariant: ["tabular-nums"],

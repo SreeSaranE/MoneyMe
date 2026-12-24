@@ -6,6 +6,7 @@ import {
   clearUncategorizedNotification,
   notifyUncategorizedRecipients,
 } from "@/features/categorization/notifications";
+import { syncRecurringReminders } from "@/features/recurring/recurringNotifications";
 import {
   createTransactionStore,
   createTransactionStoreState,
@@ -45,5 +46,6 @@ export const useTransactionStore = create<TransactionStoreState>(
     exportBackupToFile,
     notifyUncategorizedRecipients,
     clearUncategorizedNotification,
+    syncRecurringReminders,
   })
 );

@@ -3,6 +3,7 @@ import * as Notifications from "expo-notifications";
 
 import {
   createNotificationController,
+  RECURRING_REMINDER_CHANNEL_ID,
   SHARE_RESULT_CHANNEL_ID,
 } from "./notificationController";
 
@@ -24,6 +25,15 @@ const controller = createNotificationController({
         name: "Share Intake Updates",
         importance: Notifications.AndroidImportance.HIGH,
         enableVibrate: true,
+        showBadge: true,
+      });
+      return;
+    }
+    if (channelId === RECURRING_REMINDER_CHANNEL_ID) {
+      await Notifications.setNotificationChannelAsync(channelId, {
+        name: "Recurring Reminders",
+        importance: Notifications.AndroidImportance.DEFAULT,
+        enableVibrate: false,
         showBadge: true,
       });
       return;

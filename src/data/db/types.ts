@@ -88,3 +88,36 @@ export interface TransactionWithDetails extends TransactionRecord {
   categoryColor: string | null;
   categoryIcon: string | null;
 }
+
+export type RecurringInterval = "daily" | "weekly" | "monthly" | "yearly";
+export type RecurringReminderDays = 0 | 1 | 3 | null;
+
+export interface RecurringPaymentRecord {
+  id: number;
+  name: string;
+  normalizedName: string;
+  amountMinor: number;
+  currency: string;
+  direction: CashflowDirection;
+  interval: RecurringInterval;
+  dayOfMonth: number | null;
+  dayOfWeek: number | null;
+  monthOfYear: number | null;
+  startDate: number;
+  account: string;
+  categoryId: number | null;
+  note: string | null;
+  autoLog: boolean;
+  reminderDaysBefore: RecurringReminderDays;
+  isPaused: boolean;
+  lastLoggedCycle: string | null;
+  lastLoggedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface RecurringPaymentWithDetails extends RecurringPaymentRecord {
+  categoryName: string | null;
+  categoryColor: string | null;
+  categoryIcon: string | null;
+}

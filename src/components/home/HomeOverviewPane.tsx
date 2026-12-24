@@ -8,6 +8,7 @@ import {
   ArrowUpIcon,
   ChevronIcon,
   NumberFlowText,
+  RepeatIcon,
   TransferIcon,
 } from "@/components/ui";
 import type { TransactionWithDetails } from "@/data/db/types";
@@ -36,6 +37,9 @@ export interface HomeOverviewPaneProps {
   onAddExpense: () => void;
   onAddIncome: () => void;
   onAddTransfer: () => void;
+  recurringActiveCount: number;
+  recurringNextDueHint: string | null;
+  onOpenRecurring: () => void;
   onOpenManageAccounts: () => void;
   onEditTransaction: (tx: TransactionWithDetails) => void;
   onQuickCategorize: (tx: TransactionWithDetails) => void;
@@ -55,6 +59,9 @@ export function HomeOverviewPane({
   onAddExpense,
   onAddIncome,
   onAddTransfer,
+  recurringActiveCount,
+  recurringNextDueHint,
+  onOpenRecurring,
   onOpenManageAccounts,
   onEditTransaction,
   onQuickCategorize,
@@ -296,6 +303,66 @@ export function HomeOverviewPane({
           </Text>
         </Pressable>
       </View>
+
+      {/* Recurring Entry Bar (nextDue style) */}
+      <Pressable
+        onPress={onOpenRecurring}
+        accessibilityRole="button"
+        accessibilityLabel={`Recurring payments, ${recurringActiveCount} active${
+          recurringNextDueHint ? `. ${recurringNextDueHint}` : ""
+        }`}
+        style={({ pressed }) => [
+          styles.recurringEntry,
+          cardShadow,
+          {
+            backgroundColor: colors.card,
+            borderColor: colors.cardBorderSoft,
+            borderRadius: radii.pill,
+            opacity: pressed ? 0.76 : 1,
+          },
+        ]}
+      >
+        <View style={styles.recurringEntryLeft}>
+          <RepeatIcon size={16} color={colors.text} strokeWidth={2} />
+          <View style={styles.recurringEntryText}>
+            <Text
+              style={[styles.recurringEntryTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              Recurring
+            </Text>
+            <Text
+              style={[
+                styles.recurringEntryHint,
+                { color: colors.textSecondary },
+              ]}
+              numberOfLines={1}
+            >
+              {recurringNextDueHint ?? "Schedule bills & salary"}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.recurringEntryRight}>
+          <View
+            style={[
+              styles.recurringCountBadge,
+              {
+                backgroundColor: isDark ? colors.surface : colors.separator,
+                borderRadius: radii.pill,
+              },
+            ]}
+          >
+            <Text style={[styles.recurringCountText, { color: colors.text }]}>
+              {recurringActiveCount}
+            </Text>
+          </View>
+          <ChevronIcon
+            size={12}
+            color={colors.textTertiary}
+            direction="right"
+          />
+        </View>
+      </Pressable>
 
       {/* Accounts Card */}
       <View
@@ -668,7 +735,61 @@ const styles = StyleSheet.create({
   quickActionRow: {
     flexDirection: "row",
     gap: 8,
+    marginBottom: 8,
+  },
+  recurringEntry: {
+    minHeight: 50,
+    borderWidth: 1,
+    paddingVertical: 9,
+    paddingLeft: 16,
+    paddingRight: 14,
     marginBottom: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  recurringEntryLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    flex: 1,
+    minWidth: 0,
+  },
+  recurringEntryText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  recurringEntryTitle: {
+    fontFamily: FONT_FAMILY.medium,
+    fontSize: 13.5,
+    lineHeight: 18,
+    letterSpacing: -0.15,
+  },
+  recurringEntryHint: {
+    fontFamily: FONT_FAMILY.regular,
+    fontSize: 11.5,
+    lineHeight: 15,
+    marginTop: 1,
+  },
+  recurringEntryRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexShrink: 0,
+  },
+  recurringCountBadge: {
+    minWidth: 24,
+    height: 24,
+    paddingHorizontal: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recurringCountText: {
+    fontFamily: FONT_FAMILY.semiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ["tabular-nums"],
   },
   quickActionPill: {
     flex: 1,

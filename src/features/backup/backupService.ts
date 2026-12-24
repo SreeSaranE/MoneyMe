@@ -1,10 +1,13 @@
 import type {
   RecipientRecord,
+  RecurringInterval,
+  RecurringReminderDays,
   SqliteExecutor,
   TransactionProduct,
   TransactionSource,
 } from "@/data/db/types";
 import { listCategories } from "@/data/repositories/categoryRepository";
+import { listRecurringPayments } from "@/data/repositories/recurringRepository";
 import {
   listTransactions,
   normalizeProducts,
@@ -61,6 +64,29 @@ export interface BackupTransactionEntry {
   createdAt: number;
 }
 
+export interface BackupRecurringEntry {
+  name: string;
+  normalizedName: string;
+  amountMinor: number;
+  currency: string;
+  direction: CashflowDirection;
+  interval: RecurringInterval;
+  dayOfMonth: number | null;
+  dayOfWeek: number | null;
+  monthOfYear: number | null;
+  startDate: number;
+  account: string;
+  categoryName: string | null;
+  note: string | null;
+  autoLog: boolean;
+  reminderDaysBefore: RecurringReminderDays;
+  isPaused: boolean;
+  lastLoggedCycle: string | null;
+  lastLoggedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+}
+
 export interface MoneyMeBackupV1 {
   app: "MoneyMe";
   schemaVersion: typeof BACKUP_SCHEMA_VERSION;
@@ -69,6 +95,7 @@ export interface MoneyMeBackupV1 {
     categories: BackupCategoryEntry[];
     recipients: BackupRecipientEntry[];
     transactions: BackupTransactionEntry[];
+    recurringPayments?: BackupRecurringEntry[];
   };
 }
 
@@ -147,6 +174,31 @@ export function exportBackupSnapshot(
     })
   );
 
+  const recurringPayments: BackupRecurringEntry[] = listRecurringPayments(
+    db
+  ).map((rp) => ({
+    name: rp.name,
+    normalizedName: rp.normalizedName,
+    amountMinor: rp.amountMinor,
+    currency: rp.currency,
+    direction: rp.direction,
+    interval: rp.interval,
+    dayOfMonth: rp.dayOfMonth,
+    dayOfWeek: rp.dayOfWeek,
+    monthOfYear: rp.monthOfYear,
+    startDate: rp.startDate,
+    account: rp.account,
+    categoryName: rp.categoryName,
+    note: rp.note,
+    autoLog: rp.autoLog,
+    reminderDaysBefore: rp.reminderDaysBefore,
+    isPaused: rp.isPaused,
+    lastLoggedCycle: rp.lastLoggedCycle,
+    lastLoggedAt: rp.lastLoggedAt,
+    createdAt: rp.createdAt,
+    updatedAt: rp.updatedAt,
+  }));
+
   return {
     app: "MoneyMe",
     schemaVersion: BACKUP_SCHEMA_VERSION,
@@ -155,6 +207,7 @@ export function exportBackupSnapshot(
       categories,
       recipients,
       transactions,
+      recurringPayments,
     },
   };
 }
@@ -444,6 +497,123 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
     }
   );
 
+  let validRecurring: BackupRecurringEntry[] | undefined;
+  if (parsed.data.recurringPayments !== undefined) {
+    if (!Array.isArray(parsed.data.recurringPayments)) {
+      throw new Error("Backup recurringPayments must be an array.");
+    }
+    validRecurring = parsed.data.recurringPayments.map((item, i) => {
+      if (
+        !isObject(item) ||
+        typeof item.name !== "string" ||
+        !item.name.trim()
+      ) {
+        throw new Error(`Invalid recurring payment at index ${i}.`);
+      }
+      if (
+        typeof item.amountMinor !== "number" ||
+        !Number.isSafeInteger(item.amountMinor) ||
+        item.amountMinor <= 0
+      ) {
+        throw new Error(`Invalid recurring amountMinor at index ${i}.`);
+      }
+      if (item.direction !== "debit" && item.direction !== "credit") {
+        throw new Error(`Invalid recurring direction at index ${i}.`);
+      }
+      if (
+        item.interval !== "daily" &&
+        item.interval !== "weekly" &&
+        item.interval !== "monthly" &&
+        item.interval !== "yearly"
+      ) {
+        throw new Error(`Invalid recurring interval at index ${i}.`);
+      }
+      if (!isValidTimestampMs(item.startDate)) {
+        throw new Error(`Invalid recurring startDate at index ${i}.`);
+      }
+      const reminder =
+        item.reminderDaysBefore === 0 ||
+        item.reminderDaysBefore === 1 ||
+        item.reminderDaysBefore === 3
+          ? item.reminderDaysBefore
+          : null;
+      const cleanName = cleanRecipientDisplayName(item.name);
+      const normName =
+        typeof item.normalizedName === "string" && item.normalizedName.trim()
+          ? normalizeRecipientName(item.normalizedName)
+          : normalizeRecipientName(cleanName);
+      const dayOfMonth =
+        typeof item.dayOfMonth === "number" &&
+        Number.isInteger(item.dayOfMonth) &&
+        item.dayOfMonth >= 1 &&
+        item.dayOfMonth <= 31
+          ? item.dayOfMonth
+          : null;
+      const dayOfWeek =
+        typeof item.dayOfWeek === "number" &&
+        Number.isInteger(item.dayOfWeek) &&
+        item.dayOfWeek >= 0 &&
+        item.dayOfWeek <= 6
+          ? item.dayOfWeek
+          : null;
+      const monthOfYear =
+        typeof item.monthOfYear === "number" &&
+        Number.isInteger(item.monthOfYear) &&
+        item.monthOfYear >= 0 &&
+        item.monthOfYear <= 11
+          ? item.monthOfYear
+          : null;
+      const lastLoggedAt = isValidTimestampMs(item.lastLoggedAt)
+        ? item.lastLoggedAt
+        : null;
+      const createdAt = isValidTimestampMs(item.createdAt)
+        ? item.createdAt
+        : Date.now();
+      const updatedAt = isValidTimestampMs(item.updatedAt)
+        ? item.updatedAt
+        : createdAt;
+
+      return {
+        name: cleanName,
+        normalizedName: normName,
+        amountMinor: item.amountMinor,
+        currency:
+          typeof item.currency === "string" && item.currency.trim()
+            ? item.currency.trim().toUpperCase()
+            : "INR",
+        direction: item.direction,
+        interval: item.interval,
+        dayOfMonth,
+        dayOfWeek,
+        monthOfYear,
+        startDate: item.startDate,
+        account:
+          typeof item.account === "string" && item.account.trim()
+            ? normalizeAccountLabel(item.account) || "GPay"
+            : "GPay",
+        categoryName:
+          typeof item.categoryName === "string" && item.categoryName.trim()
+            ? item.categoryName.trim()
+            : null,
+        note:
+          typeof item.note === "string" && item.note.trim()
+            ? item.note.trim()
+            : null,
+        autoLog: Boolean(item.autoLog),
+        reminderDaysBefore: reminder,
+        isPaused: Boolean(item.isPaused),
+        lastLoggedCycle:
+          typeof item.lastLoggedCycle === "string" &&
+          item.lastLoggedCycle.trim()
+            ? item.lastLoggedCycle.trim()
+            : null,
+        lastLoggedAt,
+        createdAt,
+        updatedAt,
+      };
+    });
+  }
+
   return {
     app: "MoneyMe",
     schemaVersion: BACKUP_SCHEMA_VERSION,
@@ -455,6 +625,7 @@ export function parseAndValidateBackup(rawJson: string): MoneyMeBackupV1 {
       categories: validCategories,
       recipients: validRecipients,
       transactions: validTransactions,
+      ...(validRecurring !== undefined ? { recurringPayments: validRecurring } : {}),
     },
   };
 }
@@ -471,6 +642,7 @@ export function restoreBackupSnapshot(
   return db.withTransactionSync(() => {
     if (options.mode === "replace") {
       db.execSync(`
+        DELETE FROM recurring_payments;
         DELETE FROM transactions;
         DELETE FROM recipients;
         DELETE FROM categories;
@@ -785,6 +957,83 @@ export function restoreBackupSnapshot(
       );
       existingFingerprints.add(tx.fingerprint);
       transactionsImported += 1;
+    }
+
+    if (backup.data.recurringPayments && backup.data.recurringPayments.length > 0) {
+      const existingRecurringKeys = new Set<string>();
+      const makeRecurringKey = (entry: {
+        normalizedName: string;
+        direction: CashflowDirection;
+        interval: RecurringInterval;
+        amountMinor: number;
+        dayOfMonth: number | null;
+        dayOfWeek: number | null;
+        monthOfYear: number | null;
+      }) =>
+        `${entry.normalizedName}|${entry.direction}|${entry.interval}|${entry.amountMinor}|${entry.dayOfMonth ?? ""}|${entry.dayOfWeek ?? ""}|${entry.monthOfYear ?? ""}`;
+
+      if (options.mode === "merge") {
+        for (const existing of listRecurringPayments(db)) {
+          existingRecurringKeys.add(makeRecurringKey(existing));
+        }
+      }
+
+      for (const rp of backup.data.recurringPayments) {
+        const key = makeRecurringKey(rp);
+        if (existingRecurringKeys.has(key)) {
+          continue;
+        }
+        const catId = rp.categoryName
+          ? ensureCategory(rp.categoryName, rp.direction)
+          : null;
+        db.runSync(
+          `INSERT INTO recurring_payments (
+             name,
+             normalized_name,
+             amount_minor,
+             currency,
+             direction,
+             interval,
+             day_of_month,
+             day_of_week,
+             month_of_year,
+             start_date,
+             account,
+             category_id,
+             note,
+             auto_log,
+             reminder_days_before,
+             is_paused,
+             last_logged_cycle,
+             last_logged_at,
+             created_at,
+             updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            rp.name,
+            rp.normalizedName,
+            rp.amountMinor,
+            rp.currency,
+            rp.direction,
+            rp.interval,
+            rp.dayOfMonth,
+            rp.dayOfWeek,
+            rp.monthOfYear,
+            rp.startDate,
+            rp.account,
+            catId,
+            rp.note,
+            rp.autoLog ? 1 : 0,
+            rp.reminderDaysBefore,
+            rp.isPaused ? 1 : 0,
+            rp.lastLoggedCycle,
+            rp.lastLoggedAt,
+            rp.createdAt,
+            rp.updatedAt,
+          ]
+        );
+        existingRecurringKeys.add(key);
+      }
     }
 
     return {

@@ -42,6 +42,7 @@ import {
 import {
   CHANNEL_ID,
   createNotificationController,
+  RECURRING_REMINDER_CHANNEL_ID,
   SHARE_RESULT_CHANNEL_ID,
   type NotificationPlatformAdapter,
 } from "@/features/categorization/notificationController";
@@ -522,7 +523,7 @@ describe("notification controller concurrency", () => {
     await Promise.all([p1, p2]);
 
     await controller.configureLocalNotifications();
-    assert.equal(channelCalls, 3);
+    assert.equal(channelCalls, 4);
   });
 
   it("delivers latest notification when overlapping calls arrive during first permission prompt", async () => {
@@ -688,7 +689,7 @@ describe("notification controller concurrency", () => {
     // Call 3: configureLocalNotifications succeeds and caches cleanly.
     await controller.configureLocalNotifications();
     assert.equal(handlerCalls, 3);
-    assert.equal(channelCalls, 3);
+    assert.equal(channelCalls, 4);
 
     // Notify 1: requestPermissionsAsync throws synchronously; must not poison permissionRequestPromise.
     await controller.notifyUncategorizedRecipients(1, "Shop A");
@@ -842,7 +843,11 @@ describe("notification controller concurrency", () => {
     });
 
     await controller.configureLocalNotifications();
-    assert.deepEqual(channels, [CHANNEL_ID, SHARE_RESULT_CHANNEL_ID]);
+    assert.deepEqual(channels, [
+      CHANNEL_ID,
+      SHARE_RESULT_CHANNEL_ID,
+      RECURRING_REMINDER_CHANNEL_ID,
+    ]);
 
     // Headless share notification must never prompt when permission is not granted.
     const deniedResult = await controller.notifyShareIntakeResult({

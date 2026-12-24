@@ -56,6 +56,10 @@ import {
   buildCategoryUsageMap,
   formatCategoryDeleteMessage,
 } from "@/features/categorization/categorySuggestions";
+import {
+  computeRecurringSummary,
+  formatNextDueHint,
+} from "@/features/recurring/recurringService";
 import type { CashflowDirection } from "@/features/parser/types";
 import { useTransactionStore } from "@/store/useTransactionStore";
 import { FONT_FAMILY, useTheme } from "@/theme";
@@ -117,6 +121,7 @@ export default function DashboardScreen() {
   const initialized = useTransactionStore((s) => s.initialized);
   const initError = useTransactionStore((s) => s.initError);
   const transactions = useTransactionStore((s) => s.transactions);
+  const recurringPayments = useTransactionStore((s) => s.recurringPayments);
   const accounts = useTransactionStore((s) => s.accounts);
   const categories = useTransactionStore((s) => s.categories);
   const uncategorizedRecipients = useTransactionStore(
@@ -449,6 +454,16 @@ export default function DashboardScreen() {
     }
   }, [availableMonths, selectedInsightMonthKey]);
 
+  const recurringSummary = useMemo(
+    () => computeRecurringSummary(recurringPayments, clockTick),
+    [recurringPayments, clockTick]
+  );
+
+  const recurringNextDueHint = useMemo(
+    () => formatNextDueHint(recurringSummary.nextDue),
+    [recurringSummary.nextDue]
+  );
+
   const monthSummary = useMemo(() => {
     const now = new Date(clockTick);
     return computeMonthlySummary(
@@ -575,6 +590,10 @@ export default function DashboardScreen() {
 
   const handleAddTransfer = useCallback(() => {
     pushGuarded("/self-transfer");
+  }, [pushGuarded]);
+
+  const handleOpenRecurring = useCallback(() => {
+    pushGuarded("/recurring");
   }, [pushGuarded]);
 
   const handleOpenManageAccounts = useCallback(() => {
@@ -1064,6 +1083,9 @@ export default function DashboardScreen() {
                   onAddExpense={handleAddExpense}
                   onAddIncome={handleAddIncome}
                   onAddTransfer={handleAddTransfer}
+                  recurringActiveCount={recurringSummary.activeCount}
+                  recurringNextDueHint={recurringNextDueHint}
+                  onOpenRecurring={handleOpenRecurring}
                   onOpenManageAccounts={handleOpenManageAccounts}
                   onEditTransaction={handleOpenEdit}
                   onQuickCategorize={handleQuickCategorizeTx}

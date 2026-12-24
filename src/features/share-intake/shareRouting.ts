@@ -82,6 +82,11 @@ export type PendingNotificationRoute =
     }
   | {
       dedupeKey: string;
+      pathname: "/recurring";
+      params?: undefined;
+    }
+  | {
+      dedupeKey: string;
       pathname: "/transaction-form";
       params: { mode: "fallback" };
       fallback?: PendingShareFallback;
@@ -155,6 +160,12 @@ export function resolveSupportedNotificationRoute(
     return {
       dedupeKey,
       pathname: "/transactions",
+    };
+  }
+  if (rawRoute === "/recurring") {
+    return {
+      dedupeKey,
+      pathname: "/recurring",
     };
   }
   if (rawRoute === "/transaction-form?mode=fallback") {

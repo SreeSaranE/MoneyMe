@@ -49,6 +49,9 @@ function RootNavigator() {
       if (enteringBackground || resumingFromBackground) {
         useTransactionStore.getState().applyStartupBalancePrivacy();
       }
+      if (resumingFromBackground) {
+        useTransactionStore.getState().runDueAutoLogRecurring();
+      }
       prevState = nextState;
     });
     return () => {
@@ -92,6 +95,8 @@ function RootNavigator() {
             <Stack.Screen name="settings" />
             <Stack.Screen name="transactions" />
             <Stack.Screen name="manage-accounts" />
+            <Stack.Screen name="recurring" />
+            <Stack.Screen name="recurring-form" options={formScreenOptions} />
             <Stack.Screen name="transaction-form" options={formScreenOptions} />
             <Stack.Screen name="self-transfer" options={formScreenOptions} />
           </Stack.Protected>
