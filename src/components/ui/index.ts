@@ -8,6 +8,7 @@ export * from "./CategoryIcon";
 export * from "./DateTimeScheduler";
 export * from "./Icons";
 export * from "./KeyboardAwareView";
+export * from "./NumberFlowText";
 export * from "./PillButton";
 export * from "./SectionLabel";
 export * from "./StatusDot";

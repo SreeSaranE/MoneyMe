@@ -7,6 +7,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ChevronIcon,
+  NumberFlowText,
   TransferIcon,
 } from "@/components/ui";
 import type { TransactionWithDetails } from "@/data/db/types";
@@ -102,14 +103,12 @@ export function HomeOverviewPane({
           <Text style={[styles.heroLabel, { color: colors.textSecondary }]}>
             {`Net flow · ${shortMonth}`}
           </Text>
-          <Text
-            style={[styles.heroAmount, { color: colors.text }]}
-            numberOfLines={1}
-            adjustsFontSizeToFit
-            minimumFontScale={0.6}
-          >
-            {formatMaskedCurrency(heroFormatted, hideAmounts)}
-          </Text>
+          <NumberFlowText
+            value={monthSummary.netMinor}
+            formatted={heroFormatted}
+            masked={hideAmounts}
+            color={colors.text}
+          />
         </Pressable>
 
         {/* Nested Flow Pod */}
@@ -696,13 +695,6 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     lineHeight: 18,
     marginBottom: 4,
-  },
-  heroAmount: {
-    fontFamily: FONT_FAMILY.bold,
-    fontSize: 38,
-    lineHeight: 44,
-    letterSpacing: -1.5,
-    fontVariant: ["tabular-nums"],
   },
   flowPill: {
     borderRadius: 22,
