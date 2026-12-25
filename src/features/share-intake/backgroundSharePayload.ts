@@ -6,22 +6,6 @@ import { formatMinorCurrency } from "@/utils/formatters";
 
 export const BACKGROUND_SHARE_TASK_NAME = "MoneyMeBackgroundShare";
 
-export interface NativeBackgroundShareFile {
-  fileName?: string | null;
-  path?: string | null;
-  contentUri?: string | null;
-  mimeType?: string | null;
-  size?: number | null;
-}
-
-export interface NativeBackgroundSharePayload {
-  files?: NativeBackgroundShareFile[] | null;
-  text?: string | null;
-  metaTitle?: string | null;
-  receivedAtMs?: number | null;
-  error?: string | null;
-}
-
 export interface BackgroundShareNotification {
   tone: "success" | "info" | "warning" | "error";
   title: string;

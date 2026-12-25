@@ -14,11 +14,9 @@ export interface ThemeColors {
   danger: string;
   dangerSoft: string;
   success: string;
-  successSoft: string;
   warning: string;
   warningSoft: string;
   warningBorder: string;
-  pill: string;
   backdrop: string;
   canvas: string;
   cardBorderSoft: string;
@@ -52,11 +50,9 @@ export const LIGHT_COLORS: ThemeColors = {
   danger: "#DC2626",
   dangerSoft: "rgba(220, 38, 38, 0.10)",
   success: "#128046",
-  successSoft: "rgba(18, 128, 70, 0.12)",
   warning: "#B45309",
   warningSoft: "rgba(180, 83, 9, 0.11)",
   warningBorder: "rgba(180, 83, 9, 0.30)",
-  pill: "#F1F1F4",
   backdrop: "rgba(17, 17, 19, 0.36)",
   canvas: "#F4F4F6",
   cardBorderSoft: "rgba(10, 10, 11, 0.06)",
@@ -90,11 +86,9 @@ export const DARK_COLORS: ThemeColors = {
   danger: "#F87171",
   dangerSoft: "rgba(248, 113, 113, 0.16)",
   success: "#22C55E",
-  successSoft: "rgba(34, 197, 94, 0.16)",
   warning: "#FBBF24",
   warningSoft: "rgba(251, 191, 36, 0.15)",
   warningBorder: "rgba(251, 191, 36, 0.35)",
-  pill: "#25252B",
   backdrop: "rgba(0, 0, 0, 0.68)",
   canvas: "#09090B",
   cardBorderSoft: "rgba(255, 255, 255, 0.08)",
@@ -120,12 +114,9 @@ export const SPACING = {
   md: 12,
   lg: 16,
   screenX: 16,
-  xl: 24,
-  screenBottom: 64,
 } as const;
 
 export const RADII = {
-  xs: 6,
   sm: 8,
   md: 12,
   lg: 12,
@@ -136,7 +127,6 @@ export const RADII = {
 } as const;
 
 export const FONT_FAMILY = {
-  light: "Geist_300Light",
   regular: "Geist_400Regular",
   medium: "Geist_500Medium",
   semiBold: "Geist_600SemiBold",
@@ -144,28 +134,9 @@ export const FONT_FAMILY = {
 } as const;
 
 export const TYPOGRAPHY: Record<
-  | "heroTitle"
-  | "headline"
-  | "blockLabel"
-  | "rowTitle"
-  | "rowSub"
-  | "rowAmount"
-  | "body"
-  | "label",
+  "blockLabel" | "rowTitle" | "body",
   TextStyle
 > = {
-  heroTitle: {
-    fontFamily: FONT_FAMILY.bold,
-    fontSize: 28,
-    lineHeight: 34,
-    letterSpacing: -0.5,
-  },
-  headline: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 18,
-    lineHeight: 24,
-    letterSpacing: -0.2,
-  },
   blockLabel: {
     fontFamily: FONT_FAMILY.medium,
     fontSize: 12,
@@ -178,25 +149,9 @@ export const TYPOGRAPHY: Record<
     fontSize: 15.5,
     lineHeight: 22,
   },
-  rowSub: {
-    fontFamily: FONT_FAMILY.regular,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  rowAmount: {
-    fontFamily: FONT_FAMILY.semiBold,
-    fontSize: 15,
-    lineHeight: 22,
-    fontVariant: ["tabular-nums"],
-  },
   body: {
     fontFamily: FONT_FAMILY.regular,
     fontSize: 15,
     lineHeight: 22,
-  },
-  label: {
-    fontFamily: FONT_FAMILY.medium,
-    fontSize: 15,
-    lineHeight: 20,
   },
 };

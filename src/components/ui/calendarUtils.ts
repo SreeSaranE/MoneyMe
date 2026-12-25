@@ -1,15 +1,3 @@
-export type CalendarMode = "single" | "range" | "multiple";
-
-export interface DateRange {
-  from?: Date;
-  to?: Date;
-}
-
-export interface CalendarEvent {
-  date: Date;
-  label?: string;
-}
-
 export const MONTH_NAMES = [
   "January",
   "February",
@@ -59,20 +47,6 @@ export function startOfDay(date: Date): Date {
 
 export function addMonths(date: Date, amount: number): Date {
   return new Date(date.getFullYear(), date.getMonth() + amount, 1);
-}
-
-export function isBefore(a: Date, b: Date): boolean {
-  return startOfDay(a).getTime() < startOfDay(b).getTime();
-}
-
-export function isWithinRange(date: Date, range: DateRange): boolean {
-  if (!range.from || !range.to) {
-    return false;
-  }
-  const t = startOfDay(date).getTime();
-  const from = startOfDay(range.from).getTime();
-  const to = startOfDay(range.to).getTime();
-  return t > Math.min(from, to) && t < Math.max(from, to);
 }
 
 export function buildMonthGrid(month: Date, weekStartsOn: 0 | 1): Date[] {

@@ -1,6 +1,5 @@
 import { useEffect, useMemo, type ComponentProps } from "react";
 import {
-  Geist_300Light,
   Geist_400Regular,
   Geist_500Medium,
   Geist_600SemiBold,
@@ -114,7 +113,6 @@ function RootNavigator() {
 
 export default function RootLayout() {
   const [fontsLoaded, fontError] = useFonts({
-    Geist_300Light,
     Geist_400Regular,
     Geist_500Medium,
     Geist_600SemiBold,

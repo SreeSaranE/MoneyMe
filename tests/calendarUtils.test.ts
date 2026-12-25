@@ -5,10 +5,8 @@ import {
   addMonths,
   buildMonthGrid,
   getWeekDays,
-  isBefore,
   isSameDay,
   isSameMonth,
-  isWithinRange,
   toDateKey,
   toMonthKey,
 } from "@/components/ui/calendarUtils";
@@ -77,37 +75,6 @@ describe("calendarUtils", () => {
     assert.equal(dec.getFullYear(), 2025);
     assert.equal(dec.getMonth(), 11);
     assert.equal(dec.getDate(), 1);
-  });
-
-  it("isBefore compares start-of-day timestamps", () => {
-    assert.equal(
-      isBefore(new Date(2026, 3, 10, 23, 59), new Date(2026, 3, 11, 0, 0)),
-      true
-    );
-    assert.equal(
-      isBefore(new Date(2026, 3, 10, 8, 0), new Date(2026, 3, 10, 20, 0)),
-      false
-    );
-  });
-
-  it("isWithinRange handles normal and reversed endpoints exclusively", () => {
-    const start = new Date(2026, 3, 10);
-    const end = new Date(2026, 3, 15);
-
-    assert.equal(
-      isWithinRange(new Date(2026, 3, 12), { from: start, to: end }),
-      true
-    );
-    assert.equal(
-      isWithinRange(new Date(2026, 3, 12), { from: end, to: start }),
-      true
-    );
-    assert.equal(isWithinRange(start, { from: start, to: end }), false);
-    assert.equal(isWithinRange(end, { from: start, to: end }), false);
-    assert.equal(
-      isWithinRange(new Date(2026, 3, 12), { from: start }),
-      false
-    );
   });
 
   it("getWeekDays returns 7 consecutive days Mon-Sun including when anchor is Sunday", () => {

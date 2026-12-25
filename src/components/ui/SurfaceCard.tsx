@@ -5,14 +5,12 @@ import { useTheme } from "@/theme";
 
 export interface SurfaceCardProps {
   children: ReactNode;
-  soft?: boolean;
   attention?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 
 export function SurfaceCard({
   children,
-  soft = false,
   attention = false,
   style,
 }: SurfaceCardProps) {
@@ -22,24 +20,16 @@ export function SurfaceCard({
     <View
       style={[
         {
-          backgroundColor: soft ? colors.surface : colors.card,
-          borderWidth: soft
-            ? 0
-            : attention
-              ? 1
-              : StyleSheet.hairlineWidth,
-          borderColor: soft
-            ? "transparent"
-            : attention
-              ? colors.warningBorder
-              : colors.separator,
+          backgroundColor: colors.card,
+          borderWidth: attention ? 1 : StyleSheet.hairlineWidth,
+          borderColor: attention ? colors.warningBorder : colors.separator,
           borderRadius: radii.card,
           borderCurve: "continuous",
           paddingVertical: 14,
           paddingHorizontal: spacing.lg,
           marginBottom: spacing.md,
         },
-        !soft && !isDark && styles.lightShadow,
+        !isDark && styles.lightShadow,
         style,
       ]}
     >
